@@ -40,7 +40,9 @@ class BubbleContainer extends StatelessWidget {
   final Widget child;
   final List<BubbleReaction> reactions;
   final void Function(String emoji)? onReactionTap;
+  final VoidCallback? onReactionLongPress;
   final VoidCallback? onLongPress;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onTap;
 
   const BubbleContainer({
@@ -50,7 +52,9 @@ class BubbleContainer extends StatelessWidget {
     required this.child,
     this.reactions = const [],
     this.onReactionTap,
+    this.onReactionLongPress,
     this.onLongPress,
+    this.onDoubleTap,
     this.onTap,
   });
 
@@ -135,6 +139,7 @@ class BubbleContainer extends StatelessWidget {
           children: [
             GestureDetector(
               onTap: onTap,
+              onDoubleTap: onDoubleTap,
               onLongPress: onLongPress,
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxBubbleWidth),
@@ -156,23 +161,34 @@ class BubbleContainer extends StatelessWidget {
                   spacing: 4,
                   runSpacing: 4,
                   children: reactions.map((r) {
-                    return GestureDetector(
-                      onTap: () => onReactionTap?.call(r.emoji),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: context.colors.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: context.colors.questBlue.withValues(alpha: 0.35),
+                    return TweenAnimationBuilder<double>(
+                      key: ValueKey('${r.emoji}_${r.count}'),
+                      tween: Tween(begin: 0.78, end: 1.0),
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutBack,
+                      builder: (context, scale, child) => Transform.scale(
+                        scale: scale,
+                        child: child,
+                      ),
+                      child: GestureDetector(
+                        onTap: () => onReactionTap?.call(r.emoji),
+                        onLongPress: onReactionLongPress,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: context.colors.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: context.colors.questBlue.withValues(alpha: 0.35),
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          '${r.emoji} ${r.count}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: context.colors.textPrimary,
-                            fontWeight: FontWeight.w600,
+                          child: Text(
+                            '${r.emoji} ${r.count}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: context.colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
@@ -227,9 +243,11 @@ class BubbleMetaRow extends StatelessWidget {
                             ? LucideIcons.clock
                             : LucideIcons.circleAlert,
             size: 13,
-            color: status == MessageStatus.read
-                ? context.colors.skyBlue
-                : Colors.white.withValues(alpha: 0.7),
+            color: status == MessageStatus.error
+                ? context.colors.crimson
+                : status == MessageStatus.read
+                    ? context.colors.skyBlue
+                    : Colors.white.withValues(alpha: 0.7),
           ),
         ],
       ],

@@ -4,12 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 
 class ChatMessageContextMenu extends StatelessWidget {
   final ChatMessage msg;
+  final List<String> recentReactions;
+  final String defaultReaction;
   final ValueChanged<String> onReaction;
+  final ValueChanged<String>? onSetDefaultReaction;
   final VoidCallback onReply;
   final VoidCallback? onEdit;
+  final VoidCallback? onRetry;
   final VoidCallback onForward;
   final VoidCallback? onMoreReactions;
   final VoidCallback onCopy;
@@ -20,9 +25,13 @@ class ChatMessageContextMenu extends StatelessWidget {
   const ChatMessageContextMenu({
     super.key,
     required this.msg,
+    this.recentReactions = const [],
+    this.defaultReaction = '❤️',
     required this.onReaction,
+    this.onSetDefaultReaction,
     required this.onReply,
     this.onEdit,
+    this.onRetry,
     required this.onForward,
     this.onMoreReactions,
     required this.onCopy,
@@ -34,9 +43,13 @@ class ChatMessageContextMenu extends StatelessWidget {
   static Future<void> show({
     required BuildContext context,
     required ChatMessage msg,
+    List<String> recentReactions = const [],
+    String defaultReaction = '❤️',
     required ValueChanged<String> onReaction,
+    ValueChanged<String>? onSetDefaultReaction,
     required VoidCallback onReply,
     VoidCallback? onEdit,
+    VoidCallback? onRetry,
     required VoidCallback onForward,
     VoidCallback? onMoreReactions,
     required VoidCallback onCopy,
@@ -54,10 +67,18 @@ class ChatMessageContextMenu extends StatelessWidget {
       ),
       builder: (ctx) => ChatMessageContextMenu(
         msg: msg,
+        recentReactions: recentReactions,
+        defaultReaction: defaultReaction,
         onReaction: (emoji) {
           Navigator.pop(ctx);
           onReaction(emoji);
         },
+        onSetDefaultReaction: onSetDefaultReaction != null
+            ? (emoji) {
+                Navigator.pop(ctx);
+                onSetDefaultReaction(emoji);
+              }
+            : null,
         onReply: () {
           Navigator.pop(ctx);
           onReply();
@@ -66,6 +87,12 @@ class ChatMessageContextMenu extends StatelessWidget {
             ? () {
                 Navigator.pop(ctx);
                 onEdit();
+              }
+            : null,
+        onRetry: onRetry != null
+            ? () {
+                Navigator.pop(ctx);
+                onRetry();
               }
             : null,
         onForward: () {
@@ -122,16 +149,39 @@ class ChatMessageContextMenu extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                ...['❤️', '👍', '🔥', '😂', '👏', '🚀', '🎉'].map((
-                  emoji,
-                ) {
+                ...(<String>{
+                  ...recentReactions,
+                  '❤️',
+                  '👍',
+                  '🔥',
+                  '😂',
+                  '👏',
+                  '🚀',
+                  '🎉',
+                }.take(7)).map((emoji) {
+                  final isDefault = emoji == defaultReaction;
                   return GestureDetector(
                     onTap: () {
                       HapticFeedback.lightImpact();
                       onReaction(emoji);
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    onLongPress: onSetDefaultReaction != null
+                        ? () {
+                            HapticFeedback.mediumImpact();
+                            onSetDefaultReaction!(emoji);
+                          }
+                        : null,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: isDefault
+                          ? BoxDecoration(
+                              color: primaryColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(12),
+                            )
+                          : null,
                       child: Text(
                         emoji,
                         style: const TextStyle(fontSize: 26),
@@ -162,6 +212,21 @@ class ChatMessageContextMenu extends StatelessWidget {
             ),
           ),
 
+          if (onRetry != null && msg.status == MessageStatus.error)
+            ListTile(
+              leading: const Icon(
+                LucideIcons.rotateCw,
+                color: AppColors.crimson,
+              ),
+              title: const Text(
+                'Retry Send',
+                style: TextStyle(
+                  color: AppColors.crimson,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onTap: onRetry,
+            ),
           ListTile(
             leading: Icon(
               LucideIcons.reply,

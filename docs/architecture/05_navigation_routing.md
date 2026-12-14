@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-02_
+_Last Modified: 2026-12-12_
 
 # 5. Navigation & Routing
 
@@ -31,7 +31,10 @@ GoRouter is initialized via `appRouterProvider` in `lib/core/router/app_router.d
 | `/connect/user_discovery` | `user_discovery` | `NewMessageScreen` | Yes (no Shell) |
 | `/connect/create_group` | `create_group` | `CreateGroupScreen` | Yes (no Shell) |
 | `/connect/create_channel` | `create_channel` | `CreateChannelScreen` | Yes (no Shell) |
-| `/connect/ai_coach` | `ai_coach` | `_AiCoachComingSoonScreen` | Yes (no Shell) |
+| `/connect/ai_coach` | `ai_coach` | `ChatScreen(threadId: 'ai_coach')` | Yes (no Shell) |
+| `/connect/ai_coach/profile` | `cortex_profile` | `CortexProfileScreen(fromChat)` | Yes (no Shell) |
+| `/connect/archived` | `archived_chats` | `ArchivedChatsScreen` | Yes (no Shell) |
+| `/connect/room/:id/info` | `room_info` | `RoomInfoScreen(roomId)` | Yes (no Shell) |
 | `/connect/dm/:userId` | `connect_dm` | `ChatScreen(targetUserId: userId)` | Yes (no Shell) |
 | `/connect/context/:contextId` | `connect_context` | `ChatScreen(contextId: contextId)` | Yes (no Shell) |
 | `/connect/:id` | `chat` | `ChatScreen` | Yes (no Shell) |

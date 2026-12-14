@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
+import 'package:quest/features/interaction/messaging/data/models/cortex_coaching_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CortexAiService {
@@ -33,7 +34,7 @@ Want to design your first Quest right now?"
 
 User: "I'm procrastinating on my project."
 Cortex: "Procrastination usually means the next step is too vague or too big. Shrink the ask:
-• Commit to just **5 minutes** on the smallest piece.
+• Commit to just 5 minutes on the smallest piece.
 • Turn that 5-minute start into a quick Quest check-in to build momentum.
 
 What's the exact task you've been putting off?"
@@ -44,6 +45,7 @@ What's the exact task you've been putting off?"
     required List<LocalChatMessage> history,
     required String userPrompt,
     String? userName,
+    String coachingStyle = 'direct',
     void Function(String partialReply)? onStreamChunk,
   }) async {
     final contents = <Map<String, dynamic>>[];
@@ -102,10 +104,13 @@ What's the exact task you've been putting off?"
 
     try {
       final client = _supabase ?? Supabase.instance.client;
+      final stylePreset = CortexCoachingStyle.fromId(coachingStyle);
+      final effectiveSystemPrompt =
+          '$_systemPrompt\nActive Coaching Preference:\n${stylePreset.promptDirective}\n';
       final res = await client.functions.invoke(
         'cortex-ai',
         body: {
-          'systemPrompt': _systemPrompt,
+          'systemPrompt': effectiveSystemPrompt,
           'contents': contents,
         },
       );
@@ -160,17 +165,18 @@ What's the exact task you've been putting off?"
     }
 
     return (
-      reply: rawText,
+      reply: rawText.replaceAll('**', '').trim(),
       suggestions: const ['Review my quests', 'Build momentum', 'Strategy check'],
     );
   }
 
   ({String reply, List<String> suggestions}) _fallbackResponse(String prompt) {
     final q = prompt.trim().toLowerCase();
+    const offlinePrefix = 'Offline fallback — ';
 
     if (q.contains('what is quest') || q.contains('about quest') || q.contains('how does quest work')) {
       return (
-        reply: "Quest is your personal execution & momentum OS. You turn real-world goals into structured Quests, build daily streaks through verified check-ins, and connect with a community of builders doing the same.\n\n• **Quests**: Break big ambitions into trackable milestones.\n• **Streaks & XP**: Reward consistency over intensity.\n• **Cortex**: I'm here to help you strategize, prioritize, and unblock friction.",
+        reply: "${offlinePrefix}Quest is your personal execution & momentum OS. You turn real-world goals into structured Quests, build daily streaks through verified check-ins, and connect with a community of builders doing the same.\n\n• Quests: Break big ambitions into trackable milestones.\n• Streaks & XP: Reward consistency over intensity.\n• Cortex: I'm here to help you strategize, prioritize, and unblock friction.",
         suggestions: const [
           'Help me design a Quest',
           'How do I build a streak?',
@@ -181,7 +187,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('prioritize') || q.contains('priority') || q.contains('what should i do') || q.contains('first')) {
       return (
-        reply: "Let's cut through the noise with a quick 3-filter triage:\n\n1. **Impact**: Which single task moves the needle most if finished today?\n2. **Friction**: What's the smallest 10-minute version of it you can start right now?\n3. **Eliminate**: Drop or defer anything that's just busywork.\n\nName your top 3 candidates and I'll help you pick the #1.",
+        reply: "${offlinePrefix}Let's cut through the noise with a quick 3-filter triage:\n\n1. Impact: Which single task moves the needle most if finished today?\n2. Friction: What's the smallest 10-minute version of it you can start right now?\n3. Eliminate: Drop or defer anything that's just busywork.\n\nName your top 3 candidates and I'll help you pick the #1.",
         suggestions: const [
           'Break this down into steps',
           'Start a 25-min focus sprint',
@@ -192,7 +198,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('break') && (q.contains('step') || q.contains('down'))) {
       return (
-        reply: "Here's how we turn any overwhelming goal into clean execution:\n\n• **Step 1 — Define the finish line**: What does 'done' look like in one sentence?\n• **Step 2 — Find the first domino**: What's the 15-minute action that unlocks the rest?\n• **Step 3 — Timebox it**: Put it on the clock today, not 'later this week'.\n\nTell me the specific goal you're tackling and I'll map the exact steps.",
+        reply: "${offlinePrefix}Here's how we turn any overwhelming goal into clean execution:\n\n• Step 1 — Define the finish line: What does 'done' look like in one sentence?\n• Step 2 — Find the first domino: What's the 15-minute action that unlocks the rest?\n• Step 3 — Timebox it: Put it on the clock today, not 'later this week'.\n\nTell me the specific goal you're tackling and I'll map the exact steps.",
         suggestions: const [
           'Help me prioritize',
           'I feel stuck on this',
@@ -203,7 +209,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('habit') || q.contains('routine') || q.contains('streak') || q.contains('consistent')) {
       return (
-        reply: "Consistency beats intensity every time. To lock in a habit:\n\n• **Anchor it**: Attach it to something you already do daily (e.g., right after morning coffee).\n• **Shrink the floor**: Make the minimum viable version so easy you can't say no on bad days.\n• **Never miss twice**: One off-day is life; two starts a new pattern.\n\nWhich habit are you building right now?",
+        reply: "${offlinePrefix}Consistency beats intensity every time. To lock in a habit:\n\n• Anchor it: Attach it to something you already do daily (e.g., right after morning coffee).\n• Shrink the floor: Make the minimum viable version so easy you can't say no on bad days.\n• Never miss twice: One off-day is life; two starts a new pattern.\n\nWhich habit are you building right now?",
         suggestions: const [
           'Design my morning routine',
           'Help me stay consistent',
@@ -214,7 +220,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('stuck') || q.contains('procrastinat') || q.contains('overwhelm') || q.contains('tired') || q.contains('unmotivated')) {
       return (
-        reply: "Friction usually means the next step is too vague or too big. Don't wait for motivation—shrink the ask:\n\n• Commit to just **5 minutes** on the task.\n• Remove one distraction from your immediate environment.\n• Ship an ugly first draft instead of aiming for perfect.\n\nWhat's the exact thing you've been putting off?",
+        reply: "${offlinePrefix}Friction usually means the next step is too vague or too big. Don't wait for motivation—shrink the ask:\n\n• Commit to just 5 minutes on the task.\n• Remove one distraction from your immediate environment.\n• Ship an ugly first draft instead of aiming for perfect.\n\nWhat's the exact thing you've been putting off?",
         suggestions: const [
           'Break this down into steps',
           'Help me prioritize',
@@ -225,7 +231,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('audit') || q.contains('focus') || q.contains('plan') || q.contains('week') || q.contains('today')) {
       return (
-        reply: "Let's run a sharp focus audit:\n\n• **One Must-Win**: If you only finish one thing today, what makes the day a win?\n• **Energy Match**: Put deep creative/technical work in your peak energy window.\n• **Guardrails**: Mute non-essential notifications for your first 90-minute block.\n\nWhat's your Must-Win for today?",
+        reply: "${offlinePrefix}Let's run a sharp focus audit:\n\n• One Must-Win: If you only finish one thing today, what makes the day a win?\n• Energy Match: Put deep creative/technical work in your peak energy window.\n• Guardrails: Mute non-essential notifications for your first 90-minute block.\n\nWhat's your Must-Win for today?",
         suggestions: const [
           'Help me prioritize',
           'Break this down into steps',
@@ -236,7 +242,7 @@ What's the exact task you've been putting off?"
 
     if (q.contains('hi') || q.contains('hello') || q.contains('hey') || q.length <= 12) {
       return (
-        reply: "Ready when you are, Explorer. What are we building, fixing, or leveling up today?",
+        reply: "${offlinePrefix}Ready when you are, Explorer. What are we building, fixing, or leveling up today?",
         suggestions: const [
           'Help me prioritize',
           'Break this down into steps',
@@ -246,7 +252,7 @@ What's the exact task you've been putting off?"
     }
 
     return (
-      reply: "Got it — you're focused on: \"$prompt\".\n\nLet's turn that into momentum:\n1. **Clarify**: What's the concrete outcome you want from this?\n2. **Next Move**: What's the smallest 15-minute action you can take right now?\n\nShare a bit more context and I'll give you a tailored game plan.",
+      reply: "${offlinePrefix}Got it — you're focused on: \"$prompt\".\n\nLet's turn that into momentum:\n1. Clarify: What's the concrete outcome you want from this?\n2. Next Move: What's the smallest 15-minute action you can take right now?\n\nShare a bit more context and I'll give you a tailored game plan.",
       suggestions: const [
         'Break this down into steps',
         'Help me prioritize',

@@ -13,10 +13,13 @@ import 'package:quest/features/interaction/home/presentation/story_creator/story
 import 'package:quest/features/society/communities/presentation/community_detail_screen.dart';
 import 'package:quest/features/society/events/presentation/event_detail_screen.dart';
 import 'package:quest/features/interaction/connect/presentation/connect_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/archived_chats_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/chat_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/cortex_profile_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/new_message_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/create_group_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/create_channel_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/room_info_screen.dart';
 import 'package:quest/features/society/organization/presentation/organization_dashboard_screen.dart';
 import 'package:quest/features/identity/profile/presentation/profile_screen.dart';
 import 'package:quest/features/identity/profile/presentation/manage_videos_screen.dart';
@@ -293,6 +296,31 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   threadId: 'ai_coach',
                   recipientName: 'Cortex AI Guide',
                 ),
+                routes: [
+                  GoRoute(
+                    path: 'profile',
+                    name: 'cortex_profile',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => CortexProfileScreen(
+                      fromChat:
+                          state.uri.queryParameters['fromChat'] == 'true',
+                    ),
+                  ),
+                ],
+              ),
+              GoRoute(
+                path: 'archived',
+                name: 'archived_chats',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => const ArchivedChatsScreen(),
+              ),
+              GoRoute(
+                path: 'room/:id/info',
+                name: 'room_info',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => RoomInfoScreen(
+                  roomId: state.pathParameters['id'] ?? '',
+                ),
               ),
               GoRoute(
                 path: 'dm/:userId',
@@ -344,6 +372,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => MemberProfileScreen(
                   memberId: state.pathParameters['id'] ?? 'u_curr',
+                  fromChat: state.uri.queryParameters['fromChat'] == 'true',
                 ),
               ),
             ],

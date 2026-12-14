@@ -1,32 +1,23 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 class ChatAttachmentSheet extends StatelessWidget {
   final VoidCallback onPickGallery;
-  final VoidCallback onSendFile;
   final VoidCallback onCreatePoll;
-  final VoidCallback onSendLocation;
-  final VoidCallback onSendContact;
 
   const ChatAttachmentSheet({
     super.key,
     required this.onPickGallery,
-    required this.onSendFile,
     required this.onCreatePoll,
-    required this.onSendLocation,
-    required this.onSendContact,
   });
 
   static Future<void> show({
     required BuildContext context,
     required VoidCallback onPickGallery,
-    required VoidCallback onSendFile,
     required VoidCallback onCreatePoll,
-    required VoidCallback onSendLocation,
-    required VoidCallback onSendContact,
   }) {
     HapticFeedback.lightImpact();
     final colors = context.colors;
@@ -41,21 +32,9 @@ class ChatAttachmentSheet extends StatelessWidget {
           Navigator.pop(ctx);
           onPickGallery();
         },
-        onSendFile: () {
-          Navigator.pop(ctx);
-          onSendFile();
-        },
         onCreatePoll: () {
           Navigator.pop(ctx);
           onCreatePoll();
-        },
-        onSendLocation: () {
-          Navigator.pop(ctx);
-          onSendLocation();
-        },
-        onSendContact: () {
-          Navigator.pop(ctx);
-          onSendContact();
         },
       ),
     );
@@ -80,37 +59,21 @@ class ChatAttachmentSheet extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 _buildOption(
+                  colors: colors,
                   icon: LucideIcons.images,
                   color: colors.questBlue,
                   label: 'Gallery',
                   onTap: onPickGallery,
                 ),
                 _buildOption(
-                  icon: LucideIcons.file,
-                  color: AppColors.emerald,
-                  label: 'File',
-                  onTap: onSendFile,
-                ),
-                _buildOption(
+                  colors: colors,
                   icon: LucideIcons.barChart2,
                   color: AppColors.gold,
                   label: 'Poll',
                   onTap: onCreatePoll,
-                ),
-                _buildOption(
-                  icon: LucideIcons.mapPin,
-                  color: AppColors.coral,
-                  label: 'Location',
-                  onTap: onSendLocation,
-                ),
-                _buildOption(
-                  icon: LucideIcons.user,
-                  color: const Color(0xFFAF52DE),
-                  label: 'Contact',
-                  onTap: onSendContact,
                 ),
               ],
             ),
@@ -121,6 +84,7 @@ class ChatAttachmentSheet extends StatelessWidget {
   }
 
   Widget _buildOption({
+    required AppColorsExtension colors,
     required IconData icon,
     required Color color,
     required String label,
@@ -138,13 +102,13 @@ class ChatAttachmentSheet extends StatelessWidget {
             width: 56,
             height: 56,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            child: Icon(icon, color: Colors.white, size: 28),
+            child: Icon(icon, color: Colors.white, size: 26),
           ),
           const SizedBox(height: 8),
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white70,
+            style: TextStyle(
+              color: colors.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),

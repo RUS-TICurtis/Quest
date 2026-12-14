@@ -15,6 +15,7 @@ class LocalChatMessage extends HiveObject {
   String? linkSubtitle;
   String? linkTargetRoute;
   String? metadataJson;
+  bool isFailed;
 
   LocalChatMessage({
     required this.messageId,
@@ -31,6 +32,7 @@ class LocalChatMessage extends HiveObject {
     this.linkSubtitle,
     this.linkTargetRoute,
     this.metadataJson,
+    this.isFailed = false,
   });
 }
 
@@ -59,6 +61,8 @@ class LocalChatMessageAdapter extends TypeAdapter<LocalChatMessage> {
     final linkSubtitle = readNullableStr();
     final linkTargetRoute = readNullableStr();
     final metadataJson = readNullableStr();
+    final isFailed =
+        reader.availableBytes > 0 ? reader.readBool() : false;
 
     return LocalChatMessage(
       messageId: messageId,
@@ -75,6 +79,7 @@ class LocalChatMessageAdapter extends TypeAdapter<LocalChatMessage> {
       linkSubtitle: linkSubtitle,
       linkTargetRoute: linkTargetRoute,
       metadataJson: metadataJson,
+      isFailed: isFailed,
     );
   }
 
@@ -99,5 +104,6 @@ class LocalChatMessageAdapter extends TypeAdapter<LocalChatMessage> {
     writeNullableStr(obj.linkSubtitle);
     writeNullableStr(obj.linkTargetRoute);
     writeNullableStr(obj.metadataJson);
+    writer.writeBool(obj.isFailed);
   }
 }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/chat_screen.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/archived_chats_banner.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 
@@ -37,8 +38,12 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
       );
     }
 
-    // Category filtering
+    final archivedThreads =
+        chatState.threads.where((t) => t.isArchived).toList();
+
+    // Category filtering (archived threads live in ArchivedChatsBanner)
     final categoryFiltered = chatState.threads.where((t) {
+      if (t.isArchived) return false;
       switch (widget.categoryIndex) {
         case 1: // Direct
           return !t.isGroup && !t.isChannel && !t.isAiCoach;
@@ -105,9 +110,17 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
             ),
           ),
 
-          // Chat List or Baseline Empty State
+          // Archived Chats Banner + Chat List or Baseline Empty State
+          if (widget.categoryIndex == 0 &&
+              _searchQuery.isEmpty &&
+              archivedThreads.isNotEmpty)
+            ArchivedChatsBanner(
+              archivedThreads: archivedThreads,
+              onTap: () => context.push('/connect/archived'),
+            ),
           Expanded(
-            child: filteredThreads.isEmpty
+            child: filteredThreads.isEmpty &&
+                    (widget.categoryIndex != 0 || archivedThreads.isEmpty)
                 ? _buildEmptyState(context)
                 : ListView.separated(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -403,29 +416,58 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
 
                   const SizedBox(height: 4),
 
-                  // Row 2: Status Checkmarks + Message Snippet + Unread Badge / Pin Icon
+                  // Row 2: Draft preview OR Status Checkmarks + Message Snippet + Unread Badge / Pin Icon
                   Row(
                     children: [
-                      if (isOutgoing) ...[
-                        _buildReceiptIcon(context, lastMsg?.status),
-                        const SizedBox(width: 4),
-                      ],
-                      Expanded(
-                        child: Text(
-                          thread.lastMessage,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isUnread
-                                ? context.colors.textPrimary
-                                : context.colors.textMuted,
-                            fontSize: 13.5,
-                            fontWeight: isUnread
-                                ? FontWeight.w500
-                                : FontWeight.normal,
+                      if (thread.draftText != null &&
+                          thread.draftText!.trim().isNotEmpty)
+                        Expanded(
+                          child: RichText(
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            text: TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: 'Draft: ',
+                                  style: TextStyle(
+                                    color: context.colors.crimson,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text: thread.draftText!.trim(),
+                                  style: TextStyle(
+                                    color: context.colors.textMuted,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else ...[
+                        if (isOutgoing) ...[
+                          _buildReceiptIcon(context, lastMsg?.status),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            thread.lastMessage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isUnread
+                                  ? context.colors.textPrimary
+                                  : context.colors.textMuted,
+                              fontSize: 13.5,
+                              fontWeight: isUnread
+                                  ? FontWeight.w500
+                                  : FontWeight.normal,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                       if (isUnread) ...[
                         const SizedBox(width: 8),
                         Container(
@@ -564,6 +606,25 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                   } else {
                     ref.read(chatProvider.notifier).markThreadUnread(thread.id);
                   }
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  thread.isArchived
+                      ? LucideIcons.archiveRestore
+                      : LucideIcons.archive,
+                  color: context.colors.textPrimary,
+                ),
+                title: Text(
+                  thread.isArchived ? 'Unarchive chat' : 'Archive chat',
+                  style: TextStyle(color: context.colors.textPrimary),
+                ),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.pop(ctx);
+                  ref
+                      .read(chatProvider.notifier)
+                      .toggleArchiveThread(thread.id);
                 },
               ),
               ListTile(

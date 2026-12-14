@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
+import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 
 enum MessageType {
@@ -181,6 +183,9 @@ class ChatThread {
   final bool isOnline;
   final String? lastSeenText;
   final String? pinnedMessageText;
+  final bool isArchived;
+  final String? draftText;
+  final String? currentUserRole;
 
   ChatThread({
     required this.id,
@@ -202,12 +207,22 @@ class ChatThread {
     this.isOnline = false,
     this.lastSeenText,
     this.pinnedMessageText,
+    this.isArchived = false,
+    this.draftText,
+    this.currentUserRole,
   });
 
   String get name => title;
   String get lastMessage => subtitle;
   int get unreadCount => unread;
   bool get isAiGuide => isAiCoach;
+
+  /// Broadcast channels allow posting only for creators or admins (or legacy rooms where role is unset).
+  bool get canSendMessages =>
+      !isChannel ||
+      currentUserRole == null ||
+      currentUserRole == 'creator' ||
+      currentUserRole == 'admin';
 
   ChatThread copyWith({
     String? id,
@@ -229,6 +244,9 @@ class ChatThread {
     bool? isOnline,
     String? lastSeenText,
     String? pinnedMessageText,
+    bool? isArchived,
+    String? draftText,
+    String? currentUserRole,
   }) {
     return ChatThread(
       id: id ?? this.id,
@@ -250,6 +268,9 @@ class ChatThread {
       isOnline: isOnline ?? this.isOnline,
       lastSeenText: lastSeenText ?? this.lastSeenText,
       pinnedMessageText: pinnedMessageText ?? this.pinnedMessageText,
+      isArchived: isArchived ?? this.isArchived,
+      draftText: draftText ?? this.draftText,
+      currentUserRole: currentUserRole ?? this.currentUserRole,
     );
   }
 
@@ -282,6 +303,9 @@ class ChatThread {
       isOnline: json['isOnline'] as bool? ?? false,
       lastSeenText: json['lastSeenText'] as String?,
       pinnedMessageText: json['pinnedMessageText'] as String?,
+      isArchived: json['isArchived'] as bool? ?? false,
+      draftText: json['draftText'] as String?,
+      currentUserRole: json['currentUserRole'] as String?,
     );
   }
 
@@ -306,6 +330,9 @@ class ChatThread {
       'isOnline': isOnline,
       'lastSeenText': lastSeenText,
       'pinnedMessageText': pinnedMessageText,
+      'isArchived': isArchived,
+      'draftText': draftText,
+      'currentUserRole': currentUserRole,
     };
   }
 }
@@ -445,6 +472,21 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     await _repository.toggleMuteThread(threadId);
   }
 
+  Future<void> toggleArchiveThread(String threadId) async {
+    await _repository.toggleArchiveThread(threadId);
+  }
+
+  Future<void> saveDraft(String threadId, String text) async {
+    await _repository.saveDraft(threadId, text);
+  }
+
+  Future<void> retryMessage({
+    required String threadId,
+    required String messageId,
+  }) async {
+    await _repository.retryMessage(threadId: threadId, messageId: messageId);
+  }
+
   Future<void> deleteThread(String threadId) async {
     await _repository.deleteThread(threadId);
   }
@@ -518,6 +560,32 @@ class ChatNotifier extends StreamNotifier<ChatState> {
   Future<void> setTyping(String roomId, bool isTyping) async {
     await _repository.setTyping(roomId, isTyping);
   }
+
+  Future<ScheduledMessage> scheduleMessage({
+    required String threadId,
+    required String text,
+    required DateTime scheduledAt,
+    ReplyData? replyTo,
+  }) async {
+    final res = await _repository.scheduleMessage(
+      threadId: threadId,
+      text: text,
+      scheduledAt: scheduledAt,
+      replyTo: replyTo,
+    );
+    ref.invalidate(scheduledMessagesProvider(threadId));
+    return res;
+  }
+
+  Future<void> cancelScheduledMessage(String threadId, String scheduledId) async {
+    await _repository.cancelScheduledMessage(scheduledId);
+    ref.invalidate(scheduledMessagesProvider(threadId));
+  }
+
+  Future<void> sendScheduledNow(String threadId, String scheduledId) async {
+    await _repository.sendScheduledNow(scheduledId);
+    ref.invalidate(scheduledMessagesProvider(threadId));
+  }
 }
 
 final chatProvider = StreamNotifierProvider<ChatNotifier, ChatState>(() {
@@ -527,3 +595,15 @@ final chatProvider = StreamNotifierProvider<ChatNotifier, ChatState>(() {
 final isPeerTypingProvider = StreamProvider.family<bool, String>((ref, roomId) {
   return ref.watch(chatRepositoryProvider).isPeerTypingStream(roomId);
 });
+
+final roomParticipantsProvider =
+    FutureProvider.family.autoDispose<List<RoomParticipant>, String>(
+  (ref, roomId) =>
+      ref.watch(chatRepositoryProvider).getRoomParticipants(roomId),
+);
+
+final scheduledMessagesProvider =
+    FutureProvider.family.autoDispose<List<ScheduledMessage>, String>(
+  (ref, roomId) =>
+      ref.watch(chatRepositoryProvider).getScheduledMessages(roomId),
+);

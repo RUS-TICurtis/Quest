@@ -5,6 +5,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/formatted_message_text.dart';
 
 class TextMessageBubble extends StatelessWidget {
   final String messageId;
@@ -21,8 +22,10 @@ class TextMessageBubble extends StatelessWidget {
   final ChatLinkPreviewData? linkPreview;
 
   final VoidCallback? onTap;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onLongPress;
   final void Function(String emoji)? onReactionTap;
+  final VoidCallback? onReactionLongPress;
 
   const TextMessageBubble({
     super.key,
@@ -39,8 +42,10 @@ class TextMessageBubble extends StatelessWidget {
     this.searchQuery,
     this.linkPreview,
     this.onTap,
+    this.onDoubleTap,
     this.onLongPress,
     this.onReactionTap,
+    this.onReactionLongPress,
   });
 
   @override
@@ -50,8 +55,10 @@ class TextMessageBubble extends StatelessWidget {
       position: groupPosition,
       reactions: reactions,
       onTap: onTap,
+      onDoubleTap: onDoubleTap,
       onLongPress: onLongPress,
       onReactionTap: onReactionTap,
+      onReactionLongPress: onReactionLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Column(
@@ -107,12 +114,10 @@ class TextMessageBubble extends StatelessWidget {
                   ],
                 ),
               ),
-            Text(
-              text,
-              style: TextStyle(
-                color: isMeSender ? Colors.white : context.colors.textPrimary,
-                fontSize: 15,
-              ),
+            FormattedMessageText(
+              text: text,
+              isMeSender: isMeSender,
+              searchQuery: searchQuery,
             ),
             if (linkPreview != null)
               Container(

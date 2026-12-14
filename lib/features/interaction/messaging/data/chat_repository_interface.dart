@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
+import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'chat_provider.dart';
 
 abstract class ChatRepository {
@@ -42,6 +44,12 @@ abstract class ChatRepository {
   Future<void> markThreadUnread(String threadId);
   Future<void> togglePinThread(String threadId);
   Future<void> toggleMuteThread(String threadId);
+  Future<void> toggleArchiveThread(String threadId);
+  Future<void> saveDraft(String threadId, String text);
+  Future<void> retryMessage({
+    required String threadId,
+    required String messageId,
+  });
   Future<void> deleteThread(String threadId);
   Future<void> clearHistory(String threadId);
   Future<void> editMessage({
@@ -73,4 +81,14 @@ abstract class ChatRepository {
   Future<bool> loadOlderMessages(String roomId);
   Future<void> setTyping(String roomId, bool isTyping);
   Stream<bool> isPeerTypingStream(String roomId);
+  Future<List<RoomParticipant>> getRoomParticipants(String roomId);
+  Future<ScheduledMessage> scheduleMessage({
+    required String threadId,
+    required String text,
+    required DateTime scheduledAt,
+    ReplyData? replyTo,
+  });
+  Future<List<ScheduledMessage>> getScheduledMessages(String threadId);
+  Future<void> cancelScheduledMessage(String scheduledId);
+  Future<void> sendScheduledNow(String scheduledId);
 }

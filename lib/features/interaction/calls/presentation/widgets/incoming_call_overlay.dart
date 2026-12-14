@@ -21,6 +21,14 @@ class IncomingCallOverlay extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
+    if (session.receivedAt == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref
+            .read(callControllerProvider.notifier)
+            .acknowledgeIncomingCall(session);
+      });
+    }
+
     final colors = context.colors;
     final isVideo = session.callType == CallType.video;
 

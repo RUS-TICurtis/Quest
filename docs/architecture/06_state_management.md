@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-03_
+_Last Modified: 2026-12-12_
 
 ## 6. State Management Architecture (Riverpod 3.x)
 
@@ -30,7 +30,7 @@ Every feature module contains a dedicated `data/` provider managing immutable st
 ## Implemented Modules (Phase 2 & 3 Refactoring)
 The following modules strictly adhere to this `AsyncNotifier`/`StateNotifier` + `Repository` pattern:
 - **Auth**: `AuthProvider` -> `AuthRepository`
-- **Chat**: `ChatProvider` -> `ChatRepository` (supports 1:1 direct messages with canonical room ID resolution `getOrCreateRoomForUser`, chronologically ascending message sorting, 12-hour timestamps `11:35 AM`, dynamic day separators, message editing with `editMessage`, thread pinning with priority ordering, thread muting, mark unread, chat clearing and deletion, rich media upload via `MediaServiceGateway`, interactive poll creation, location/file attachments, zero-refresh real-time updates via `_notifyLocalChange()` and Supabase Postgres changes listeners, and full Telegram wallpaper styling)
+- **Chat**: `ChatProvider` -> `ChatRepository` (TDLib-inspired incremental Realtime delta updates via `ChatDeltaHandler`, single-query `get_user_chat_threads()` RPC with fallback, per-chat local drafts, synced archived threads (`chat_participants.is_archived`), broadcast channel role enforcement, formatted text entity parsing via `TextEntityParser`, explicit `pending`/`sent`/`read`/`error` lifecycle with tap-to-retry, 1:1 canonical room resolution, message editing, pinning, muting, mark unread, rich media upload, and polls)
 - **Radar**: `RadarProvider` -> `RadarRepository`
 - **Stage**: `StageProvider` -> `StageRepository`
 - **Feed**: `FeedController` -> `FeedRepository` (`toggleLike` with `keyLikedVideoIds` local storage set and Supabase `video_reactions` bidirectional synchronization, `incrementCommentCount`, `incrementShareCount`, dwell debouncing, expanded video prefetching)
@@ -53,4 +53,5 @@ _Last Modified: 2026-11-13_
 - **Stories Pipeline**: `StoriesNotifier` / `SupabaseStoriesRepository` merges both central `videos` (filtered by `video_type = 'story'`) and `stories` tables with profile joins. Supports instant playback for local captured stories (`_StoryLocalVideoPlayer`) and progressive MP4 streaming for remote Mux assets.
 - Server XP/level is authoritative in `_refreshUserInBackground` (`user_provider.dart`).
 - `FeedVideoPool` (`lib/core/video/feed_video_pool.dart`) uses a generation counter, `ref.onDispose`, list reset detection, and Wi-Fi-only preload preference (`feed_wifi_only`).
-- `CortexAiService` (`lib/features/interaction/messaging/data/cortex_ai_service.dart`) streams responses via Gemini 2.0 Flash SSE (`streamGenerateContent?alt=sse`).
+- `CortexAiService` (`lib/features/interaction/messaging/data/cortex_ai_service.dart`) invokes the `cortex-ai` Supabase Edge Function with the user's persisted `CortexCoachingStyle` (`LocalStorageService.getCortexCoachingStyle()`).
+- `roomParticipantsProvider` (`lib/features/interaction/messaging/data/chat_provider.dart`) resolves real `chat_participants` + `profiles` entries for `RoomInfoScreen`.

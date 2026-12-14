@@ -1,8 +1,8 @@
-_Last Modified: 2026-12-04_
+_Last Modified: 2026-12-12_
 
 ## 3. Directory & File Inventory (Exhaustive)
 
-> **Recent Additions (2026-12-04)**: Added `home_feed_preview_strip.dart`, `home_ai_coach_card.dart`, `story_stream_video_player.dart`, `media_overlay_item.dart`, and `draggable_media_overlay.dart`. Migrated iconography to `lucide_icons_flutter` (with `LucideIcons.camera` on Create).
+> **Recent Additions (2026-12-12)**: Added TDLib-inspired native chat engine upgrades: `chat_delta_handler.dart`, `text_entity_parser.dart`, `formatted_message_text.dart`, `archived_chats_screen.dart`, `archived_chats_banner.dart`, `channel_read_only_footer.dart`, and `supabase/migrations/20261212000000_tdlib_chat_upgrades.sql`.
 
 ```
 Quest/
@@ -83,20 +83,28 @@ Quest/
 │       │       │   └── user_repository.dart            # Supabase profile updates & daily quests
 │       │       └── presentation/
 │       │           ├── profile_screen.dart             # User stats, archetype tags, badges & portal link
-│       │           ├── member_profile_screen.dart      # Public peer profiles with connect action
+│       │           ├── member_profile_screen.dart      # Loop-safe peer profiles with cached avatar & real badges
 │       │           ├── edit_profile_screen.dart        # Supabase profile editor with avatar upload & bio
-│       │           └── settings_screen.dart            # App preferences, notifications, theme toggles
+│       │           ├── settings_screen.dart            # App preferences, notifications, theme toggles
+│       │           └── widgets/
+│       │               ├── member_profile_header.dart  # Peer avatar, level badge, bio & loop-safe DM button
+│       │               ├── member_stats_card.dart      # Peer XP, streak & badge count card
+│       │               └── member_badges_section.dart  # Peer unlocked badges list / empty state
 │       ├── interaction/
 │       │   ├── calls/
 │       │   │   ├── data/
-│       │   │   │   ├── call_models.dart                # CallSession, CallType, CallStatus, RtcCallCredentials
-│       │   │   │   ├── call_provider.dart              # CallController (Agora 1:1 audio/video) & incomingCallProvider
-│       │   │   │   └── call_repository.dart            # Supabase call_sessions signaling & stage-token fetch
+│       │   │   │   ├── call_crypto_service.dart        # RFC 3526 2048-bit MODP DH, 4-emoji fingerprint & Agora E2E key derivation
+│       │   │   │   ├── call_debug_collector.dart       # Redacted call telemetry collector for post-call debug upload
+│       │   │   │   ├── call_models.dart                # CallSession, CallDiscardReason, CallSignal, CallRating, CallProtocol
+│       │   │   │   ├── call_provider.dart              # CallController (Agora E2E audio/video, DH handshake, rating) & incomingCallProvider
+│       │   │   │   └── call_repository.dart            # Supabase call_sessions/signals/ratings/debug_logs & stage-token fetch
 │       │   │   └── presentation/
-│       │   │       ├── call_screen.dart                # Full-screen 1:1 voice & video call UI
+│       │   │       ├── call_screen.dart                # Full-screen 1:1 voice & video call UI with E2E badge & rating modal
 │       │   │       └── widgets/
+│       │   │           ├── call_e2e_badge.dart         # 4-emoji E2E verification pill & dialog
+│       │   │           ├── call_rating_sheet.dart      # 1–5 star post-call quality rating & problem tag modal
 │       │   │           ├── call_type_sheet.dart        # Voice vs Video call selector sheet
-│       │   │           └── incoming_call_overlay.dart  # Global incoming call banner in MainShell
+│       │   │           └── incoming_call_overlay.dart  # Global incoming call banner with receivedCall ack in MainShell
 │       │   ├── connect/
 │       │   │   └── presentation/
 │       │   │       ├── connect_screen.dart             # Social hub (chat message threads & discovery entry)
@@ -140,14 +148,28 @@ Quest/
 │       │   │           └── level_up_dialog.dart        # Celebration modal with confetti & haptics
 │       │   ├── messaging/
 │       │   │   ├── data/
-│       │   │   │   ├── chat_provider.dart              # Conversation threads & message dispatches
-│       │   │   │   └── chat_repository.dart            # Supabase realtime stream & offline outbox
+│       │   │   │   ├── chat_delta_handler.dart         # Incremental in-place Realtime delta handler
+│       │   │   │   ├── chat_provider.dart              # Conversation threads, drafts, archives & roomParticipantsProvider
+│       │   │   │   ├── chat_repository.dart            # Supabase delta sync, RPC hydration & offline outbox
+│       │   │   │   ├── cortex_ai_service.dart          # Cortex Edge Function integration & coaching style prompt
+│       │   │   │   └── models/
+│       │   │   │       ├── cortex_coaching_style.dart  # Cortex coaching style presets & prompt directives
+│       │   │   │       └── room_participant.dart       # Group/channel participant model
+│       │   │   ├── domain/
+│       │   │   │   └── text_entity_parser.dart         # Bold/italic/strike/code/@mention/URL entity tokenizer
 │       │   │   └── presentation/
 │       │   │       ├── app_emoji_picker.dart           # Themed emoji picker sheet
-│       │   │       ├── chat_screen.dart                # 1:1 Telegram replica chat screen with v_chat_bubbles
-│       │   │       ├── messages_screen.dart            # Telegram chat list with category tabs & status ticks
+│       │   │       ├── archived_chats_screen.dart      # Archived chats inbox & unarchive view
+│       │   │       ├── chat_screen.dart                # 1:1 Telegram replica chat screen with drafts, retry & channel roles
+│       │   │       ├── cortex_profile_screen.dart      # Cortex AI profile, style selector & memory reset
+│       │   │       ├── messages_screen.dart            # Telegram chat list with archive banner & draft previews
+│       │   │       ├── room_info_screen.dart           # Group/channel info, real member list & role badges
 │       │   │       ├── whatsapp_text_field.dart        # WhatsApp-style chat composer with attachments
 │       │   │       └── widgets/
+│       │   │           ├── archived_chats_banner.dart  # Collapsible inbox entry for archived chats
+│       │   │           ├── channel_read_only_footer.dart # Read-only footer for non-admin channel subscribers
+│       │   │           ├── bubbles/
+│       │   │           │   └── formatted_message_text.dart # Rich interactive TextEntity renderer
 │       │   │           ├── link_preview_bubble.dart    # Rich OpenGraph-style preview card
 │       │   │           ├── telegram_wallpaper.dart     # Authentic Telegram textured doodle canvas painter
 │       │   │           └── voice_note_bubble.dart      # Tap-to-seek waveform scrubber with synced playback

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/media_purpose.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
@@ -15,12 +16,16 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/bubble_types.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_app_bar.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/channel_read_only_footer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_attachment_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_banner_overlays.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_message_context_menu.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_video_player_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/forward_target_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/create_poll_dialog.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/reaction_details_sheet.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/schedule_message_sheet.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/scheduled_messages_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/telegram_wallpaper.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/voice_note_bubble.dart';
 import 'package:quest/features/interaction/messaging/presentation/whatsapp_text_field.dart';
@@ -78,7 +83,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _isLoadingOlder = false;
   bool _hasMoreOlder = true;
   Timer? _typingDebounce;
+  Timer? _draftDebounce;
   bool _isTypingLocal = false;
+  bool _draftHydrated = false;
   late final ChatNotifier _chatNotifier;
 
   @override
@@ -119,6 +126,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _onTextChangedForTyping() {
+    if (_activeThreadId.isNotEmpty && _editingMessage == null) {
+      _draftDebounce?.cancel();
+      _draftDebounce = Timer(const Duration(milliseconds: 250), () {
+        unawaited(_chatNotifier.saveDraft(_activeThreadId, _textController.text));
+      });
+    }
     if (_activeThreadId.isEmpty || _activeThreadId == 'ai_coach') return;
     final hasText = _textController.text.trim().isNotEmpty;
     if (hasText && !_isTypingLocal) {
@@ -173,6 +186,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void dispose() {
     _typingDebounce?.cancel();
+    _draftDebounce?.cancel();
+    if (_activeThreadId.isNotEmpty && _editingMessage == null) {
+      unawaited(_chatNotifier.saveDraft(_activeThreadId, _textController.text));
+    }
     if (_isTypingLocal && _activeThreadId.isNotEmpty) {
       unawaited(_chatNotifier.setTyping(_activeThreadId, false));
     }
@@ -225,7 +242,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .read(chatProvider.notifier)
         .sendMessage(threadId: _activeThreadId, text: text, replyTo: replyData);
 
+    _draftDebounce?.cancel();
     _textController.clear();
+    unawaited(_chatNotifier.saveDraft(_activeThreadId, ''));
     setState(() {
       _replyingMessage = null;
     });
@@ -248,17 +267,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     ChatAttachmentSheet.show(
       context: context,
       onPickGallery: _showMediaPickerOptions,
-      onSendFile: _sendSampleFile,
       onCreatePoll: _showCreatePollDialog,
-      onSendLocation: _sendLocationMessage,
-      onSendContact: _sendContactCard,
     );
   }
 
   void _showMediaPickerOptions() {
+    final colors = context.colors;
     showModalBottomSheet(
       context: context,
-      backgroundColor: context.colors.surface,
+      backgroundColor: colors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -267,16 +284,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(LucideIcons.image, color: context.colors.questBlue),
-              title: const Text('Send Photo', style: TextStyle(color: Colors.white)),
+              leading: Icon(LucideIcons.image, color: colors.questBlue),
+              title: Text('Send Photo', style: TextStyle(color: colors.textPrimary)),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndSendMedia(isVideo: false);
               },
             ),
             ListTile(
-              leading: Icon(LucideIcons.video, color: context.colors.questBlue),
-              title: const Text('Send Video', style: TextStyle(color: Colors.white)),
+              leading: Icon(LucideIcons.video, color: colors.questBlue),
+              title: Text('Send Video', style: TextStyle(color: colors.textPrimary)),
               onTap: () {
                 Navigator.pop(ctx);
                 _pickAndSendMedia(isVideo: true);
@@ -344,38 +361,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  void _sendLocationMessage() {
-    ref.read(chatProvider.notifier).sendMessage(
-          threadId: _activeThreadId,
-          text: '📍 Shared Current Location (Quest Hub)',
-          type: MessageType.linkPreview,
-          linkTitle: 'Current Location',
-          linkSubtitle: 'Quest Hub • Real-time Geo Coordinates',
-          linkTargetRoute: '/connect?tab=radar',
-        );
-    _scrollToBottom();
-  }
-
-  void _sendContactCard() {
-    ref.read(chatProvider.notifier).sendMessage(
-          threadId: _activeThreadId,
-          text: '👤 Contact Card: Explorer',
-          type: MessageType.text,
-        );
-    _scrollToBottom();
-  }
-
-  void _sendSampleFile() {
-    ref.read(chatProvider.notifier).sendMessage(
-          threadId: _activeThreadId,
-          text: 'Quest_Specification.pdf',
-          type: MessageType.file,
-          fileName: 'Quest_Specification.pdf',
-          fileSize: 2048500,
-        );
-    _scrollToBottom();
-  }
-
   void _showCreatePollDialog() {
     CreatePollDialog.show(
       context: context,
@@ -398,22 +383,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _confirmClearHistory(BuildContext context, String targetId) {
+    final colors = context.colors;
+    final isAi = targetId == 'ai_coach';
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: const Text('Clear Chat History?', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'Are you sure you want to clear all messages in this conversation?',
-          style: TextStyle(color: Colors.white70),
+        backgroundColor: colors.surface,
+        title: Text(
+          isAi ? 'Reset Cortex Conversation?' : 'Clear Local Chat Cache?',
+          style: TextStyle(color: colors.textPrimary),
+        ),
+        content: Text(
+          isAi
+              ? 'This clears your local conversation with Cortex and restores the welcome prompt.'
+              : 'This clears cached messages on this device. Messages stored on the server may re-sync.',
+          style: TextStyle(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            style: ElevatedButton.styleFrom(backgroundColor: colors.crimson),
             onPressed: () {
               HapticFeedback.heavyImpact();
               Navigator.pop(dialogCtx);
@@ -426,23 +418,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  void _confirmDeleteChat(BuildContext context, String targetId) { if (targetId == 'ai_coach') return;
+  void _confirmDeleteChat(BuildContext context, String targetId) {
+    if (targetId == 'ai_coach') return;
+    final colors = context.colors;
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        backgroundColor: context.colors.surface,
-        title: const Text('Delete Chat?', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'This will delete the conversation and all messages.',
-          style: TextStyle(color: Colors.white70),
+        backgroundColor: colors.surface,
+        title: Text('Delete Chat?', style: TextStyle(color: colors.textPrimary)),
+        content: Text(
+          'This will remove the conversation from your inbox and clear local messages.',
+          style: TextStyle(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            style: ElevatedButton.styleFrom(backgroundColor: colors.crimson),
             onPressed: () {
               HapticFeedback.heavyImpact();
               Navigator.pop(dialogCtx);
@@ -472,19 +466,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           _selectedMessageIds.add(msg.id);
         }
       });
+      return;
+    }
+    if (msg.isMe && msg.status == MessageStatus.error) {
+      HapticFeedback.lightImpact();
+      ref.read(chatProvider.notifier).retryMessage(
+            threadId: _activeThreadId,
+            messageId: msg.id,
+          );
     }
   }
 
   void _showMessageContextMenu(ChatMessage msg) {
+    final storage = ref.read(localStorageServiceProvider);
     ChatMessageContextMenu.show(
       context: context,
       msg: msg,
+      recentReactions: storage.getRecentReactionEmojis(),
+      defaultReaction: storage.getDefaultReactionEmoji(),
       onReaction: (emoji) {
         ref.read(chatProvider.notifier).toggleReaction(
               threadId: _activeThreadId,
               messageId: msg.id,
               emoji: emoji,
             );
+      },
+      onSetDefaultReaction: (emoji) async {
+        await storage.setDefaultReactionEmoji(emoji);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Default quick reaction set to $emoji')),
+          );
+        }
       },
       onReply: () {
         setState(() {
@@ -500,6 +513,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               _focusNode.requestFocus();
             }
           : null,
+      onRetry: (msg.isMe && msg.status == MessageStatus.error)
+          ? () => ref.read(chatProvider.notifier).retryMessage(
+                threadId: _activeThreadId,
+                messageId: msg.id,
+              )
+          : null,
       onForward: () => ForwardTargetSheet.show(context, messages: [msg]),
       onMoreReactions: () {
         showModalBottomSheet<void>(
@@ -514,6 +533,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               height: 300,
               onEmojiSelected: (emoji) {
                 Navigator.of(sheetCtx).pop();
+                unawaited(
+                  ref
+                      .read(localStorageServiceProvider)
+                      .addRecentReactionEmoji(emoji),
+                );
                 ref.read(chatProvider.notifier).toggleReaction(
                       threadId: _activeThreadId,
                       messageId: msg.id,
@@ -561,23 +585,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chatStateAsync = ref.watch(chatProvider);
     final chatState = chatStateAsync.value;
 
+    final colors = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     if (chatState == null || _isResolvingThread) {
       return Scaffold(
-        backgroundColor: context.colors.background,
+        backgroundColor: colors.background,
         appBar: AppBar(
-          backgroundColor: context.colors.surface,
+          backgroundColor: colors.surface,
           elevation: 0,
           title: Text(
             widget.recipientName ?? 'Chat',
-            style: const TextStyle(color: Colors.white, fontSize: 17),
+            style: TextStyle(color: colors.textPrimary, fontSize: 17),
           ),
           leading: IconButton(
-            icon: const Icon(LucideIcons.arrowLeft, color: Colors.white),
+            icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
             onPressed: () => context.pop(),
           ),
         ),
         body: Center(
-          child: CircularProgressIndicator(color: context.colors.questBlue),
+          child: CircularProgressIndicator(color: colors.questBlue),
         ),
       );
     }
@@ -595,13 +622,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
 
     final isAi = thread.isAiGuide;
-    final telegramBlue = context.colors.questBlue;
+    final telegramBlue = colors.questBlue;
+
+    if (!_draftHydrated &&
+        _editingMessage == null &&
+        _textController.text.isEmpty &&
+        thread.draftText != null &&
+        thread.draftText!.isNotEmpty) {
+      _draftHydrated = true;
+      final savedDraft = thread.draftText!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _editingMessage == null &&
+            _textController.text.isEmpty) {
+          _textController.text = savedDraft;
+          _textController.selection = TextSelection.collapsed(
+            offset: savedDraft.length,
+          );
+        }
+      });
+    } else if (!_draftHydrated && !_isResolvingThread) {
+      _draftHydrated = true;
+    }
 
     return Scaffold(
-      backgroundColor: context.colors.background,
+      backgroundColor: colors.background,
       appBar: _buildTelegramAppBar(thread, isAi, telegramBlue),
       body: TelegramWallpaper(
-        isDark: true,
+        isDark: isDark,
         child: Column(
           children: [
             // Pinned Message Banner (Telegram header pin bar)
@@ -648,13 +696,70 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 },
               ),
 
-            _buildMessageInput(true), // We assume dark mode for Telegram style currently
-            if (_showEmojiPicker)
-              AppEmojiPicker(
-                height: 250,
-                textEditingController: _textController,
-                onEmojiSelected: (emoji) {},
+            if (_activeThreadId.isNotEmpty && _activeThreadId != 'ai_coach')
+              Consumer(
+                builder: (context, ref, _) {
+                  final scheduled =
+                      ref.watch(scheduledMessagesProvider(_activeThreadId)).value ??
+                          const [];
+                  if (scheduled.isEmpty) return const SizedBox.shrink();
+                  return InkWell(
+                    onTap: () => ScheduledMessagesSheet.show(
+                      context,
+                      threadId: _activeThreadId,
+                    ),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      color: colors.surface,
+                      child: Row(
+                        children: [
+                          Icon(
+                            LucideIcons.calendarClock,
+                            size: 15,
+                            color: colors.questBlue,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${scheduled.length} scheduled ${scheduled.length == 1 ? 'message' : 'messages'}',
+                            style: TextStyle(
+                              color: colors.questBlue,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            LucideIcons.chevronRight,
+                            size: 15,
+                            color: colors.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
+
+            if (thread.isChannel && !thread.canSendMessages)
+              ChannelReadOnlyFooter(
+                isMuted: thread.isMuted,
+                onToggleMute: () => ref
+                    .read(chatProvider.notifier)
+                    .toggleMuteThread(_activeThreadId),
+              )
+            else ...[
+              _buildMessageInput(isDark),
+              if (_showEmojiPicker)
+                AppEmojiPicker(
+                  height: 250,
+                  textEditingController: _textController,
+                  onEmojiSelected: (emoji) {},
+                ),
+            ],
           ],
         ),
       ),
@@ -772,6 +877,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       onDeleteChatPressed: () {
         _confirmDeleteChat(context, _activeThreadId);
       },
+      onInfoPressed: () async {
+        final route = isAi
+            ? '/connect/ai_coach/profile?fromChat=true'
+            : '/connect/room/$_activeThreadId/info';
+        final res = await context.push<String>(route);
+        if (res == 'search' && mounted) {
+          setState(() => _isSearching = true);
+        }
+      },
     );
   }
 
@@ -811,7 +925,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
                 Text(
                   pinnedText,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  style: TextStyle(color: context.colors.textSecondary, fontSize: 12),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -919,8 +1033,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             if (showDateChip) DateSeparatorChip(text: dateLabel),
             GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onTap: () => _showMessageContextMenu(msg),
-              child: _buildTelegramBubble(msg, groupPos, isAi),
+              onTap: () {
+                if (_isSelectionMode) {
+                  _onBubbleTap(msg);
+                } else if (msg.isMe && msg.status == MessageStatus.error) {
+                  HapticFeedback.lightImpact();
+                  ref.read(chatProvider.notifier).retryMessage(
+                        threadId: _activeThreadId,
+                        messageId: msg.id,
+                      );
+                } else {
+                  _showMessageContextMenu(msg);
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: msg.isMe
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  _buildTelegramBubble(msg, groupPos, isAi),
+                  if (msg.isMe && msg.status == MessageStatus.error)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12, bottom: 4),
+                      child: Text(
+                        'Failed to send • Tap to retry',
+                        style: TextStyle(
+                          color: context.colors.crimson,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         );
@@ -1083,12 +1229,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             )
           : null,
       onTap: () => _onBubbleTap(msg),
+      onDoubleTap: () {
+        HapticFeedback.lightImpact();
+        final defaultEmoji =
+            ref.read(localStorageServiceProvider).getDefaultReactionEmoji();
+        ref.read(chatProvider.notifier).toggleReaction(
+              threadId: _activeThreadId,
+              messageId: msg.id,
+              emoji: defaultEmoji,
+            );
+      },
       onLongPress: () => _showMessageContextMenu(msg),
       onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
         threadId: _activeThreadId,
         messageId: msg.id,
         emoji: emoji,
       ),
+      onReactionLongPress: () =>
+          ReactionDetailsSheet.show(context, reactions: msg.reactions),
     );
   }
 
@@ -1103,12 +1261,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  Future<void> _scheduleCurrentMessage() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty || _activeThreadId.isEmpty) return;
+    final scheduledAt = await ScheduleMessageSheet.show(context);
+    if (scheduledAt == null || !mounted) return;
+
+    await ref.read(chatProvider.notifier).scheduleMessage(
+          threadId: _activeThreadId,
+          text: text,
+          scheduledAt: scheduledAt,
+        );
+    _draftDebounce?.cancel();
+    _textController.clear();
+    unawaited(_chatNotifier.saveDraft(_activeThreadId, ''));
+    if (mounted) {
+      setState(() => _replyingMessage = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Message scheduled')),
+      );
+    }
+  }
+
   Widget _buildMessageInput(bool isDark) {
     return WhatsAppTextField(
       controller: _textController,
       focusNode: _focusNode,
       hintText: 'Message',
       onSend: _sendMessage,
+      onSchedulePressed:
+          _activeThreadId == 'ai_coach' ? null : _scheduleCurrentMessage,
       onAttachmentPressed: _openAttachmentSheet,
       onToggleEmoji: _toggleEmojiPicker,
       onVoiceNoteRecorded: (seconds, filePath) => ref.read(chatProvider.notifier).sendVoiceNote(

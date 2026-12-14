@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,6 +6,7 @@ import 'package:video_player_media_kit/video_player_media_kit.dart';
 import 'app.dart';
 import 'core/env/env.dart';
 import 'core/services/app_notification_service.dart';
+import 'core/services/push_device_service.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/storage/local_storage_service.dart';
@@ -33,6 +35,12 @@ void main() async {
 
   // Initialize device notification channels
   await AppNotificationService().initialize();
+
+  // Guarded Firebase / FCM initialization (no-op when platform config is absent)
+  final firebaseReady = await PushDeviceService.ensureFirebaseInitialized();
+  if (firebaseReady) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
 
   final sharedPreferences = await SharedPreferences.getInstance();
 

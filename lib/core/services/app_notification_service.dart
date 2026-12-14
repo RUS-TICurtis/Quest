@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/services/windows_toast_helper_stub.dart'
     if (dart.library.io) 'package:quest/core/services/windows_toast_helper.dart';
 
@@ -34,9 +35,61 @@ class AppNotificationService {
       FlutterLocalNotificationsPlugin();
   final StreamController<InAppChatNotification> _inAppChatController =
       StreamController<InAppChatNotification>.broadcast();
+  final StreamController<String> _notificationTapController =
+      StreamController<String>.broadcast();
+  String? _pendingLaunchRoute;
 
   Stream<InAppChatNotification> get inAppChatStream =>
       _inAppChatController.stream;
+  Stream<String> get notificationTapStream =>
+      _notificationTapController.stream;
+
+  /// Consumes any cold-start route captured when the app was launched from a
+  /// local notification tap.
+  String? consumePendingLaunchRoute() {
+    final route = _pendingLaunchRoute;
+    _pendingLaunchRoute = null;
+    return route;
+  }
+
+  /// Normalizes a raw local-notification payload into a safe GoRouter route.
+  ///
+  /// Supports internal paths (`/connect/:id`, `/call/:id`, `/notifications`),
+  /// JSON-encoded [PushPayload] strings, and legacy bare `roomId` strings.
+  static String? normalizeTapPayload(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    if (trimmed.startsWith('{')) {
+      final parsed = PushPayload.tryParseJson(trimmed);
+      if (parsed != null) {
+        return parsed.resolveRoute();
+      }
+      return null;
+    }
+
+    if (PushPayload.isSafeAppRoute(trimmed)) {
+      return trimmed;
+    }
+
+    if (trimmed.startsWith('//') ||
+        trimmed.contains('://') ||
+        trimmed.contains('\\')) {
+      return null;
+    }
+
+    // Legacy bare roomId payload passed by earlier showChatMessage versions.
+    return '/connect/$trimmed';
+  }
+
+  /// Handles tap responses from [FlutterLocalNotificationsPlugin].
+  void handleNotificationResponse(NotificationResponse response) {
+    final route = normalizeTapPayload(response.payload);
+    if (route != null && !_notificationTapController.isClosed) {
+      _notificationTapController.add(route);
+    }
+  }
 
   bool _initialized = false;
 
@@ -73,7 +126,20 @@ class AppNotificationService {
       macOS: darwinInit,
     );
 
-    await _plugin.initialize(initSettings);
+    await _plugin.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: handleNotificationResponse,
+    );
+
+    final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true) {
+      final launchRoute = normalizeTapPayload(
+        launchDetails?.notificationResponse?.payload,
+      );
+      if (launchRoute != null) {
+        _pendingLaunchRoute = launchRoute;
+      }
+    }
 
     // Create Android notification channels
     if (!kIsWeb) {
@@ -243,6 +309,7 @@ class AppNotificationService {
     required String senderName,
     required String preview,
     String? roomId,
+    String? payload,
   }) async {
     if (!_inAppChatController.isClosed) {
       _inAppChatController.add(
@@ -283,7 +350,15 @@ class AppNotificationService {
         presentSound: true,
       ),
     );
-    await _plugin.show(notifId, senderName, preview, details, payload: roomId);
+    final resolvedPayload =
+        payload ?? (roomId != null ? '/connect/$roomId' : null);
+    await _plugin.show(
+      notifId,
+      senderName,
+      preview,
+      details,
+      payload: resolvedPayload,
+    );
   }
 
   /// Cancels any active notification for [roomId] when the user opens the chat.
@@ -300,6 +375,7 @@ class AppNotificationService {
   Future<void> showGeneral({
     required String title,
     required String body,
+    String? payload,
   }) async {
     if (kIsWeb) return;
     if (defaultTargetPlatform == TargetPlatform.windows) {
@@ -317,7 +393,7 @@ class AppNotificationService {
         icon: '@mipmap/ic_launcher',
       ),
     );
-    await _plugin.show(generalId, title, body, details);
+    await _plugin.show(generalId, title, body, details, payload: payload);
   }
 
   /// Cancels all active notifications.

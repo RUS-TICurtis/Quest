@@ -11,6 +11,10 @@ class LocalChatRoom extends HiveObject {
   String? avatarUrl;
   String? userHandle;
   String? otherUserId;
+  int? memberCount;
+  bool isArchived;
+  String? draftText;
+  String? currentUserRole;
 
   LocalChatRoom({
     required this.roomId,
@@ -23,6 +27,10 @@ class LocalChatRoom extends HiveObject {
     this.avatarUrl,
     this.userHandle,
     this.otherUserId,
+    this.memberCount,
+    this.isArchived = false,
+    this.draftText,
+    this.currentUserRole,
   });
 }
 
@@ -48,6 +56,17 @@ class LocalChatRoomAdapter extends TypeAdapter<LocalChatRoom> {
     final otherUserId = reader.availableBytes > 0
         ? (reader.readBool() ? reader.readString() : null)
         : null;
+    final memberCount = reader.availableBytes > 0
+        ? (reader.readBool() ? reader.readInt() : null)
+        : null;
+    final isArchived =
+        reader.availableBytes > 0 ? reader.readBool() : false;
+    final draftText = reader.availableBytes > 0
+        ? (reader.readBool() ? reader.readString() : null)
+        : null;
+    final currentUserRole = reader.availableBytes > 0
+        ? (reader.readBool() ? reader.readString() : null)
+        : null;
     return LocalChatRoom(
       roomId: roomId,
       name: name,
@@ -59,6 +78,10 @@ class LocalChatRoomAdapter extends TypeAdapter<LocalChatRoom> {
       avatarUrl: avatarUrl,
       userHandle: userHandle,
       otherUserId: otherUserId,
+      memberCount: memberCount,
+      isArchived: isArchived,
+      draftText: draftText,
+      currentUserRole: currentUserRole,
     );
   }
 
@@ -77,5 +100,12 @@ class LocalChatRoomAdapter extends TypeAdapter<LocalChatRoom> {
     if (obj.userHandle != null) writer.writeString(obj.userHandle!);
     writer.writeBool(obj.otherUserId != null);
     if (obj.otherUserId != null) writer.writeString(obj.otherUserId!);
+    writer.writeBool(obj.memberCount != null);
+    if (obj.memberCount != null) writer.writeInt(obj.memberCount!);
+    writer.writeBool(obj.isArchived);
+    writer.writeBool(obj.draftText != null);
+    if (obj.draftText != null) writer.writeString(obj.draftText!);
+    writer.writeBool(obj.currentUserRole != null);
+    if (obj.currentUserRole != null) writer.writeString(obj.currentUserRole!);
   }
 }

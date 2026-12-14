@@ -1,6 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/shared/widgets/quest_button.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/interaction/home/data/stories_provider.dart';
@@ -30,6 +31,7 @@ class _PostAnnouncementSheetState extends ConsumerState<PostAnnouncementSheet> {
   final _messageController = TextEditingController();
   String? _selectedCommunityId;
   bool _sendPushNotification = true;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -38,7 +40,8 @@ class _PostAnnouncementSheetState extends ConsumerState<PostAnnouncementSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
     final title = _titleController.text.trim();
     final message = _messageController.text.trim();
 
@@ -55,45 +58,80 @@ class _PostAnnouncementSheetState extends ConsumerState<PostAnnouncementSheet> {
     final communitiesState = ref.read(communitiesProvider).value;
     if (communitiesState == null) return;
 
-    final targetComm = communitiesState.communities.firstWhere(
-      (c) => c.id == (_selectedCommunityId ?? '1'),
-      orElse: () => communitiesState.communities.first,
-    );
+    setState(() => _isSubmitting = true);
+    final colors = context.colors;
 
-    // Add to stories
-    final newStory = StoryItem(
-      id: '${DateTime.now().millisecondsSinceEpoch}',
-      authorName: targetComm.name,
-      authorAvatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-      createdAt: DateTime.now(),
-      title: title,
-      content: message,
-      gradient: [context.colors.crimson, context.colors.auroraPurple],
-    );
-    ref.read(storiesProvider.notifier).addStory(newStory);
+    try {
+      final targetComm = communitiesState.communities.firstWhere(
+        (c) => c.id == (_selectedCommunityId ?? '1'),
+        orElse: () => communitiesState.communities.first,
+      );
 
-    // Send broadcast message to community chat
-    ref
-        .read(chatProvider.notifier)
-        .sendMessage(
-          threadId: targetComm.id,
-          text: '📢 [ANNOUNCEMENT] $title:\n$message',
-        );
+      // Add to stories
+      final newStory = StoryItem(
+        id: '${DateTime.now().millisecondsSinceEpoch}',
+        authorName: targetComm.name,
+        authorAvatar:
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
+        createdAt: DateTime.now(),
+        title: title,
+        content: message,
+        gradient: [colors.crimson, colors.auroraPurple],
+      );
+      ref.read(storiesProvider.notifier).addStory(newStory);
 
-    // Add host XP
-    ref.read(userProvider.notifier).addXp(50);
+      // Send broadcast message to community chat
+      ref
+          .read(chatProvider.notifier)
+          .sendMessage(
+            threadId: targetComm.id,
+            text: '📢 [ANNOUNCEMENT] $title:\n$message',
+          );
 
-    Navigator.pop(context);
+      // Add host XP
+      ref.read(userProvider.notifier).addXp(50);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: context.colors.emerald,
-        content: Text(
-          'Announcement broadcasted to ${targetComm.name}! (+50 Host XP)',
+      String? pushWarning;
+      if (_sendPushNotification) {
+        try {
+          await Supabase.instance.client.functions.invoke(
+            'dispatch-push-notification',
+            body: {
+              'type': 'MESSAGE_ANNOUNCEMENT',
+              'title': title,
+              'body': message,
+              'announcementId': newStory.id,
+              'communityId': targetComm.id,
+              'communityName': targetComm.name,
+              'route': '/notifications',
+            },
+          );
+        } on FunctionException catch (e) {
+          pushWarning = (e.status == 401 || e.status == 403)
+              ? 'Posted locally (admin role required for global push).'
+              : 'Posted locally (push dispatch failed: ${e.status}).';
+        } catch (_) {
+          pushWarning = 'Posted locally (push dispatch unavailable offline).';
+        }
+      }
+
+      if (!mounted) return;
+      Navigator.pop(context);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: pushWarning != null ? colors.amber : colors.emerald,
+          content: Text(
+            pushWarning ??
+                'Announcement broadcasted to ${targetComm.name}! (+50 Host XP)',
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
   }
 
   @override
@@ -243,7 +281,7 @@ class _PostAnnouncementSheetState extends ConsumerState<PostAnnouncementSheet> {
               variant: QuestButtonVariant.primary,
               isFullWidth: true,
               icon: LucideIcons.send,
-              onPressed: _submit,
+              onPressed: _isSubmitting ? null : _submit,
             ),
           ],
         ),

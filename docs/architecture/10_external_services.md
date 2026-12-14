@@ -1,4 +1,4 @@
-_Last Modified: 2026-10-09_
+_Last Modified: 2026-12-12_
 
 # 10. External Services & APIs (Free-Tier Optimized)
 
@@ -46,8 +46,8 @@ The `/radar` feature requires calculating relative distances between users and p
   * **Free Tier Limits**: 50,000 map loads per month.
 
 ## 4. Push Notifications: Firebase Cloud Messaging (FCM)
-For out-of-app alerts (e.g., direct messages, event reminders).
-* **Service**: Firebase Cloud Messaging (via `firebase_messaging` Flutter package).
+For out-of-app alerts (direct messages, group/channel messages, incoming calls, silent read-sync & announcements).
+* **Service**: Firebase Cloud Messaging HTTP v1 (via `firebase_core` + `firebase_messaging` in Flutter with guarded startup, `user_push_devices` table + `register_push_device` / `unregister_push_device` RPCs in `20261212010000_push_devices_and_notifications.sql`, and event-driven `dispatch-push-notification` Edge Function reusing `_shared/fcm.ts` with automatic `UNREGISTERED` token pruning).
 * **Implementation**: We trigger FCM payloads securely from Supabase Edge Functions.
 * **Free Tier Limits**: 100% Free indefinitely. No scaling costs for notifications.
 

@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quest/core/services/app_notification_service.dart';
+import 'package:quest/core/services/push_device_service.dart';
+import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/shell/widgets/singularity_nav_bar.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +14,61 @@ import 'package:quest/features/interaction/calls/presentation/widgets/incoming_c
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_notification_banner.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   final Widget child;
   const MainShell({super.key, required this.child});
+
+  @override
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  StreamSubscription<String>? _localTapSub;
+  StreamSubscription<String>? _fcmTapSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _localTapSub =
+        AppNotificationService().notificationTapStream.listen(_handleDeepLink);
+    try {
+      _fcmTapSub =
+          ref.read(pushDeviceServiceProvider).tapRouteStream.listen(_handleDeepLink);
+    } catch (_) {
+      // Safe fallback in tests without LocalStorageService override.
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _consumePendingLinks());
+  }
+
+  Future<void> _consumePendingLinks() async {
+    if (!mounted) return;
+    final localRoute = AppNotificationService().consumePendingLaunchRoute();
+    if (localRoute != null) {
+      _handleDeepLink(localRoute);
+      return;
+    }
+    try {
+      final fcmRoute =
+          await ref.read(pushDeviceServiceProvider).consumeInitialMessageRoute();
+      if (fcmRoute != null) {
+        _handleDeepLink(fcmRoute);
+      }
+    } catch (_) {}
+  }
+
+  void _handleDeepLink(String route) {
+    if (!mounted || !PushPayload.isSafeAppRoute(route)) return;
+    final currentUri = GoRouterState.of(context).uri.toString();
+    if (currentUri == route) return;
+    context.push(route);
+  }
+
+  @override
+  void dispose() {
+    _localTapSub?.cancel();
+    _fcmTapSub?.cancel();
+    super.dispose();
+  }
 
   int _selectedIndex(BuildContext context) {
     final String location = GoRouterState.of(context).matchedLocation;
@@ -22,28 +79,22 @@ class MainShell extends ConsumerWidget {
     return 0;
   }
 
+  static const _tabRoutes = <String>[
+    '/home',
+    '/explore',
+    '/create',
+    '/connect',
+    '/profile',
+  ];
+
   void _onTap(BuildContext context, int index) {
-    switch (index) {
-      case 0:
-        context.go('/home');
-        break;
-      case 1:
-        context.go('/explore');
-        break;
-      case 2:
-        context.go('/create');
-        break;
-      case 3:
-        context.go('/connect');
-        break;
-      case 4:
-        context.go('/profile');
-        break;
+    if (index >= 0 && index < _tabRoutes.length) {
+      context.go(_tabRoutes[index]);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final idx = _selectedIndex(context);
     final isWide = MediaQuery.of(context).size.width >= 768;
 
@@ -151,32 +202,27 @@ class MainShell extends ConsumerWidget {
                 destinations: [
                   const NavigationRailDestination(
                     icon: Icon(LucideIcons.house),
-                    selectedIcon: Icon(LucideIcons.house),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
                     icon: Icon(LucideIcons.compass),
-                    selectedIcon: Icon(LucideIcons.compass),
                     label: Text('Explore'),
                   ),
                   const NavigationRailDestination(
                     icon: Icon(LucideIcons.camera, size: 24),
-                    selectedIcon: Icon(LucideIcons.camera, size: 24),
                     label: Text('Create'),
                   ),
                   NavigationRailDestination(
-                    icon: _buildConnectIcon(context, unreadCount, false),
-                    selectedIcon: _buildConnectIcon(context, unreadCount, true),
+                    icon: _buildConnectIcon(unreadCount),
                     label: const Text('Connect'),
                   ),
                   const NavigationRailDestination(
                     icon: Icon(LucideIcons.user),
-                    selectedIcon: Icon(LucideIcons.user),
                     label: Text('You'),
                   ),
                 ],
               ),
-              Expanded(child: child),
+              Expanded(child: widget.child),
             ],
           ),
         ),
@@ -186,7 +232,7 @@ class MainShell extends ConsumerWidget {
     // Mobile: bottom navigation bar (hidden on Create screen for immersive camera)
     return Scaffold(
       backgroundColor: context.colors.background,
-      body: bodyWithOfflineBanner(child),
+      body: bodyWithOfflineBanner(widget.child),
       bottomNavigationBar: idx == 2
           ? null
           : SingularityNavBar(
@@ -224,12 +270,11 @@ class MainShell extends ConsumerWidget {
     );
   }
 
-  Widget _buildConnectIcon(
-      BuildContext context, int unreadCount, bool isActive) {
+  Widget _buildConnectIcon(int unreadCount) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Icon(isActive ? LucideIcons.users : LucideIcons.users),
+        const Icon(LucideIcons.users),
         if (unreadCount > 0)
           Positioned(
             right: -2,

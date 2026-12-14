@@ -56,14 +56,18 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   void _handleProfileOrInfoTap(BuildContext context) {
     HapticFeedback.lightImpact();
     if (isAi) {
-      context.push('/connect/ai_coach');
+      if (onInfoPressed != null) {
+        onInfoPressed!.call();
+      } else {
+        context.push('/connect/ai_coach/profile?fromChat=true');
+      }
       return;
     }
     if (!thread.isGroup &&
         !thread.isChannel &&
         thread.otherUserId != null &&
         thread.otherUserId!.isNotEmpty) {
-      context.push('/profile/${thread.otherUserId}');
+      context.push('/profile/${thread.otherUserId}?fromChat=true');
       return;
     }
     if (onInfoPressed != null) {
@@ -85,7 +89,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           children: [
             if (thread.isGroup || thread.isChannel)
               Text(
-                '${thread.isChannel ? "Channel" : "Group"} • ${thread.memberCount ?? 1} members',
+                thread.memberCount != null
+                    ? '${thread.isChannel ? "Channel" : "Group"} • ${thread.memberCount} members'
+                    : (thread.isChannel ? 'Channel' : 'Group'),
                 style: TextStyle(color: colors.textSecondary, fontSize: 14),
               )
             else if (thread.userHandle != null && thread.userHandle!.isNotEmpty)
@@ -195,9 +201,13 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     } else if (isPeerTyping) {
       statusSubtitle = 'typing...';
     } else if (thread.isGroup) {
-      statusSubtitle = '${thread.memberCount ?? 120} members';
+      statusSubtitle = thread.memberCount != null
+          ? '${thread.memberCount} members'
+          : 'Group';
     } else if (thread.isChannel) {
-      statusSubtitle = '${thread.memberCount ?? 1500} subscribers';
+      statusSubtitle = thread.memberCount != null
+          ? '${thread.memberCount} subscribers'
+          : 'Channel';
     } else if (!thread.isOnline && thread.lastSeenText != null) {
       statusSubtitle = thread.lastSeenText!;
     }

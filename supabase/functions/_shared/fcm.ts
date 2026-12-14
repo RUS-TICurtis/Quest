@@ -73,28 +73,114 @@ export async function getFcmAccessToken(): Promise<{ accessToken: string, projec
   return { accessToken: cachedToken as string, projectId };
 }
 
+export interface FcmSendResult {
+  ok: boolean;
+  status: number;
+  errorCode?: string;
+  unregistered: boolean;
+  messageId?: string;
+  rawBody?: string;
+}
+
+function extractFcmErrorInfo(rawBody: string): {
+  fcmStatus?: string;
+  errorCode?: string;
+} {
+  if (!rawBody) return {};
+  try {
+    const parsed = JSON.parse(rawBody);
+    const err = parsed?.error;
+    const fcmStatus = typeof err?.status === 'string' ? err.status : undefined;
+    let errorCode: string | undefined;
+    if (Array.isArray(err?.details)) {
+      for (const detail of err.details) {
+        if (detail && typeof detail.errorCode === 'string') {
+          errorCode = detail.errorCode;
+          break;
+        }
+      }
+    }
+    return { fcmStatus, errorCode: errorCode ?? fcmStatus };
+  } catch {
+    return {};
+  }
+}
+
+export async function sendFCMMessageDetailed(
+  payload: unknown,
+  accessToken: string,
+  projectId: string
+): Promise<FcmSendResult> {
+  try {
+    const response = await fetch(
+      `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    const rawBody = await response.text();
+
+    if (response.ok) {
+      let messageId: string | undefined;
+      try {
+        const parsed = JSON.parse(rawBody);
+        if (typeof parsed?.name === 'string') {
+          messageId = parsed.name;
+        }
+      } catch {
+        // Ignore non-JSON 200 response body
+      }
+      return {
+        ok: true,
+        status: response.status,
+        unregistered: false,
+        messageId,
+      };
+    }
+
+    const { fcmStatus, errorCode } = extractFcmErrorInfo(rawBody);
+    const unregistered =
+      response.status === 404 ||
+      errorCode === 'UNREGISTERED' ||
+      fcmStatus === 'NOT_FOUND';
+
+    return {
+      ok: false,
+      status: response.status,
+      errorCode,
+      unregistered,
+      rawBody,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      errorCode: 'NETWORK_ERROR',
+      unregistered: false,
+      rawBody: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function sendFCMMessage(
-  payload: any, 
-  accessToken: string, 
+  payload: any,
+  accessToken: string,
   projectId: string
 ): Promise<boolean> {
-  const response = await fetch(
-    `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    }
-  );
-  
-  if (!response.ok) {
-     console.error(`FCM Send Error: [${response.status}]`, await response.text());
-     return false;
+  const result = await sendFCMMessageDetailed(payload, accessToken, projectId);
+  if (!result.ok) {
+    console.error(
+      `FCM Send Error: [${result.status}]`,
+      result.rawBody ?? result.errorCode
+    );
   }
-  return true;
+  return result.ok;
 }
 
 export async function sendToTopic(

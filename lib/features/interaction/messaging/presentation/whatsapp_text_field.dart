@@ -63,6 +63,7 @@ class WhatsAppTextField extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted; // Matches SharedMessageInput
   final void Function(int durationSeconds, String? filePath)? onVoiceNoteRecorded;
+  final VoidCallback? onSchedulePressed;
   final AttachmentConfig? attachmentConfig;
 
   const WhatsAppTextField({
@@ -74,6 +75,7 @@ class WhatsAppTextField extends StatefulWidget {
     this.onAttachmentPressed,
     this.onToggleEmoji,
     this.onVoiceNoteRecorded,
+    this.onSchedulePressed,
     this.showEmojiPicker = true,
     this.showEmogyIcon = true,
     this.emojiPickerVisible = false,
@@ -647,6 +649,9 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
             )
           else
           GestureDetector(
+            onLongPress: (_hasText && !_isRecording && widget.onSchedulePressed != null)
+                ? widget.onSchedulePressed
+                : null,
             onTap: _isRecording
                 ? _finishVoiceRecording
                 : (_hasText

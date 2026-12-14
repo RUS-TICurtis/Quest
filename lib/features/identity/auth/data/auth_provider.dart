@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/features/identity/auth/data/auth_repository.dart';
+import 'package:quest/core/services/push_device_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
@@ -91,23 +92,58 @@ class AuthNotifier extends Notifier<AuthState> {
       }
       lastKnownUserId = newUserId;
 
+      if (user != null && !user.isAnonymous) {
+        _schedulePushSync(user);
+      }
+
       state = user == null
           ? state.copyWith(clearUser: true, isLoading: false)
           : state.copyWith(user: user, isLoading: false);
     });
     ref.onDispose(sub.cancel);
 
+    final initialUser = _repository.currentUser;
+    if (initialUser != null && !initialUser.isAnonymous) {
+      Future.microtask(() => _schedulePushSync(initialUser));
+    }
+
     // Supabase restores the persisted session synchronously during
     // Supabase.initialize(), so currentUser is authoritative at this point.
-    return AuthState(user: _repository.currentUser, isLoading: false);
+    return AuthState(user: initialUser, isLoading: false);
+  }
+
+  bool _signingOut = false;
+
+  void _schedulePushSync(User user) {
+    if (_signingOut || user.isAnonymous) return;
+    unawaited(() async {
+      try {
+        await ref
+            .read(pushDeviceServiceProvider)
+            .syncForUser(userId: user.id, isGuest: user.isAnonymous);
+      } catch (_) {
+        // Guarded for offline, unconfigured FCM, or unit tests without LocalStorage override.
+      }
+    }());
   }
 
   Future<void> signOut() async {
+    _signingOut = true;
+    // Unregister push token BEFORE _repository.signOut() invalidates auth.uid().
+    try {
+      await ref
+          .read(pushDeviceServiceProvider)
+          .unregisterCurrentDevice()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {
+      // Best-effort: offline, unconfigured FCM, or unit tests must never block sign-out.
+    }
     try {
       await _repository.signOut();
     } catch (_) {
       // Network failure on remote revoke: local session is still cleared below.
     } finally {
+      _signingOut = false;
       // Completely wipe user session data so next account has zero data leakage
       try {
         await ref.read(localDatabaseProvider).clearUserSessionData();
@@ -126,6 +162,9 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true);
     try {
       final user = await _repository.signInWithEmail(email, password);
+      if (user != null) {
+        _schedulePushSync(user);
+      }
       state = state.copyWith(user: user, isLoading: false);
     } catch (e) {
       state = state.copyWith(isLoading: false);
@@ -142,6 +181,9 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final response = await _repository.signUpWithEmail(email, password, name);
       if (response.session != null) {
+        if (response.user != null) {
+          _schedulePushSync(response.user!);
+        }
         state = state.copyWith(user: response.user, isLoading: false);
       } else {
         state = state.copyWith(isLoading: false);
@@ -172,6 +214,7 @@ class AuthNotifier extends Notifier<AuthState> {
       }
 
       final hasProfile = await _repository.hasCompletedProfile(user.id);
+      _schedulePushSync(user);
       state = state.copyWith(user: user, isLoading: false);
 
       // Returning users with an existing profile sign straight in.

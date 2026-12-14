@@ -10,6 +10,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/call_e2e_badge.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/call_rating_sheet.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final String callId;
@@ -23,6 +25,7 @@ class CallScreen extends ConsumerStatefulWidget {
 class _CallScreenState extends ConsumerState<CallScreen> {
   Timer? _durationTimer;
   int _elapsedSeconds = 0;
+  bool _ratingSheetOpen = false;
 
   @override
   void initState() {
@@ -59,43 +62,79 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     return '$mins:$secs';
   }
 
+  String _discardLabel(CallDiscardReason reason) {
+    switch (reason) {
+      case CallDiscardReason.busy:
+        return 'User busy';
+      case CallDiscardReason.missed:
+        return 'Missed call';
+      case CallDiscardReason.disconnect:
+        return 'Disconnected';
+      case CallDiscardReason.hangup:
+        return 'Call ended';
+    }
+  }
+
+  Future<void> _presentRatingAndExit(bool isVideoCall) async {
+    if (_ratingSheetOpen || !mounted) return;
+    _ratingSheetOpen = true;
+    await CallRatingSheet.show(context, isVideoCall: isVideoCall);
+    _ratingSheetOpen = false;
+    if (mounted && context.canPop()) {
+      context.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final state = ref.watch(callControllerProvider);
     final session = state.session;
+    final isVideoCall = session?.callType == CallType.video;
 
     ref.listen<ActiveCallState>(callControllerProvider, (prev, next) {
       if (next.remoteUid != null && prev?.remoteUid == null) {
         _ensureTimerRunning();
       }
-      if (next.session?.isTerminal == true && prev?.session?.isTerminal != true) {
+      if (next.awaitingPostCallRating && prev?.awaitingPostCallRating != true) {
+        _durationTimer?.cancel();
+        _presentRatingAndExit(next.session?.callType == CallType.video);
+        return;
+      }
+      if (next.session?.isTerminal == true &&
+          prev?.session?.isTerminal != true &&
+          !next.awaitingPostCallRating) {
         if (context.mounted && context.canPop()) {
           context.pop();
         }
       }
     });
 
-    final isVideoCall = session?.callType == CallType.video;
     final showRemoteVideo = isVideoCall &&
         state.engine != null &&
         state.remoteUid != null &&
         state.isRemoteVideoEnabled;
 
+    final discardReason = state.lastDiscardReason ?? session?.discardReason;
     final statusLabel = state.errorMessage != null
         ? 'Connection issue'
-        : state.remoteUid != null
-            ? _formatDuration(_elapsedSeconds)
-            : (session?.status == CallStatus.accepted
-                ? 'Connecting...'
-                : 'Ringing...');
+        : discardReason != null
+            ? _discardLabel(discardReason)
+            : state.remoteUid != null
+                ? _formatDuration(_elapsedSeconds)
+                : (session?.status == CallStatus.accepted
+                    ? 'Connecting...'
+                    : (session?.receivedAt != null
+                        ? 'Ringing...'
+                        : 'Calling...'));
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         await ref.read(callControllerProvider.notifier).endCall();
-        if (context.mounted && context.canPop()) {
+        final latest = ref.read(callControllerProvider);
+        if (!latest.awaitingPostCallRating && context.mounted && context.canPop()) {
           context.pop();
         }
       },
@@ -150,7 +189,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                         },
                       ),
                       const Spacer(),
-                      if (showRemoteVideo)
+                      if (state.emojiFingerprint.isNotEmpty)
+                        CallE2eBadge(
+                          emojis: state.emojiFingerprint,
+                          isVerified: state.isE2eVerified,
+                          peerName: state.peer?.displayName ?? 'Explorer',
+                        )
+                      else if (showRemoteVideo)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -242,7 +287,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                         onTap: () async {
                           HapticFeedback.mediumImpact();
                           await ref.read(callControllerProvider.notifier).endCall();
-                          if (context.mounted && context.canPop()) {
+                          final latest = ref.read(callControllerProvider);
+                          if (!latest.awaitingPostCallRating &&
+                              context.mounted &&
+                              context.canPop()) {
                             context.pop();
                           }
                         },
