@@ -43,6 +43,10 @@ class LocalStorageService {
 
   // ── Data & Storage keys ──────────────────────────────────────────────────
   static const String keyWifiOnly = 'wifi_only_download';
+  static const String keyGalleryMediaVisibility = 'gallery_media_visibility';
+  static const String keyRoomMediaVisibilityMap = 'room_media_visibility_map';
+  static const String keyLastLocalBackupAtMs = 'last_local_backup_at_ms';
+  static const String keyStorageMigrationV1Done = 'storage_migration_v1_done';
 
   // ── Appearance keys ──────────────────────────────────────────────────────
   static const String keySelectedTheme = 'selected_theme';
@@ -391,8 +395,153 @@ class LocalStorageService {
       _prefs.getString(keyStoryPrivacy) ?? 'Everyone';
   bool get readReceipts => getBool(keyReadReceipts, defaultValue: true);
 
-  // Data
+  // Data & Storage
   bool get wifiOnly => getBool(keyWifiOnly, defaultValue: true);
+
+  /// Global Gallery visibility for received Quest Images & Videos.
+  /// Defaults to `false` (Private by default — stored in `Private/` with `.nomedia`).
+  bool get galleryMediaVisibility =>
+      getBool(keyGalleryMediaVisibility, defaultValue: false);
+
+  Future<void> setGalleryMediaVisibility(bool visible) async =>
+      setBool(keyGalleryMediaVisibility, visible);
+
+  /// Per-chat override map: `roomId -> 'default' | 'show' | 'hide'`.
+  Map<String, String> getRoomMediaVisibilityMap() {
+    final raw = _prefs.getString(keyRoomMediaVisibilityMap);
+    if (raw == null || raw.isEmpty) return <String, String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return <String, String>{};
+      return decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
+    } catch (_) {
+      return <String, String>{};
+    }
+  }
+
+  /// Returns `'default'`, `'show'`, or `'hide'` for [roomId].
+  String getRoomMediaVisibility(String roomId) {
+    return getRoomMediaVisibilityMap()[roomId] ?? 'default';
+  }
+
+  Future<void> setRoomMediaVisibility(String roomId, String mode) async {
+    final map = getRoomMediaVisibilityMap();
+    if (mode == 'default') {
+      map.remove(roomId);
+    } else {
+      map[roomId] = mode;
+    }
+    await _prefs.setString(keyRoomMediaVisibilityMap, jsonEncode(map));
+  }
+
+  /// Resolves whether incoming images/videos for [roomId] should appear in Gallery.
+  bool shouldShowMediaInGallery({String? roomId}) {
+    if (roomId != null && roomId.isNotEmpty) {
+      final override = getRoomMediaVisibility(roomId);
+      if (override == 'show') return true;
+      if (override == 'hide') return false;
+    }
+    return galleryMediaVisibility;
+  }
+
+  int? get lastLocalBackupAtMs => _prefs.getInt(keyLastLocalBackupAtMs);
+
+  Future<void> setLastLocalBackupAtMs(int timestampMs) async =>
+      _prefs.setInt(keyLastLocalBackupAtMs, timestampMs);
+
+  bool get isStorageMigrationV1Done =>
+      getBool(keyStorageMigrationV1Done, defaultValue: false);
+
+  Future<void> setStorageMigrationV1Done() async =>
+      setBool(keyStorageMigrationV1Done, true);
+
+  /// Exports user-configurable settings & chat preferences for `Quest/Backups/settings_backup.json`.
+  Map<String, dynamic> exportSettingsBackupMap() {
+    return {
+      'version': 1,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'selectedTheme': selectedTheme,
+      'selectedAccent': selectedAccent,
+      'wifiOnly': wifiOnly,
+      'galleryMediaVisibility': galleryMediaVisibility,
+      'roomMediaVisibilityMap': getRoomMediaVisibilityMap(),
+      'pinnedThreadIds': getPinnedThreadIds().toList(),
+      'mutedThreadIds': getMutedThreadIds().toList(),
+      'archivedThreadIds': getArchivedThreadIds().toList(),
+      'cortexCoachingStyle': getCortexCoachingStyle(),
+      'defaultReactionEmoji': getDefaultReactionEmoji(),
+      'recentReactionEmojis': getRecentReactionEmojis(),
+      'storyPrivacy': storyPrivacy,
+      'readReceipts': readReceipts,
+    };
+  }
+
+  /// Restores user settings from a decoded `settings_backup.json` map.
+  Future<void> importSettingsBackupMap(Map<String, dynamic> data) async {
+    if (data['selectedTheme'] is String) {
+      await _prefs.setString(keySelectedTheme, data['selectedTheme'] as String);
+    }
+    if (data['selectedAccent'] is String) {
+      await _prefs.setString(keySelectedAccent, data['selectedAccent'] as String);
+    }
+    if (data['wifiOnly'] is bool) {
+      await _prefs.setBool(keyWifiOnly, data['wifiOnly'] as bool);
+    }
+    if (data['galleryMediaVisibility'] is bool) {
+      await _prefs.setBool(
+        keyGalleryMediaVisibility,
+        data['galleryMediaVisibility'] as bool,
+      );
+    }
+    if (data['roomMediaVisibilityMap'] is Map) {
+      await _prefs.setString(
+        keyRoomMediaVisibilityMap,
+        jsonEncode(data['roomMediaVisibilityMap']),
+      );
+    }
+    if (data['pinnedThreadIds'] is List) {
+      await _prefs.setStringList(
+        keyPinnedThreadIds,
+        (data['pinnedThreadIds'] as List).map((e) => e.toString()).toList(),
+      );
+    }
+    if (data['mutedThreadIds'] is List) {
+      await _prefs.setStringList(
+        keyMutedThreadIds,
+        (data['mutedThreadIds'] as List).map((e) => e.toString()).toList(),
+      );
+    }
+    if (data['archivedThreadIds'] is List) {
+      await _prefs.setStringList(
+        keyArchivedThreadIds,
+        (data['archivedThreadIds'] as List).map((e) => e.toString()).toList(),
+      );
+    }
+    if (data['cortexCoachingStyle'] is String) {
+      await _prefs.setString(
+        keyCortexCoachingStyle,
+        data['cortexCoachingStyle'] as String,
+      );
+    }
+    if (data['defaultReactionEmoji'] is String) {
+      await _prefs.setString(
+        keyDefaultReactionEmoji,
+        data['defaultReactionEmoji'] as String,
+      );
+    }
+    if (data['recentReactionEmojis'] is List) {
+      await _prefs.setStringList(
+        keyRecentReactionEmojis,
+        (data['recentReactionEmojis'] as List).map((e) => e.toString()).toList(),
+      );
+    }
+    if (data['storyPrivacy'] is String) {
+      await _prefs.setString(keyStoryPrivacy, data['storyPrivacy'] as String);
+    }
+    if (data['readReceipts'] is bool) {
+      await _prefs.setBool(keyReadReceipts, data['readReceipts'] as bool);
+    }
+  }
 
   // Appearance
   String get selectedTheme =>

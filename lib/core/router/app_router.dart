@@ -26,6 +26,7 @@ import 'package:quest/features/identity/profile/presentation/manage_videos_scree
 import 'package:quest/features/identity/profile/presentation/edit_profile_screen.dart';
 import 'package:quest/features/identity/profile/presentation/member_profile_screen.dart';
 import 'package:quest/features/identity/profile/presentation/settings_screen.dart';
+import 'package:quest/features/identity/profile/presentation/storage_manager_screen.dart';
 import 'package:quest/features/interaction/stage/presentation/stage_screen.dart';
 import 'package:quest/features/interaction/calls/presentation/call_screen.dart';
 import 'package:quest/features/identity/leaderboard/presentation/leaderboard_screen.dart';
@@ -419,6 +420,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings',
         name: 'settings',
         builder: (context, state) => SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/storage',
+        name: 'storage_manager',
+        builder: (context, state) => const StorageManagerScreen(),
       ),
       GoRoute(
         path: '/edit-profile',

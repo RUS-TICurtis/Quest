@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media_visibility_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Dedicated room details screen for group chats and channels.
@@ -274,6 +276,29 @@ class RoomInfoScreen extends ConsumerWidget {
           ),
           Divider(height: 1, color: colors.border),
           ListTile(
+            leading: Icon(LucideIcons.image, color: colors.questBlue, size: 20),
+            title: Text(
+              'Media Visibility',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              _mediaVisibilityLabel(
+                ref.read(localStorageServiceProvider).getRoomMediaVisibility(roomId),
+              ),
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
+            ),
+            trailing: Icon(LucideIcons.chevronRight, color: colors.textMuted, size: 18),
+            onTap: () async {
+              HapticFeedback.lightImpact();
+              await MediaVisibilitySheet.show(context, roomId: roomId);
+            },
+          ),
+          Divider(height: 1, color: colors.border),
+          ListTile(
             leading: Icon(LucideIcons.eraser, color: colors.textSecondary, size: 20),
             title: Text(
               'Clear Local History',
@@ -416,6 +441,17 @@ class RoomInfoScreen extends ConsumerWidget {
               context.push('/profile/${participant.userId}');
             },
     );
+  }
+
+  String _mediaVisibilityLabel(String mode) {
+    switch (mode) {
+      case 'show':
+        return 'Show in Gallery';
+      case 'hide':
+        return 'Hidden from Gallery (Private)';
+      default:
+        return 'Default (Follows global setting)';
+    }
   }
 
   Widget _buildEmptyParticipants(AppColorsExtension colors, String message) {

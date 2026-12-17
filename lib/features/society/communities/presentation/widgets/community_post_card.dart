@@ -4,7 +4,7 @@ import 'package:quest/features/society/communities/data/community_post.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
-import 'package:timeago/timeago.dart' as timeago;
+import 'package:quest/core/utils/time_ago_formatter.dart';
 
 class CommunityPostCard extends StatelessWidget {
   final CommunityPost post;
@@ -49,7 +49,7 @@ class CommunityPostCard extends StatelessWidget {
               Spacer(),
               if (post.createdAt != null)
                 Text(
-                  timeago.format(post.createdAt!),
+                  TimeAgoFormatter.format(post.createdAt!),
                   style: TextStyle(
                     color: context.colors.textMuted,
                     fontSize: 11,

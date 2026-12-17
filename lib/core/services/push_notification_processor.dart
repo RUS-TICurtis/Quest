@@ -237,17 +237,17 @@ final pushNotificationProcessorProvider = Provider<PushNotificationProcessor>(
       markRoomReadLocally: (roomId) async {
         final db = tryReadLocalDb();
         if (db == null) return;
-        final room = db.chatRoomsBox.get(roomId);
+        final room = db.getChatRoom(roomId);
         if (room != null && room.unreadCount != 0) {
           room.unreadCount = 0;
-          await db.chatRoomsBox.put(roomId, room);
+          await db.putChatRoom(room);
         }
       },
       deleteMessageLocally: (roomId, messageId) async {
         if (messageId == null || messageId.isEmpty) return;
         final db = tryReadLocalDb();
         if (db == null) return;
-        await db.chatMessagesBox.delete(messageId);
+        await db.deleteChatMessage(messageId);
       },
       onSessionRevoked: () async {
         try {

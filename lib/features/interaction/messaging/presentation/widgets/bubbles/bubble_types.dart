@@ -209,22 +209,25 @@ class ImageMessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            CachedNetworkImage(
-              imageUrl: imageUrl,
-              width: 240,
-              height: 180,
-              fit: BoxFit.cover,
-              placeholder: (context, url) => Container(
+            Hero(
+              tag: 'media_$messageId',
+              child: CachedNetworkImage(
+                imageUrl: imageUrl,
                 width: 240,
                 height: 180,
-                color: Colors.black12,
-                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-              ),
-              errorWidget: (context, url, err) => Container(
-                width: 240,
-                height: 180,
-                color: Colors.black12,
-                child: const Icon(LucideIcons.imageOff, size: 40),
+                fit: BoxFit.cover,
+                placeholder: (context, url) => Container(
+                  width: 240,
+                  height: 180,
+                  color: Colors.black12,
+                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+                errorWidget: (context, url, err) => Container(
+                  width: 240,
+                  height: 180,
+                  color: Colors.black12,
+                  child: const Icon(LucideIcons.imageOff, size: 40),
+                ),
               ),
             ),
             if (caption != null && caption!.isNotEmpty)

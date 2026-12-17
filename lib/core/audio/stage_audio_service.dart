@@ -173,6 +173,24 @@ class QuestStageAudioService implements StageAudioService {
           }
           _volumeLevelsController.add(levels);
         },
+        onTokenPrivilegeWillExpire: (connection, token) {
+          final stageId = _currentStageId;
+          if (stageId == null) return;
+          unawaited(() async {
+            try {
+              final fresh = await _fetchToken(
+                stageId: stageId,
+                isSpeaker: _isSpeaker,
+              );
+              final newToken = fresh?['token'] as String?;
+              if (newToken != null && newToken.isNotEmpty) {
+                await _engine?.renewToken(newToken);
+              }
+            } catch (e) {
+              debugPrint('[StageAudioService] Token renewal failed: $e');
+            }
+          }());
+        },
         onError: (err, msg) {
           debugPrint('[StageAudioService] Agora error $err: $msg');
         },
@@ -297,11 +315,34 @@ class QuestStageAudioService implements StageAudioService {
   Future<void> setSpeakerRole(bool isSpeaker) async {
     _isSpeaker = isSpeaker;
     if (isSpeaker && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      await Permission.microphone.request();
+      final status = await Permission.microphone.request();
+      if (!status.isGranted) {
+        _isSpeaker = false;
+        _isMicrophoneMuted = true;
+        return;
+      }
     }
     if (!isSpeaker) {
       _isMicrophoneMuted = true;
     }
+
+    // Renew token with PUBLISHER/SUBSCRIBER privilege before switching Agora role
+    final stageId = _currentStageId;
+    if (stageId != null && _engine != null) {
+      try {
+        final fresh = await _fetchToken(
+          stageId: stageId,
+          isSpeaker: isSpeaker,
+        );
+        final newToken = fresh?['token'] as String?;
+        if (newToken != null && newToken.isNotEmpty) {
+          await _engine?.renewToken(newToken);
+        }
+      } catch (e) {
+        debugPrint('[StageAudioService] Role token renewal notice: $e');
+      }
+    }
+
     await _engine?.setClientRole(
       role: isSpeaker
           ? ClientRoleType.clientRoleBroadcaster

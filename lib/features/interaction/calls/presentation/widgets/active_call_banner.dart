@@ -1,0 +1,129 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/router/app_router.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
+import 'package:quest/features/interaction/calls/data/call_provider.dart';
+
+/// Persistent floating banner shown across all routes when a call is active
+/// and minimized (i.e. current route is not `/call/:id`).
+class ActiveCallBanner extends ConsumerWidget {
+  const ActiveCallBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final callState = ref.watch(callControllerProvider);
+    final session = callState.session;
+    if (session == null ||
+        session.isTerminal ||
+        callState.awaitingPostCallRating) {
+      return const SizedBox.shrink();
+    }
+
+    final router = ref.watch(appRouterProvider);
+    final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
+    if (currentLoc.startsWith('/call/')) {
+      return const SizedBox.shrink();
+    }
+
+    final colors = context.colors;
+    final peerName = callState.peer?.displayName ?? 'Active Call';
+    final isVideo = session.callType == CallType.video;
+
+    return SafeArea(
+      bottom: false,
+      child: Material(
+        color: Colors.transparent,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            router.push('/call/${session.id}');
+          },
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: colors.emerald,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isVideo ? LucideIcons.video : LucideIcons.phoneCall,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        peerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        callState.isConnected
+                            ? 'Tap to return to call'
+                            : 'Connecting...',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: callState.isMuted ? 'Unmute' : 'Mute',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    callState.isMuted ? LucideIcons.micOff : LucideIcons.mic,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(callControllerProvider.notifier).toggleMute();
+                  },
+                ),
+                IconButton(
+                  tooltip: 'End call',
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    backgroundColor: colors.crimson,
+                  ),
+                  icon: const Icon(
+                    LucideIcons.phoneOff,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    ref.read(callControllerProvider.notifier).endCall();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

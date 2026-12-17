@@ -62,7 +62,7 @@ class InAppShareSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final chatState = ref.watch(chatProvider).value;
     final localDb = ref.read(localDatabaseProvider);
-    final localRooms = localDb.chatRoomsBox.values.toList();
+    final localRooms = localDb.allChatRooms.toList();
 
     // Collect distinct chat targets
     final List<({String id, String name, String? avatar})> chatTargets = [];

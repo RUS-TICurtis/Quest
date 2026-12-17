@@ -124,13 +124,20 @@ serve(async (req: Request) => {
         );
       }
 
+      if (["ended", "declined", "missed"].includes(callSession.status)) {
+        return new Response(
+          JSON.stringify({ error: "Call session has already ended" }),
+          { status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       channelId = callSession.channel_id;
       effectiveRole = "speaker"; // Both parties publish audio/video in a 1:1 call
     } else {
-      // Stage room: verify stage exists and check host entitlement
+      // Stage room: verify stage exists and is active
       const { data: stageRoom, error: stageErr } = await supabase
         .from("stage_rooms")
-        .select("id, hostId")
+        .select("id, hostId, isActive")
         .eq("id", stageId!)
         .maybeSingle();
 
@@ -138,6 +145,13 @@ serve(async (req: Request) => {
         return new Response(
           JSON.stringify({ error: "Stage room not found" }),
           { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      if (stageRoom.isActive === false) {
+        return new Response(
+          JSON.stringify({ error: "Stage room is no longer active" }),
+          { status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
 

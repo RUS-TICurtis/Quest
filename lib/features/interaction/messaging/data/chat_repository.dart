@@ -150,14 +150,14 @@ class SupabaseChatRepository implements ChatRepository {
     // Yield initial local snapshot
     yield _buildThreadsFromLocal(userId);
 
-    // Watch BOTH chatRoomsBox AND chatMessagesBox for instantaneous reactive updates
+    // Watch BOTH chat rooms AND chat messages streams for instantaneous reactive updates
     final controller = StreamController<List<ChatThread>>.broadcast();
     _activeController = controller;
 
-    final sub1 = _localDb.chatRoomsBox.watch().listen((_) {
+    final sub1 = _localDb.onChatRoomsChanged.listen((_) {
       if (!controller.isClosed) controller.add(_buildThreadsFromLocal(userId));
     });
-    final sub2 = _localDb.chatMessagesBox.watch().listen((_) {
+    final sub2 = _localDb.onChatMessagesChanged.listen((_) {
       if (!controller.isClosed) controller.add(_buildThreadsFromLocal(userId));
     });
 
@@ -238,12 +238,10 @@ class SupabaseChatRepository implements ChatRepository {
 
   List<ChatThread> _buildThreadsFromLocal(String userId) {
     // Ensure AI Coach is seeded if missing
-    if (!_localDb.chatRoomsBox.containsKey('ai_coach')) {
+    if (!_localDb.containsChatRoom('ai_coach')) {
       final now = DateTime.now();
       final welcomeTime = _formatMessageTime(now.toIso8601String());
-      _localDb.chatRoomsBox.put(
-        'ai_coach',
-        LocalChatRoom(
+      _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
           name: 'Cortex AI Guide',
           lastMessageText: 'I am Cortex, your personal guide and coach.',
@@ -252,9 +250,7 @@ class SupabaseChatRepository implements ChatRepository {
           isAiCoach: true,
         ),
       );
-      _localDb.chatMessagesBox.put(
-        'cortex_welcome',
-        LocalChatMessage(
+      _localDb.putChatMessage(LocalChatMessage(
           messageId: 'cortex_welcome',
           roomId: 'ai_coach',
           text: 'Greetings, Explorer. I am Cortex—your personal guide and high-performance coach within Quest. Whether you need strategy for conquering habits, designing your daily routine, analyzing challenges, or unlocking momentum, I am with you.',
@@ -272,9 +268,9 @@ class SupabaseChatRepository implements ChatRepository {
     final unreadSet = _localStorage.getMarkedUnreadThreadIds();
     final archivedSet = _localStorage.getArchivedThreadIds();
 
-    for (var localRoom in _localDb.chatRoomsBox.values) {
+    for (var localRoom in _localDb.allChatRooms) {
       final localMessages =
-          _localDb.chatMessagesBox.values
+          _localDb.allChatMessages
               .where((m) => m.roomId == localRoom.roomId)
               .toList()
             ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -494,7 +490,7 @@ class SupabaseChatRepository implements ChatRepository {
     String userId,
   ) async {
     final roomId = roomData['id'] as String;
-    final existing = _localDb.chatRoomsBox.get(roomId);
+    final existing = _localDb.getChatRoom(roomId);
 
     String resolvedRoomName = roomData['name'] ?? 'Chat';
     String? resolvedAvatarUrl =
@@ -591,7 +587,7 @@ class SupabaseChatRepository implements ChatRepository {
       currentUserRole:
           (pData['role'] as String?) ?? existing?.currentUserRole,
     );
-    await _localDb.chatRoomsBox.put(roomId, localRoom);
+    await _localDb.putChatRoom(localRoom);
     await _syncRecentMessagesForRoom(roomId);
   }
 
@@ -612,10 +608,10 @@ class SupabaseChatRepository implements ChatRepository {
       final msgTime = (m['createdAt'] ?? m['time'] ?? '') as String;
 
       if (clientId != null && clientId.isNotEmpty) {
-        await _localDb.chatMessagesBox.delete(clientId);
+        await _localDb.deleteChatMessage(clientId);
       }
 
-      final staleTempIds = _localDb.chatMessagesBox.values
+      final staleTempIds = _localDb.allChatMessages
           .where((local) =>
               local.messageId.startsWith('msg_') &&
               local.roomId == roomId &&
@@ -625,7 +621,7 @@ class SupabaseChatRepository implements ChatRepository {
           .map((local) => local.messageId)
           .toList();
       for (final staleId in staleTempIds) {
-        await _localDb.chatMessagesBox.delete(staleId);
+        await _localDb.deleteChatMessage(staleId);
       }
 
       final localMsg = LocalChatMessage(
@@ -646,7 +642,7 @@ class SupabaseChatRepository implements ChatRepository {
         metadataJson:
             meta is Map ? jsonEncode(meta) : (meta is String ? meta : null),
       );
-      await _localDb.chatMessagesBox.put(localMsg.messageId, localMsg);
+      await _localDb.putChatMessage(localMsg);
     }
   }
 
@@ -664,7 +660,7 @@ class SupabaseChatRepository implements ChatRepository {
           for (final raw in rpcRows.cast<Map<String, dynamic>>()) {
             final roomId = raw['room_id']?.toString();
             if (roomId == null || roomId.isEmpty) continue;
-            final existing = _localDb.chatRoomsBox.get(roomId);
+            final existing = _localDb.getChatRoom(roomId);
             final isGroup = raw['is_group'] == true;
             final roomType =
                 (raw['room_type'] as String?) ?? (isGroup ? 'group' : 'dm');
@@ -707,9 +703,7 @@ class SupabaseChatRepository implements ChatRepository {
             }
             final rawUnread = (raw['unread_count'] as num?)?.toInt() ?? 0;
 
-            await _localDb.chatRoomsBox.put(
-              roomId,
-              LocalChatRoom(
+            await _localDb.putChatRoom(LocalChatRoom(
                 roomId: roomId,
                 name: resolvedName,
                 lastMessageText: (raw['last_message_text'] as String?) ?? '',
@@ -838,13 +832,11 @@ class SupabaseChatRepository implements ChatRepository {
   Future<void> _syncOutbox(String userId) async {
     if (_isSyncingOutbox) return;
     // Clear any legacy local-only ai_coach messages mistakenly marked pending
-    final staleAiCoach = _localDb.chatMessagesBox.values
+    final staleAiCoach = _localDb.allChatMessages
         .where((m) => m.isPending && m.roomId == 'ai_coach')
         .toList();
     for (final m in staleAiCoach) {
-      await _localDb.chatMessagesBox.put(
-        m.messageId,
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: m.messageId,
           roomId: m.roomId,
           text: m.text,
@@ -863,7 +855,7 @@ class SupabaseChatRepository implements ChatRepository {
       );
     }
 
-    final pendingMessages = _localDb.chatMessagesBox.values
+    final pendingMessages = _localDb.allChatMessages
         .where((m) => m.isPending && m.senderId == userId && m.roomId != 'ai_coach')
         .toList();
     if (pendingMessages.isEmpty) return;
@@ -899,7 +891,7 @@ class SupabaseChatRepository implements ChatRepository {
             linkTargetRoute: pendingMsg.linkTargetRoute,
             metadata: decodedMeta,
           );
-          await _localDb.chatMessagesBox.delete(pendingMsg.messageId);
+          await _localDb.deleteChatMessage(pendingMsg.messageId);
           anySynced = true;
         } catch (e) {
           debugPrint('[ChatRepository] outbox retry deferred: $e');
@@ -980,10 +972,10 @@ class SupabaseChatRepository implements ChatRepository {
     );
 
     // 1. Instantly record locally in Hive for zero-latency UI rendering
-    await _localDb.chatMessagesBox.put(tempId, localMsg);
+    await _localDb.putChatMessage(localMsg);
 
     // 2. Update local room last message metadata
-    final existingRoom = _localDb.chatRoomsBox.get(threadId);
+    final existingRoom = _localDb.getChatRoom(threadId);
     if (existingRoom != null) {
       String resolvedName = existingRoom.name;
       String? resolvedHandle = existingRoom.userHandle;
@@ -1005,16 +997,22 @@ class SupabaseChatRepository implements ChatRepository {
           }
         }
       }
-      await _localDb.chatRoomsBox.put(
-        threadId,
-        _copyRoomWith(
+      await _localDb.putChatRoom(_copyRoomWith(
           existingRoom,
           name: resolvedName,
           avatarUrl: resolvedAvatar,
           userHandle: resolvedHandle,
           lastMessageText: text.isNotEmpty
               ? text
-              : (type == MessageType.image ? '📷 Photo' : 'Voice note'),
+              : (type == MessageType.image
+                  ? '📷 Photo'
+                  : type == MessageType.video
+                      ? '🎥 Video'
+                      : type == MessageType.gif
+                          ? '🎬 GIF'
+                          : type == MessageType.sticker
+                              ? '✨ Sticker'
+                              : 'Voice note'),
           lastMessageTime: timeStr,
           unreadCount: 0,
         ),
@@ -1029,9 +1027,7 @@ class SupabaseChatRepository implements ChatRepository {
             ? pName
             : (pUser != null && pUser.isNotEmpty ? '@$pUser' : 'Chat');
       }
-      await _localDb.chatRoomsBox.put(
-        threadId,
-        LocalChatRoom(
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: threadId,
           name: fallbackName,
           lastMessageText: text,
@@ -1072,7 +1068,7 @@ class SupabaseChatRepository implements ChatRepository {
 
           final resolvedId = serverId ?? tempId;
           if (serverId != null && serverId != tempId) {
-            await _localDb.chatMessagesBox.delete(tempId);
+            await _localDb.deleteChatMessage(tempId);
           }
 
           // Mark message confirmed locally under server ID when available
@@ -1092,12 +1088,10 @@ class SupabaseChatRepository implements ChatRepository {
             linkTargetRoute: linkTargetRoute,
             metadataJson: metadataStr,
           );
-          await _localDb.chatMessagesBox.put(resolvedId, confirmedMsg);
+          await _localDb.putChatMessage(confirmedMsg);
         } catch (e) {
           debugPrint('[ChatRepository] online send failed: $e');
-          await _localDb.chatMessagesBox.put(
-            tempId,
-            LocalChatMessage(
+          await _localDb.putChatMessage(LocalChatMessage(
               messageId: tempId,
               roomId: threadId,
               text: text,
@@ -1124,7 +1118,7 @@ class SupabaseChatRepository implements ChatRepository {
   Future<void> _handleCortexInteraction(String userPrompt, String userId) async {
     _typingController.add({'ai_coach': true});
     try {
-      final history = _localDb.chatMessagesBox.values
+      final history = _localDb.allChatMessages
           .where((m) => m.roomId == 'ai_coach')
           .toList()
         ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -1139,9 +1133,7 @@ class SupabaseChatRepository implements ChatRepository {
         coachingStyle: _localStorage.getCortexCoachingStyle(),
         onStreamChunk: (partial) {
           if (partial.isEmpty) return;
-          _localDb.chatMessagesBox.put(
-            replyId,
-            LocalChatMessage(
+          _localDb.putChatMessage(LocalChatMessage(
               messageId: replyId,
               roomId: 'ai_coach',
               text: partial,
@@ -1165,12 +1157,10 @@ class SupabaseChatRepository implements ChatRepository {
         isPending: false,
       );
 
-      await _localDb.chatMessagesBox.put(replyId, cortexMsg);
+      await _localDb.putChatMessage(cortexMsg);
 
       final timeStr = _formatMessageTime(now.toIso8601String());
-      await _localDb.chatRoomsBox.put(
-        'ai_coach',
-        LocalChatRoom(
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
           name: 'Cortex AI Guide',
           lastMessageText: res.reply,
@@ -1286,10 +1276,8 @@ class SupabaseChatRepository implements ChatRepository {
             .maybeSingle();
         if (dmRoom != null && dmRoom['id'] != null) {
           final existingId = dmRoom['id'] as String;
-          final existingLocal = _localDb.chatRoomsBox.get(existingId);
-          await _localDb.chatRoomsBox.put(
-            existingId,
-            LocalChatRoom(
+          final existingLocal = _localDb.getChatRoom(existingId);
+          await _localDb.putChatRoom(LocalChatRoom(
               roomId: existingId,
               name: otherName,
               lastMessageText: existingLocal?.lastMessageText ??
@@ -1332,9 +1320,7 @@ class SupabaseChatRepository implements ChatRepository {
       ]);
 
       // 5. Cache locally in Hive with full DM metadata
-      await _localDb.chatRoomsBox.put(
-        newRoomId,
-        LocalChatRoom(
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: newRoomId,
           name: otherName,
           lastMessageText: '',
@@ -1365,10 +1351,8 @@ class SupabaseChatRepository implements ChatRepository {
     final currentUserId = _supabase.auth.currentUser?.id;
     final localRoomId = '${roomType}_$contextId';
 
-    if (!_localDb.chatRoomsBox.containsKey(localRoomId)) {
-      await _localDb.chatRoomsBox.put(
-        localRoomId,
-        LocalChatRoom(
+    if (!_localDb.containsChatRoom(localRoomId)) {
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: localRoomId,
           name: title,
           lastMessageText: '',
@@ -1413,10 +1397,8 @@ class SupabaseChatRepository implements ChatRepository {
         onConflict: 'roomId,userId',
       );
 
-      await _localDb.chatRoomsBox.delete(localRoomId);
-      await _localDb.chatRoomsBox.put(
-        roomId,
-        LocalChatRoom(
+      await _localDb.deleteChatRoom(localRoomId);
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: roomId,
           name: title,
           lastMessageText: '',
@@ -1447,9 +1429,7 @@ class SupabaseChatRepository implements ChatRepository {
     final tempRoomId = 'grp_${now.millisecondsSinceEpoch}';
 
     // 1. Immediately cache in Hive so group appears on screen
-    await _localDb.chatRoomsBox.put(
-      tempRoomId,
-      LocalChatRoom(
+    await _localDb.putChatRoom(LocalChatRoom(
         roomId: tempRoomId,
         name: name,
         lastMessageText: 'Group created',
@@ -1460,9 +1440,7 @@ class SupabaseChatRepository implements ChatRepository {
     );
 
     final welcomeMsgId = 'msg_${now.millisecondsSinceEpoch}';
-    await _localDb.chatMessagesBox.put(
-      welcomeMsgId,
-      LocalChatMessage(
+    await _localDb.putChatMessage(LocalChatMessage(
         messageId: welcomeMsgId,
         roomId: tempRoomId,
         text: 'Group "$name" was created.',
@@ -1513,10 +1491,8 @@ class SupabaseChatRepository implements ChatRepository {
       }
 
       // 4. Update local Hive with real UUID
-      await _localDb.chatRoomsBox.delete(tempRoomId);
-      await _localDb.chatRoomsBox.put(
-        newRoomId,
-        LocalChatRoom(
+      await _localDb.deleteChatRoom(tempRoomId);
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: newRoomId,
           name: name,
           lastMessageText: 'Group created',
@@ -1529,9 +1505,7 @@ class SupabaseChatRepository implements ChatRepository {
         ),
       );
 
-      await _localDb.chatMessagesBox.put(
-        welcomeMsgId,
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: welcomeMsgId,
           roomId: newRoomId,
           text: 'Group "$name" was created.',
@@ -1563,9 +1537,7 @@ class SupabaseChatRepository implements ChatRepository {
     final tempRoomId = 'chn_${now.millisecondsSinceEpoch}';
 
     // 1. Immediately cache in Hive
-    await _localDb.chatRoomsBox.put(
-      tempRoomId,
-      LocalChatRoom(
+    await _localDb.putChatRoom(LocalChatRoom(
         roomId: tempRoomId,
         name: name,
         lastMessageText: 'Channel created',
@@ -1609,10 +1581,8 @@ class SupabaseChatRepository implements ChatRepository {
         });
       }
 
-      await _localDb.chatRoomsBox.delete(tempRoomId);
-      await _localDb.chatRoomsBox.put(
-        newRoomId,
-        LocalChatRoom(
+      await _localDb.deleteChatRoom(tempRoomId);
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: newRoomId,
           name: name,
           lastMessageText: 'Channel created',
@@ -1675,11 +1645,9 @@ class SupabaseChatRepository implements ChatRepository {
   @override
   Future<void> markThreadRead(String threadId) async {
     await _localStorage.setThreadUnread(threadId, false);
-    final existingRoom = _localDb.chatRoomsBox.get(threadId);
+    final existingRoom = _localDb.getChatRoom(threadId);
     if (existingRoom != null && existingRoom.unreadCount > 0) {
-      await _localDb.chatRoomsBox.put(
-        threadId,
-        _copyRoomWith(existingRoom, unreadCount: 0),
+      await _localDb.putChatRoom(_copyRoomWith(existingRoom, unreadCount: 0),
       );
     }
     final userId = _supabase.auth.currentUser?.id ?? 'me';
@@ -1741,16 +1709,14 @@ class SupabaseChatRepository implements ChatRepository {
 
   @override
   Future<void> toggleArchiveThread(String threadId) async {
-    final existing = _localDb.chatRoomsBox.get(threadId);
+    final existing = _localDb.getChatRoom(threadId);
     final currentlyArchived = (existing?.isArchived ?? false) ||
         _localStorage.getArchivedThreadIds().contains(threadId);
     final nextArchived = !currentlyArchived;
 
     await _localStorage.setThreadArchived(threadId, nextArchived);
     if (existing != null) {
-      await _localDb.chatRoomsBox.put(
-        threadId,
-        _copyRoomWith(existing, isArchived: nextArchived),
+      await _localDb.putChatRoom(_copyRoomWith(existing, isArchived: nextArchived),
       );
     }
 
@@ -1771,14 +1737,12 @@ class SupabaseChatRepository implements ChatRepository {
   @override
   Future<void> saveDraft(String threadId, String text) async {
     if (threadId.isEmpty) return;
-    final existing = _localDb.chatRoomsBox.get(threadId);
+    final existing = _localDb.getChatRoom(threadId);
     if (existing == null) return;
     final trimmed = text.trim();
     final nextDraft = trimmed.isEmpty ? null : text;
     if (existing.draftText == nextDraft) return;
-    await _localDb.chatRoomsBox.put(
-      threadId,
-      _copyRoomWith(
+    await _localDb.putChatRoom(_copyRoomWith(
         existing,
         draftText: nextDraft,
         clearDraft: nextDraft == null,
@@ -1793,14 +1757,12 @@ class SupabaseChatRepository implements ChatRepository {
     required String threadId,
     required String messageId,
   }) async {
-    final existing = _localDb.chatMessagesBox.get(messageId);
+    final existing = _localDb.getChatMessage(messageId);
     if (existing == null) return;
     final userId = _supabase.auth.currentUser?.id ?? 'me';
     if (userId == 'me' || threadId == 'ai_coach') return;
 
-    await _localDb.chatMessagesBox.put(
-      messageId,
-      LocalChatMessage(
+    await _localDb.putChatMessage(LocalChatMessage(
         messageId: existing.messageId,
         roomId: existing.roomId,
         text: existing.text,
@@ -1850,11 +1812,9 @@ class SupabaseChatRepository implements ChatRepository {
 
       final resolvedId = serverId ?? existing.messageId;
       if (serverId != null && serverId != existing.messageId) {
-        await _localDb.chatMessagesBox.delete(existing.messageId);
+        await _localDb.deleteChatMessage(existing.messageId);
       }
-      await _localDb.chatMessagesBox.put(
-        resolvedId,
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: resolvedId,
           roomId: existing.roomId,
           text: existing.text,
@@ -1875,9 +1835,7 @@ class SupabaseChatRepository implements ChatRepository {
       _notifyLocalChange(userId);
     } catch (e) {
       debugPrint('[ChatRepository] retryMessage failed: $e');
-      await _localDb.chatMessagesBox.put(
-        existing.messageId,
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: existing.messageId,
           roomId: existing.roomId,
           text: existing.text,
@@ -1901,13 +1859,13 @@ class SupabaseChatRepository implements ChatRepository {
 
   @override
   Future<void> deleteThread(String threadId) async {
-    await _localDb.chatRoomsBox.delete(threadId);
-    final toDelete = _localDb.chatMessagesBox.values
+    await _localDb.deleteChatRoom(threadId);
+    final toDelete = _localDb.allChatMessages
         .where((m) => m.roomId == threadId)
         .map((m) => m.messageId)
         .toList();
     for (final id in toDelete) {
-      await _localDb.chatMessagesBox.delete(id);
+      await _localDb.deleteChatMessage(id);
     }
     await _localStorage.setThreadPinned(threadId, false);
     await _localStorage.setThreadMuted(threadId, false);
@@ -1930,19 +1888,17 @@ class SupabaseChatRepository implements ChatRepository {
 
   @override
   Future<void> clearHistory(String threadId) async {
-    final toDelete = _localDb.chatMessagesBox.values
+    final toDelete = _localDb.allChatMessages
         .where((m) => m.roomId == threadId)
         .map((m) => m.messageId)
         .toList();
     for (final id in toDelete) {
-      await _localDb.chatMessagesBox.delete(id);
+      await _localDb.deleteChatMessage(id);
     }
     if (threadId == 'ai_coach') {
       final now = DateTime.now();
       final welcomeTime = _formatMessageTime(now.toIso8601String());
-      await _localDb.chatRoomsBox.put(
-        'ai_coach',
-        LocalChatRoom(
+      await _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
           name: 'Cortex AI Guide',
           lastMessageText: 'I am Cortex, your personal guide and coach.',
@@ -1951,9 +1907,7 @@ class SupabaseChatRepository implements ChatRepository {
           isAiCoach: true,
         ),
       );
-      await _localDb.chatMessagesBox.put(
-        'cortex_welcome',
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: 'cortex_welcome',
           roomId: 'ai_coach',
           text: 'Greetings, Explorer. I am Cortex—your personal guide and high-performance coach within Quest. Whether you need strategy for conquering habits, designing your daily routine, analyzing challenges, or unlocking momentum, I am with you.',
@@ -1971,11 +1925,9 @@ class SupabaseChatRepository implements ChatRepository {
           'Help with daily habits',
         ]);
     } else {
-      final existingRoom = _localDb.chatRoomsBox.get(threadId);
+      final existingRoom = _localDb.getChatRoom(threadId);
       if (existingRoom != null) {
-        await _localDb.chatRoomsBox.put(
-          threadId,
-          _copyRoomWith(
+        await _localDb.putChatRoom(_copyRoomWith(
             existingRoom,
             lastMessageText: '',
             lastMessageTime: '',
@@ -1994,11 +1946,9 @@ class SupabaseChatRepository implements ChatRepository {
     required String messageId,
     required String newText,
   }) async {
-    final existing = _localDb.chatMessagesBox.get(messageId);
+    final existing = _localDb.getChatMessage(messageId);
     if (existing != null) {
-      await _localDb.chatMessagesBox.put(
-        messageId,
-        LocalChatMessage(
+      await _localDb.putChatMessage(LocalChatMessage(
           messageId: existing.messageId,
           roomId: existing.roomId,
           text: newText,
@@ -2016,11 +1966,9 @@ class SupabaseChatRepository implements ChatRepository {
         ),
       );
     }
-    final existingRoom = _localDb.chatRoomsBox.get(threadId);
+    final existingRoom = _localDb.getChatRoom(threadId);
     if (existingRoom != null) {
-      await _localDb.chatRoomsBox.put(
-        threadId,
-        _copyRoomWith(existingRoom, lastMessageText: newText),
+      await _localDb.putChatRoom(_copyRoomWith(existingRoom, lastMessageText: newText),
       );
     }
     final userId = _supabase.auth.currentUser?.id ?? 'me';
@@ -2045,7 +1993,7 @@ class SupabaseChatRepository implements ChatRepository {
     String messageId,
     Map<String, dynamic> Function(Map<String, dynamic> current) updater,
   ) async {
-    final existing = _localDb.chatMessagesBox.get(messageId);
+    final existing = _localDb.getChatMessage(messageId);
     if (existing == null) return;
     Map<String, dynamic> currentMeta = {};
     if (existing.metadataJson != null && existing.metadataJson!.isNotEmpty) {
@@ -2057,9 +2005,7 @@ class SupabaseChatRepository implements ChatRepository {
     }
     final nextMeta = updater(currentMeta);
     final encoded = jsonEncode(nextMeta);
-    await _localDb.chatMessagesBox.put(
-      messageId,
-      LocalChatMessage(
+    await _localDb.putChatMessage(LocalChatMessage(
         messageId: existing.messageId,
         roomId: existing.roomId,
         text: existing.text,
@@ -2196,7 +2142,7 @@ class SupabaseChatRepository implements ChatRepository {
     required String threadId,
     required String messageId,
   }) async {
-    await _localDb.chatMessagesBox.delete(messageId);
+    await _localDb.deleteChatMessage(messageId);
     final userId = _supabase.auth.currentUser?.id ?? 'me';
     _notifyLocalChange(userId);
 
@@ -2223,7 +2169,7 @@ class SupabaseChatRepository implements ChatRepository {
     final mutedIds = _localStorage.getMutedThreadIds();
     if (mutedIds.contains(roomId)) return;
 
-    final room = _localDb.chatRoomsBox.get(roomId);
+    final room = _localDb.getChatRoom(roomId);
     final profile = _localDb.getCachedProfile(senderId);
     final senderName = (profile != null && profile.name.trim().isNotEmpty)
         ? profile.name.trim()
@@ -2309,7 +2255,7 @@ class SupabaseChatRepository implements ChatRepository {
             if (payload.eventType == PostgresChangeEvent.delete) {
               final deletedId = payload.oldRecord['id']?.toString();
               if (deletedId != null) {
-                await _localDb.chatMessagesBox.delete(deletedId);
+                await _localDb.deleteChatMessage(deletedId);
                 _notifyLocalChange(userId);
               }
               return;
@@ -2320,7 +2266,7 @@ class SupabaseChatRepository implements ChatRepository {
             if (serverId == null) return;
             final clientId = m['client_id']?.toString();
             if (clientId != null && clientId.isNotEmpty) {
-              await _localDb.chatMessagesBox.delete(clientId);
+              await _localDb.deleteChatMessage(clientId);
             }
 
             final meta = m['metadata'];
@@ -2342,12 +2288,10 @@ class SupabaseChatRepository implements ChatRepository {
                   ? jsonEncode(meta)
                   : (meta is String ? meta : null),
             );
-            await _localDb.chatMessagesBox.put(serverId, localMsg);
-            final existingRoom = _localDb.chatRoomsBox.get(roomId);
+            await _localDb.putChatMessage(localMsg);
+            final existingRoom = _localDb.getChatRoom(roomId);
             if (existingRoom != null) {
-              await _localDb.chatRoomsBox.put(
-                roomId,
-                _copyRoomWith(
+              await _localDb.putChatRoom(_copyRoomWith(
                   existingRoom,
                   lastMessageText: localMsg.text,
                   lastMessageTime: localMsg.createdAt,
@@ -2434,12 +2378,10 @@ class SupabaseChatRepository implements ChatRepository {
         final serverId = m['id'] as String;
         final clientId = m['client_id'] as String?;
         if (clientId != null && clientId.isNotEmpty) {
-          await _localDb.chatMessagesBox.delete(clientId);
+          await _localDb.deleteChatMessage(clientId);
         }
         final meta = m['metadata'];
-        await _localDb.chatMessagesBox.put(
-          serverId,
-          LocalChatMessage(
+        await _localDb.putChatMessage(LocalChatMessage(
             messageId: serverId,
             roomId: roomId,
             text: (m['text'] ?? '') as String,
@@ -2482,7 +2424,7 @@ class SupabaseChatRepository implements ChatRepository {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null || roomId == 'ai_coach') return false;
 
-    final existing = _localDb.chatMessagesBox.values
+    final existing = _localDb.allChatMessages
         .where((m) => m.roomId == roomId)
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -2501,9 +2443,7 @@ class SupabaseChatRepository implements ChatRepository {
       for (final m in rows) {
         final serverId = m['id'] as String;
         final meta = m['metadata'];
-        await _localDb.chatMessagesBox.put(
-          serverId,
-          LocalChatMessage(
+        await _localDb.putChatMessage(LocalChatMessage(
             messageId: serverId,
             roomId: roomId,
             text: (m['text'] ?? '') as String,

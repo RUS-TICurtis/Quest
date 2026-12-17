@@ -1,14 +1,14 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:quest/core/storage/quest_media_storage_service.dart';
+import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:voice_note_kit/voice_note_kit.dart';
 
-class VoiceNoteBubble extends StatefulWidget {
+class VoiceNoteBubble extends ConsumerStatefulWidget {
   final int durationSeconds;
   final bool isMe;
   final String? mediaUrl;
@@ -21,10 +21,10 @@ class VoiceNoteBubble extends StatefulWidget {
   });
 
   @override
-  State<VoiceNoteBubble> createState() => _VoiceNoteBubbleState();
+  ConsumerState<VoiceNoteBubble> createState() => _VoiceNoteBubbleState();
 }
 
-class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
+class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
   String? _localPath;
   bool _isDownloading = false;
   bool _downloadFailed = false;
@@ -60,21 +60,6 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
       return;
     }
 
-    try {
-      final dir = await getTemporaryDirectory();
-      final cacheFile = File('${dir.path}/voice_cache_${url.hashCode.abs()}.m4a');
-      if (await cacheFile.exists() && await cacheFile.length() > 0) {
-        if (mounted) setState(() => _localPath = cacheFile.path);
-        return;
-      }
-      await _downloadToCache(url, cacheFile);
-    } catch (e) {
-      debugPrint('[VoiceNoteBubble] Prepare error: $e');
-      if (mounted) setState(() => _downloadFailed = true);
-    }
-  }
-
-  Future<void> _downloadToCache(String url, File cacheFile) async {
     if (_isDownloading) return;
     if (mounted) {
       setState(() {
@@ -82,27 +67,23 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
         _downloadFailed = false;
       });
     }
+
     try {
-      final client = HttpClient();
-      final req = await client.getUrl(Uri.parse(url));
-      final res = await req.close();
-      if (res.statusCode == 200) {
-        final tmp = File('${cacheFile.path}.tmp');
-        final sink = tmp.openWrite();
-        await res.pipe(sink);
-        await sink.close();
-        if (await tmp.exists() && await tmp.length() > 0) {
-          await tmp.rename(cacheFile.path);
-          if (mounted) setState(() => _localPath = cacheFile.path);
-        } else {
-          if (mounted) setState(() => _downloadFailed = true);
-        }
+      final mediaStorage = ref.read(questMediaStorageProvider);
+      final record = await mediaStorage.downloadAndStore(
+        remoteUrl: url,
+        category: QuestMediaCategory.voiceNotes,
+        ownerType: 'voice_note',
+        ownerId: 'vn_${url.hashCode.abs()}',
+        preferredExtension: '.m4a',
+      );
+      if (record != null) {
+        if (mounted) setState(() => _localPath = record.localPath);
       } else {
         if (mounted) setState(() => _downloadFailed = true);
       }
-      client.close();
     } catch (e) {
-      debugPrint('[VoiceNoteBubble] Download error: $e');
+      debugPrint('[VoiceNoteBubble] Prepare error: $e');
       if (mounted) setState(() => _downloadFailed = true);
     } finally {
       if (mounted) setState(() => _isDownloading = false);

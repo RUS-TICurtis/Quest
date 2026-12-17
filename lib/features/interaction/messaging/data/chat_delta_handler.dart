@@ -7,7 +7,7 @@ import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Applies TDLib-inspired incremental Postgres Realtime deltas directly to
-/// Hive boxes without triggering full inbox N+1 re-syncs.
+/// Drift (`queststore.db`) without triggering full inbox N+1 re-syncs.
 class ChatDeltaHandler {
   final LocalDatabaseService localDb;
   final LocalStorageService localStorage;
@@ -34,7 +34,7 @@ class ChatDeltaHandler {
     if (payload.eventType == PostgresChangeEvent.delete) {
       final deletedId = payload.oldRecord['id']?.toString();
       if (deletedId != null) {
-        await localDb.chatMessagesBox.delete(deletedId);
+        await localDb.deleteChatMessage(deletedId);
         notifyLocalChange(currentUserId);
       }
       return;
@@ -45,10 +45,10 @@ class ChatDeltaHandler {
     final roomId = m['roomId']?.toString();
     if (serverId == null || roomId == null || roomId.isEmpty) return;
 
-    final existingRoom = localDb.chatRoomsBox.get(roomId);
+    final existingRoom = localDb.getChatRoom(roomId);
     final clientId = m['client_id']?.toString();
     if (clientId != null && clientId.isNotEmpty) {
-      await localDb.chatMessagesBox.delete(clientId);
+      await localDb.deleteChatMessage(clientId);
     }
 
     final meta = m['metadata'];
@@ -70,7 +70,7 @@ class ChatDeltaHandler {
       metadataJson:
           meta is Map ? jsonEncode(meta) : (meta is String ? meta : null),
     );
-    await localDb.chatMessagesBox.put(serverId, localMsg);
+    await localDb.putChatMessage(localMsg);
 
     if (payload.eventType == PostgresChangeEvent.insert) {
       onIncomingMessageNotification(m, currentUserId: currentUserId);
@@ -88,8 +88,7 @@ class ChatDeltaHandler {
             !isActiveRoom &&
             localMsg.senderId != currentUserId;
 
-    await localDb.chatRoomsBox.put(
-      roomId,
+    await localDb.putChatRoom(
       LocalChatRoom(
         roomId: existingRoom.roomId,
         name: existingRoom.name,
@@ -124,7 +123,7 @@ class ChatDeltaHandler {
     if (payload.eventType == PostgresChangeEvent.delete) {
       final roomId = payload.oldRecord['id']?.toString();
       if (roomId != null) {
-        await localDb.chatRoomsBox.delete(roomId);
+        await localDb.deleteChatRoom(roomId);
         notifyLocalChange(currentUserId);
       }
       return;
@@ -134,7 +133,7 @@ class ChatDeltaHandler {
     final roomId = row['id']?.toString();
     if (roomId == null || roomId.isEmpty) return;
 
-    final existing = localDb.chatRoomsBox.get(roomId);
+    final existing = localDb.getChatRoom(roomId);
     if (existing == null) return;
 
     final isDm = existing.roomType == 'dm';
@@ -148,8 +147,7 @@ class ChatDeltaHandler {
         : ((row['avatarUrl'] ?? row['avatar_url']) as String? ??
             existing.avatarUrl);
 
-    await localDb.chatRoomsBox.put(
-      roomId,
+    await localDb.putChatRoom(
       LocalChatRoom(
         roomId: existing.roomId,
         name: updatedName,
@@ -180,7 +178,7 @@ class ChatDeltaHandler {
     if (payload.eventType == PostgresChangeEvent.delete) {
       final roomId = payload.oldRecord['roomId']?.toString();
       if (roomId != null) {
-        await localDb.chatRoomsBox.delete(roomId);
+        await localDb.deleteChatRoom(roomId);
         notifyLocalChange(currentUserId);
       }
       return;
@@ -190,7 +188,7 @@ class ChatDeltaHandler {
     final roomId = row['roomId']?.toString();
     if (roomId == null || roomId.isEmpty) return;
 
-    final existing = localDb.chatRoomsBox.get(roomId);
+    final existing = localDb.getChatRoom(roomId);
     if (existing == null) {
       await hydrateMissingRoom(roomId, currentUserId);
       notifyLocalChange(currentUserId);
@@ -209,8 +207,7 @@ class ChatDeltaHandler {
         ? 0
         : (rawUnread ?? existing.unreadCount);
 
-    await localDb.chatRoomsBox.put(
-      roomId,
+    await localDb.putChatRoom(
       LocalChatRoom(
         roomId: existing.roomId,
         name: existing.name,

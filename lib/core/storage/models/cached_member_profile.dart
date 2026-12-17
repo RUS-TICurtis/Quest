@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'package:hive/hive.dart';
 
-/// Hive TypeAdapter for offline member profile cache.
-/// Hand-written (no build_runner needed). TypeId 11.
+/// Member profile stale-while-revalidate cache model (persisted in Drift `member_profiles`).
 /// Cache TTL: 15 minutes (enforced by callers checking [isStale]).
-class CachedMemberProfile extends HiveObject {
+class CachedMemberProfile {
   String userId;
   String name;
   String? username;
@@ -63,50 +61,5 @@ class CachedMemberProfile extends HiveObject {
       badgesJson: jsonEncode(json['badges'] ?? <String>[]),
       cachedAt: DateTime.now(),
     );
-  }
-}
-
-class CachedMemberProfileAdapter extends TypeAdapter<CachedMemberProfile> {
-  @override
-  final int typeId = 11;
-
-  @override
-  CachedMemberProfile read(BinaryReader reader) {
-    return CachedMemberProfile(
-      userId: reader.readString(),
-      name: reader.readString(),
-      username: reader.readBool() ? reader.readString() : null,
-      avatarUrl: reader.readBool() ? reader.readString() : null,
-      bio: reader.readBool() ? reader.readString() : null,
-      initials: reader.readBool() ? reader.readString() : null,
-      level: reader.readInt(),
-      currentXp: reader.readInt(),
-      xpToNextLevel: reader.readInt(),
-      streak: reader.readInt(),
-      archetypesJson: reader.readString(),
-      badgesJson: reader.readString(),
-      cachedAt: DateTime.fromMillisecondsSinceEpoch(reader.readInt()),
-    );
-  }
-
-  @override
-  void write(BinaryWriter writer, CachedMemberProfile obj) {
-    writer.writeString(obj.userId);
-    writer.writeString(obj.name);
-    writer.writeBool(obj.username != null);
-    if (obj.username != null) writer.writeString(obj.username!);
-    writer.writeBool(obj.avatarUrl != null);
-    if (obj.avatarUrl != null) writer.writeString(obj.avatarUrl!);
-    writer.writeBool(obj.bio != null);
-    if (obj.bio != null) writer.writeString(obj.bio!);
-    writer.writeBool(obj.initials != null);
-    if (obj.initials != null) writer.writeString(obj.initials!);
-    writer.writeInt(obj.level);
-    writer.writeInt(obj.currentXp);
-    writer.writeInt(obj.xpToNextLevel);
-    writer.writeInt(obj.streak);
-    writer.writeString(obj.archetypesJson);
-    writer.writeString(obj.badgesJson);
-    writer.writeInt(obj.cachedAt.millisecondsSinceEpoch);
   }
 }

@@ -1,7 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:story_view/story_view.dart';
+import 'package:quest/core/widgets/quest_story_view.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 

@@ -6,6 +6,38 @@ import 'app_colors.dart';
 class AppTheme {
   AppTheme._();
 
+  /// Cross-platform emoji font fallback list so Unicode emojis render
+  /// consistently on Windows, Android, and iOS.
+  static const List<String> emojiFontFallback = [
+    'Noto Color Emoji',
+    'Apple Color Emoji',
+    'Segoe UI Emoji',
+    'Noto Sans Symbols2',
+  ];
+
+  static TextTheme _applyEmojiFallback(TextTheme theme) {
+    TextStyle? withFallback(TextStyle? style) =>
+        style?.copyWith(fontFamilyFallback: emojiFontFallback);
+
+    return theme.copyWith(
+      displayLarge: withFallback(theme.displayLarge),
+      displayMedium: withFallback(theme.displayMedium),
+      displaySmall: withFallback(theme.displaySmall),
+      headlineLarge: withFallback(theme.headlineLarge),
+      headlineMedium: withFallback(theme.headlineMedium),
+      headlineSmall: withFallback(theme.headlineSmall),
+      titleLarge: withFallback(theme.titleLarge),
+      titleMedium: withFallback(theme.titleMedium),
+      titleSmall: withFallback(theme.titleSmall),
+      bodyLarge: withFallback(theme.bodyLarge),
+      bodyMedium: withFallback(theme.bodyMedium),
+      bodySmall: withFallback(theme.bodySmall),
+      labelLarge: withFallback(theme.labelLarge),
+      labelMedium: withFallback(theme.labelMedium),
+      labelSmall: withFallback(theme.labelSmall),
+    );
+  }
+
   static final AppColorsExtension darkColors = const AppColorsExtension(
     questBlue: AppColors.questBlue,
     midnightSlate: AppColors.midnightSlate,
@@ -89,10 +121,12 @@ class AppTheme {
         outline: colors.border,
       ),
       extensions: [colors],
-      textTheme: GoogleFonts.interTextTheme(
-        brightness == Brightness.dark
-            ? ThemeData.dark().textTheme
-            : ThemeData.light().textTheme,
+      textTheme: _applyEmojiFallback(
+        GoogleFonts.interTextTheme(
+          brightness == Brightness.dark
+              ? ThemeData.dark().textTheme
+              : ThemeData.light().textTheme,
+        ),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: colors.surface,

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/active_call_banner.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/incoming_call_overlay.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
-
 import 'core/theme/theme_mode_provider.dart';
 
-/// Global root ScaffoldMessenger key for dispathing app-wide persistent snackbars
+/// Global root ScaffoldMessenger key for dispatching app-wide persistent snackbars.
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>(debugLabel: 'rootScaffoldMessenger');
 
@@ -24,6 +25,25 @@ class QuestApp extends ConsumerWidget {
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        return Stack(
+          children: [
+            ?child,
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ActiveCallBanner(),
+                  IncomingCallOverlay(),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -1,12 +1,11 @@
-import 'package:hive/hive.dart';
-
-/// Hive TypeAdapter for offline feed video cache.
-/// Hand-written (no build_runner needed). TypeId 10.
-/// Used for stale-while-revalidate display and seen-video deduplication.
-class CachedFeedVideo extends HiveObject {
+/// Lightweight Mux & feed video metadata model (persisted in Drift `feed_videos`).
+/// Never stores raw video binaries — streaming uses Mux HLS via `FeedVideoPool`.
+class CachedFeedVideo {
   String videoId;
   String videoUrl;
+  String? muxPlaybackId;
   String? thumbnailUrl;
+  String? localThumbnailPath;
   String? title;
   String? description;
   int viewCount;
@@ -18,14 +17,17 @@ class CachedFeedVideo extends HiveObject {
   String? creatorId;
   double engagementScore;
   int durationSeconds;
+  double? aspectRatio;
+  int watchProgressMs;
   DateTime cachedAt;
   bool hasSeen;
-  String? muxPlaybackId;
 
   CachedFeedVideo({
     required this.videoId,
     required this.videoUrl,
+    this.muxPlaybackId,
     this.thumbnailUrl,
+    this.localThumbnailPath,
     this.title,
     this.description,
     this.viewCount = 0,
@@ -37,9 +39,10 @@ class CachedFeedVideo extends HiveObject {
     this.creatorId,
     this.engagementScore = 0.0,
     this.durationSeconds = 0,
+    this.aspectRatio,
+    this.watchProgressMs = 0,
     required this.cachedAt,
     this.hasSeen = false,
-    this.muxPlaybackId,
   });
 
   factory CachedFeedVideo.fromJson(Map<String, dynamic> v) {
@@ -47,6 +50,7 @@ class CachedFeedVideo extends HiveObject {
     return CachedFeedVideo(
       videoId: (v['id'] as String? ?? ''),
       videoUrl: (v['video_url'] as String? ?? ''),
+      muxPlaybackId: v['mux_playback_id'] as String?,
       thumbnailUrl: v['thumbnail_url'] as String?,
       title: v['title'] as String?,
       description: v['description'] as String?,
@@ -61,66 +65,8 @@ class CachedFeedVideo extends HiveObject {
           (profile['avatar_url'] as String?),
       engagementScore: ((v['engagement_score'] ?? 0) as num).toDouble(),
       durationSeconds: (v['duration_seconds'] as int?) ?? 0,
+      aspectRatio: (v['aspect_ratio'] as num?)?.toDouble(),
       cachedAt: DateTime.now(),
-      muxPlaybackId: v['mux_playback_id'] as String?,
     );
-  }
-}
-
-class CachedFeedVideoAdapter extends TypeAdapter<CachedFeedVideo> {
-  @override
-  final int typeId = 10;
-
-  @override
-  CachedFeedVideo read(BinaryReader reader) {
-    return CachedFeedVideo(
-      videoId: reader.readString(),
-      videoUrl: reader.readString(),
-      thumbnailUrl: reader.readBool() ? reader.readString() : null,
-      title: reader.readBool() ? reader.readString() : null,
-      description: reader.readBool() ? reader.readString() : null,
-      viewCount: reader.readInt(),
-      likeCount: reader.readInt(),
-      commentCount: reader.readInt(),
-      shareCount: reader.readInt(),
-      creatorUsername: reader.readBool() ? reader.readString() : null,
-      creatorAvatarUrl: reader.readBool() ? reader.readString() : null,
-      creatorId: reader.readBool() ? reader.readString() : null,
-      engagementScore: reader.readDouble(),
-      durationSeconds: reader.readInt(),
-      cachedAt: DateTime.fromMillisecondsSinceEpoch(reader.readInt()),
-      hasSeen: reader.readBool(),
-      muxPlaybackId: reader.availableBytes > 0
-          ? (reader.readBool() ? reader.readString() : null)
-          : null,
-    );
-  }
-
-  @override
-  void write(BinaryWriter writer, CachedFeedVideo obj) {
-    writer.writeString(obj.videoId);
-    writer.writeString(obj.videoUrl);
-    writer.writeBool(obj.thumbnailUrl != null);
-    if (obj.thumbnailUrl != null) writer.writeString(obj.thumbnailUrl!);
-    writer.writeBool(obj.title != null);
-    if (obj.title != null) writer.writeString(obj.title!);
-    writer.writeBool(obj.description != null);
-    if (obj.description != null) writer.writeString(obj.description!);
-    writer.writeInt(obj.viewCount);
-    writer.writeInt(obj.likeCount);
-    writer.writeInt(obj.commentCount);
-    writer.writeInt(obj.shareCount);
-    writer.writeBool(obj.creatorUsername != null);
-    if (obj.creatorUsername != null) writer.writeString(obj.creatorUsername!);
-    writer.writeBool(obj.creatorAvatarUrl != null);
-    if (obj.creatorAvatarUrl != null) writer.writeString(obj.creatorAvatarUrl!);
-    writer.writeBool(obj.creatorId != null);
-    if (obj.creatorId != null) writer.writeString(obj.creatorId!);
-    writer.writeDouble(obj.engagementScore);
-    writer.writeInt(obj.durationSeconds);
-    writer.writeInt(obj.cachedAt.millisecondsSinceEpoch);
-    writer.writeBool(obj.hasSeen);
-    writer.writeBool(obj.muxPlaybackId != null);
-    if (obj.muxPlaybackId != null) writer.writeString(obj.muxPlaybackId!);
   }
 }

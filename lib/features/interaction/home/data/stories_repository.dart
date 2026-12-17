@@ -106,7 +106,8 @@ class SupabaseStoriesRepository implements StoriesRepository {
                 now.difference(s.createdAt!).inHours < 24,
           )
           .map((s) {
-            final existingLocal = _localDb.storyBox.get(s.id)?.localMediaPath;
+            final existingLocal =
+                _localDb.getCachedStory(s.id)?.localMediaPath;
             return existingLocal != null
                 ? s.copyWith(localMediaPath: existingLocal)
                 : s;

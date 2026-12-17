@@ -11,6 +11,8 @@ enum MessageType {
   linkPreview,
   image,
   video,
+  gif,
+  sticker,
   file,
   poll,
   system,

@@ -18,6 +18,7 @@ class Env {
     'CLOUDINARY_API_SECRET',
     'IMAGEKIT_PRIVATE_KEY',
     'GEMINI_API_KEY',
+    'AGORA_APP_CERTIFICATE',
   ];
 
   static Future<void> init() async {
@@ -80,4 +81,14 @@ class Env {
       const String.fromEnvironment('KLIPY_API_KEY', defaultValue: '').isNotEmpty
           ? const String.fromEnvironment('KLIPY_API_KEY')
           : (dotenv.env['KLIPY_API_KEY'] ?? '');
+
+  static String get agoraAppId =>
+      const String.fromEnvironment('AGORA_APP_ID', defaultValue: '').isNotEmpty
+          ? const String.fromEnvironment('AGORA_APP_ID')
+          : (dotenv.env['AGORA_APP_ID'] ?? '');
+
+  static String get agoraTempToken =>
+      const String.fromEnvironment('AGORA_TEMP_TOKEN', defaultValue: '').isNotEmpty
+          ? const String.fromEnvironment('AGORA_TEMP_TOKEN')
+          : (dotenv.env['AGORA_TEMP_TOKEN'] ?? '');
 }

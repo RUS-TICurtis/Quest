@@ -1,5 +1,5 @@
 # 11. Database Schema Reference
-_Last Modified: 2026-12-02_
+_Last Modified: 2026-12-17_
 
 ## The Schema Rule
 When interacting with the database from Dart or Edge Functions, **only use what has already been created in the Supabase schema migrations**. Supabase accepts what is defined in its tables. Our schemas feature a mix of `camelCase` (e.g. `createdAt`) and `snake_case` (e.g. `avatar_url`). Do not attempt to enforce a single naming convention in Dart; use the exact column names as defined in the DB.
@@ -9,13 +9,15 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 **Decision:** We standardize strictly on **`avatar_url`** in Dart when reading/writing from `profiles` because this matches the expectation of the Supabase edge functions (e.g. `get-feed`, `like-video`, `update-profile`). Do not use `avatarUrl` in Supabase inserts/updates.
 
 ## Caching Layer Assignment
-- **SharedPreferences** (`local_storage_service.dart`): Small scalar settings (profile basics, UI preferences).
-- **Hive** (`local_database_service.dart`): All structured offline caching. We use Hive `TypeAdapter`s for:
-  - Chat rooms list (`chatRoomsBox`) - Until Realtime update
-  - Chat messages (`chatMessagesBox`) - Until read/acked
-  - Feed videos (`feedVideosBox`) - Session TTL, offline feed + seen tracking
-  - Member profiles (`memberProfilesBox`) - 15 min TTL, stale-while-revalidate
-  - Stories (`storiesBox`) - 24h TTL, mirrors server pg_cron cleanup
+- **SharedPreferences** (`local_storage_service.dart`): Lightweight scalar settings, UI preferences, global/per-chat Gallery visibility, push throttle state, and migration flags.
+- **Drift / SQLite (`queststore.db`, WAL + FTS5)** (`quest_database.dart` + `local_database_service.dart`): All structured local data (retired stalled Hive/Isar):
+  - `chat_rooms` — ChatRoom metadata with reactive `.watch()` streams
+  - `chat_messages` + `chat_messages_fts` (FTS5) — Indexed chat history, cursor pagination, and instant full-text keyword search
+  - `feed_videos` — Lightweight Mux metadata (`muxPlaybackId`, `aspectRatio`, `watchProgressMs`, `hasSeen`; never stores video binaries), capped at 100 entries
+  - `member_profiles` — 15-min stale-while-revalidate profile cache
+  - `stories` — 24h TTL cache linked to `Quest/Media/.Stories/`
+  - `media_index` & `media_refs` — Content-addressed SHA-256 media deduplication & reference counting
+- **Structured Local Media (`Quest/`)** (`quest_storage_directories.dart` + `quest_media_storage_service.dart`): Android `Android/media/com.quest.quest/Quest/`, iOS `<AppDocuments>/Quest/`, Desktop `<AppSupport>/Quest/`. See [14_local_storage_architecture.md](14_local_storage_architecture.md).
 - **cached_network_image**: Network images (avatars, thumbnails). Disk cache.
 
 ## Edge Functions
@@ -61,7 +63,7 @@ _Last Modified: 2026-10-17_
 
 ---
 ## Audit Remediation Migration (`20261202000000_audit_remediation.sql`)
-_Last Modified: 2026-12-02_
+_Last Modified: 2026-12-17_
 
 - Standardized all video pipelines (`get_edge_feed`, `like-video`, `mux-webhook`, `sync-mux-status`, `admin-moderate-video`, `update-creator-video`, `story-cleanup`, `CreatorVideosNotifier`) on `public.videos`.
 - Added missing columns (`profiles.updated_at`, `videos.visibility`, `daily_quests.category`, `communities."bannerUrl"`, `events."muxPlaybackId"`/`"videoUrl"`, `chat_rooms.room_type`/`handle`/`description`, `chat_messages` rich media/link/metadata columns) and FK `community_posts_author_profile_fkey`.
@@ -69,7 +71,7 @@ _Last Modified: 2026-12-02_
 
 ---
 ## Events Staging Pipeline Migration (`20261202010000_events_staging_columns.sql`)
-_Last Modified: 2026-12-02_
+_Last Modified: 2026-12-17_
 
 - Added `source`, `external_url`, `ghana_region`, `latitude`, `longitude`, and `starts_at` to `public.events` with `UNIQUE (source, external_url)` (`events_source_external_url_key`) for idempotent publishing from `Quest_backend` (Option A).
   - `Authenticated users can update attendee lists`: `UPDATE` allowed for joining active beacons

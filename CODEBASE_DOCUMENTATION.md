@@ -1,7 +1,7 @@
 # Quest Codebase Architecture & Technical Documentation
 > **Living Technical Specification & Architectural Reference**  
 > *Version: 1.0.0 | Status: Production Prototype | Ecosystem: Flutter Multiplatform (Android, iOS, Web, Windows, macOS, Linux)*
-> *Last Modified: 2026-11-14*
+> *Last Modified: 2026-12-17*
 
 ---
 
@@ -38,6 +38,7 @@ The codebase documentation is being actively transitioned to the new Platform Ar
 11. [Desktop (Windows) Build Architecture & Packaging Guide](docs/architecture/08_desktop_builds.md)
 12. [Quest Resource Engine](docs/architecture/12_resource_engine.md) — FastApi backend architecture.
 13. [Brand Strategy & Naming Architecture (QWST.RUN)](docs/architecture/13_brand_positioning_qwst_run.md) — Multi-tier brand architecture, options, alternatives, action language taxonomy, and onboarding progression.
+14. [Local Storage Architecture (Drift + Scoped Storage)](docs/architecture/14_local_storage_architecture.md) — Unified Drift SQLite (WAL + FTS5) database, Android `Android/media/com.quest.quest/Quest/` directory hierarchy, privacy-by-default `.nomedia`, SHA-256 deduplication, rolling local backups, and TTL garbage collection.
 
 ### Essential References
 * [Create & Sharing Pipeline UI/UX Audit — 2026-10-09](docs/AUDIT_CREATE_SHARING_2026-10-09.md) — Senior UI/UX audit of camera, video, media review, and sharing pipeline with Nielsen/Apple HIG evaluation and execution roadmap.

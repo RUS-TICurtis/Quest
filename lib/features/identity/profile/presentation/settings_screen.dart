@@ -784,6 +784,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _buildDivider(),
             ListTile(
               leading: Icon(
+                LucideIcons.hardDrive,
+                color: context.colors.questBlue,
+              ),
+              title: Text(
+                'Manage Storage & Backups',
+                style: TextStyle(
+                  color: context.colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                'Quest folders, gallery visibility, local backups & trash',
+                style: TextStyle(color: context.colors.textMuted, fontSize: 12),
+              ),
+              trailing: Icon(
+                LucideIcons.chevronRight,
+                color: context.colors.textMuted,
+              ),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                context.push('/settings/storage');
+              },
+            ),
+            _buildDivider(),
+            ListTile(
+              leading: Icon(
                 LucideIcons.eraser,
                 color: context.colors.questBlue,
               ),
@@ -808,8 +834,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 PaintingBinding.instance.imageCache.clearLiveImages();
                 try {
                   final localDb = ref.read(localDatabaseProvider);
-                  await localDb.feedVideoBox.clear();
-                  await localDb.storyBox.clear();
+                  await localDb.clearFeedVideoCache();
+                  await localDb.clearStoryCache();
                 } catch (_) {}
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(

@@ -5,7 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/theme/app_theme.dart';
+import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/emoji_picker_helpers.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/gif_picker_tab.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/sticker_picker_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A lightweight, Quest-themed emoji picker powered by `emojis` (Unicode 18.0).
@@ -17,12 +21,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - Cursor-aware insertion & grapheme-safe backspace for [textEditingController]
 class AppEmojiPicker extends StatefulWidget {
   final ValueChanged<String> onEmojiSelected;
+  final ValueChanged<KlipyMediaItem>? onMediaSelected;
   final TextEditingController? textEditingController;
   final double height;
 
   const AppEmojiPicker({
     super.key,
     required this.onEmojiSelected,
+    this.onMediaSelected,
     this.textEditingController,
     this.height = 300,
   });
@@ -39,6 +45,7 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   int _selectedCategoryIndex = 1; // Default to Smileys
+  int _activePanelIndex = 0; // 0 = Emoji, 1 = Stickers, 2 = GIFs
   List<String> _recentEmojis = [];
   Map<String, String> _skinPreferences = {};
 
@@ -154,7 +161,9 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
 
   List<Emoji> _currentEmojis() {
     if (_searchQuery.trim().isNotEmpty) {
-      return EmojiPickerHelpers.search(_searchQuery);
+      return EmojiPickerHelpers.search(
+        _searchQuery,
+      ).where(EmojiPickerHelpers.isLikelySupported).toList();
     }
     final cat = _categories[_selectedCategoryIndex];
     if (cat.group == null) {
@@ -175,7 +184,11 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
     return _groupCache.putIfAbsent(
       cat.group!,
       () => Emoji.byGroup(cat.group!)
-          .where((e) => Emoji.stabilize(e.char, skin: true, gender: false) == e.char)
+          .where(
+            (e) =>
+                Emoji.stabilize(e.char, skin: true, gender: false) == e.char &&
+                EmojiPickerHelpers.isLikelySupported(e),
+          )
           .toList(),
     );
   }
@@ -224,6 +237,32 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
       color: colors.surface,
       child: Column(
         children: [
+          if (widget.onMediaSelected != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: Row(
+                children: [
+                  _buildPanelTab(colors, 0, 'Emoji', LucideIcons.smile),
+                  const SizedBox(width: 6),
+                  _buildPanelTab(colors, 1, 'Stickers', LucideIcons.sticker),
+                  const SizedBox(width: 6),
+                  _buildPanelTab(colors, 2, 'GIFs', LucideIcons.film),
+                ],
+              ),
+            ),
+          if (_activePanelIndex == 1 && widget.onMediaSelected != null)
+            Expanded(
+              child: StickerPickerTab(
+                onStickerSelected: widget.onMediaSelected!,
+              ),
+            )
+          else if (_activePanelIndex == 2 && widget.onMediaSelected != null)
+            Expanded(
+              child: GifPickerTab(
+                onGifSelected: widget.onMediaSelected!,
+              ),
+            )
+          else ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
             child: Row(
@@ -323,14 +362,67 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
                         child: Center(
                           child: Text(
                             displayChar,
-                            style: const TextStyle(fontSize: 24),
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontFamilyFallback: AppTheme.emojiFontFallback,
+                            ),
                           ),
                         ),
                       );
                     },
                   ),
           ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPanelTab(
+    dynamic colors,
+    int index,
+    String label,
+    IconData icon,
+  ) {
+    final selected = _activePanelIndex == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _activePanelIndex = index);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 30,
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.questBlue.withValues(alpha: 0.14)
+                : colors.background,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: selected ? colors.questBlue : colors.border,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? colors.questBlue : colors.textMuted,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? colors.questBlue : colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

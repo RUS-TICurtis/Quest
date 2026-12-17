@@ -9,18 +9,21 @@ import 'package:image_picker/image_picker.dart';
 import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/media_purpose.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/bubble_types.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/media_chat_bubbles.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_app_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/channel_read_only_footer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_attachment_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_banner_overlays.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chat_message_context_menu.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/chat_video_player_dialog.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/fullscreen_image_viewer.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/fullscreen_video_player.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/forward_target_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/create_poll_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/reaction_details_sheet.dart';
@@ -30,6 +33,7 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/telegr
 import 'package:quest/features/interaction/messaging/presentation/widgets/voice_note_bubble.dart';
 import 'package:quest/features/interaction/messaging/presentation/whatsapp_text_field.dart';
 import 'package:quest/features/interaction/messaging/presentation/app_emoji_picker.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/first_time_chat_welcome.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/call_type_sheet.dart';
 
@@ -477,6 +481,54 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  bool _isLegacyMediaUrl(String text, {required bool isSticker}) {
+    final trimmed = text.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return false;
+    }
+    if (trimmed.contains(' ')) return false;
+    final lower = trimmed.toLowerCase();
+    final isKlipyOrTenor = lower.contains('klipy.com') ||
+        lower.contains('tenor.com') ||
+        lower.contains('giphy.com');
+    if (isSticker) {
+      return isKlipyOrTenor && lower.endsWith('.webp');
+    }
+    return lower.endsWith('.gif') || (isKlipyOrTenor && !lower.endsWith('.webp'));
+  }
+
+  void _openImageViewer(
+    ChatMessage msg, {
+    required String imageUrl,
+    QuestMediaCategory category = QuestMediaCategory.images,
+  }) {
+    HapticFeedback.lightImpact();
+    FullscreenImageViewer.open(
+      context,
+      imageUrl: imageUrl,
+      heroTag: 'media_${msg.id}',
+      caption: msg.type == MessageType.image && msg.text.isNotEmpty
+          ? msg.text
+          : null,
+      roomId: _activeThreadId,
+      category: category,
+      onShare: () => ForwardTargetSheet.show(context, messages: [msg]),
+    );
+  }
+
+  void _openVideoViewer(ChatMessage msg) {
+    final url = msg.mediaUrl;
+    if (url == null || url.isEmpty) return;
+    HapticFeedback.lightImpact();
+    FullscreenVideoPlayer.open(
+      context,
+      videoUrl: url,
+      caption: msg.text.isNotEmpty ? msg.text : null,
+      roomId: _activeThreadId,
+      onShare: () => ForwardTargetSheet.show(context, messages: [msg]),
+    );
+  }
+
   void _showMessageContextMenu(ChatMessage msg) {
     final storage = ref.read(localStorageServiceProvider);
     ChatMessageContextMenu.show(
@@ -755,9 +807,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               _buildMessageInput(isDark),
               if (_showEmojiPicker)
                 AppEmojiPicker(
-                  height: 250,
+                  height: 280,
                   textEditingController: _textController,
                   onEmojiSelected: (emoji) {},
+                  onMediaSelected: (item) {
+                    ref.read(chatProvider.notifier).sendMessage(
+                      threadId: _activeThreadId,
+                      text: '',
+                      type: item.isSticker
+                          ? MessageType.sticker
+                          : MessageType.gif,
+                      mediaUrl: item.mediaUrl,
+                    );
+                  },
                 ),
             ],
           ],
@@ -956,6 +1018,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final isPeerTyping =
         ref.watch(isPeerTypingProvider(_activeThreadId)).value ?? false;
 
+    if (messages.isEmpty && !isPeerTyping) {
+      return FirstTimeChatWelcome(
+        peerName: thread.name,
+        isAiGuide: thread.isAiGuide,
+        onSendGreeting: (text) {
+          ref.read(chatProvider.notifier).sendMessage(
+            threadId: _activeThreadId,
+            text: text,
+          );
+        },
+      );
+    }
+
     return ListView.builder(
       controller: _scrollController,
       reverse: true,
@@ -1098,7 +1173,79 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         imageUrl: msg.mediaUrl!,
         caption: msg.text.isNotEmpty ? msg.text : null,
         reactions: msg.reactions,
-        onTap: () => _onBubbleTap(msg),
+        onTap: () {
+          if (_isSelectionMode) {
+            _onBubbleTap(msg);
+          } else {
+            _openImageViewer(msg, imageUrl: msg.mediaUrl!);
+          }
+        },
+        onLongPress: () => _showMessageContextMenu(msg),
+        onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
+          threadId: _activeThreadId,
+          messageId: msg.id,
+          emoji: emoji,
+        ),
+      );
+    }
+
+    // 1b. Sticker message (transparent background)
+    final stickerUrl = msg.type == MessageType.sticker
+        ? (msg.mediaUrl ?? (msg.text.startsWith('http') ? msg.text : null))
+        : (_isLegacyMediaUrl(msg.text, isSticker: true) ? msg.text.trim() : null);
+    if (stickerUrl != null && stickerUrl.isNotEmpty) {
+      return StickerMessageBubble(
+        messageId: msg.id,
+        isMeSender: isMe,
+        time: msg.time,
+        status: msg.status ?? (isMe ? MessageStatus.read : MessageStatus.sent),
+        mediaUrl: stickerUrl,
+        reactions: msg.reactions,
+        onTap: () {
+          if (_isSelectionMode) {
+            _onBubbleTap(msg);
+          } else {
+            _openImageViewer(
+              msg,
+              imageUrl: stickerUrl,
+              category: QuestMediaCategory.stickers,
+            );
+          }
+        },
+        onLongPress: () => _showMessageContextMenu(msg),
+        onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
+          threadId: _activeThreadId,
+          messageId: msg.id,
+          emoji: emoji,
+        ),
+      );
+    }
+
+    // 1c. GIF message
+    final gifUrl = msg.type == MessageType.gif
+        ? (msg.mediaUrl ?? (msg.text.startsWith('http') ? msg.text : null))
+        : (_isLegacyMediaUrl(msg.text, isSticker: false) ? msg.text.trim() : null);
+    if (gifUrl != null && gifUrl.isNotEmpty) {
+      return GifMessageBubble(
+        messageId: msg.id,
+        isMeSender: isMe,
+        time: msg.time,
+        status: msg.status ?? (isMe ? MessageStatus.read : MessageStatus.sent),
+        groupPosition: groupPos,
+        mediaUrl: gifUrl,
+        caption: msg.type == MessageType.gif && msg.text.isNotEmpty ? msg.text : null,
+        reactions: msg.reactions,
+        onTap: () {
+          if (_isSelectionMode) {
+            _onBubbleTap(msg);
+          } else {
+            _openImageViewer(
+              msg,
+              imageUrl: gifUrl,
+              category: QuestMediaCategory.gifs,
+            );
+          }
+        },
         onLongPress: () => _showMessageContextMenu(msg),
         onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
           threadId: _activeThreadId,
@@ -1162,14 +1309,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     // 5. Video message
-    if (msg.type == MessageType.video) {
-      return BubbleContainer(
-        isMe: isMe,
-        position: groupPos,
+    if (msg.type == MessageType.video && msg.mediaUrl != null) {
+      return VideoMessageBubble(
+        messageId: msg.id,
+        isMeSender: isMe,
+        time: msg.time,
+        status: msg.status ?? (isMe ? MessageStatus.read : MessageStatus.sent),
+        groupPosition: groupPos,
+        videoUrl: msg.mediaUrl!,
+        caption: msg.text.isNotEmpty ? msg.text : null,
         reactions: msg.reactions,
         onTap: () {
-          if (msg.mediaUrl != null && msg.mediaUrl!.startsWith('http')) {
-            ChatVideoPlayerDialog.show(context, msg.mediaUrl!);
+          if (_isSelectionMode) {
+            _onBubbleTap(msg);
+          } else {
+            _openVideoViewer(msg);
           }
         },
         onLongPress: () => _showMessageContextMenu(msg),
@@ -1177,32 +1331,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           threadId: _activeThreadId,
           messageId: msg.id,
           emoji: emoji,
-        ),
-        child: Container(
-          width: 200,
-          height: 150,
-          decoration: BoxDecoration(
-            color: Colors.black38,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              const Icon(LucideIcons.circlePlay, color: Colors.white, size: 48),
-              if (msg.text.isNotEmpty)
-                Positioned(
-                  bottom: 8,
-                  left: 8,
-                  right: 8,
-                  child: Text(
-                    msg.text,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-            ],
-          ),
         ),
       );
     }

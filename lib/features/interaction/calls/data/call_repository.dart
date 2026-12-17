@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/calls/data/call_debug_collector.dart';
+import 'package:quest/core/env/env.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -48,7 +49,10 @@ abstract class CallRepository {
     bool needDebug = false,
   });
 
-  Future<RtcCallCredentials> fetchRtcCredentials(String callId);
+  Future<RtcCallCredentials> fetchRtcCredentials(
+    String callId, {
+    String? channelId,
+  });
 
   Future<CallPeerInfo> fetchPeerInfo(String userId);
 
@@ -109,7 +113,22 @@ class SupabaseCallRepository implements CallRepository {
         .select()
         .single();
 
-    return CallSession.fromJson(row);
+    final session = CallSession.fromJson(row);
+
+    // Fire non-blocking push notification so backgrounded/killed callees ring
+    unawaited(
+      _supabase.functions
+          .invoke(
+            'dispatch-push-notification',
+            body: {
+              'type': 'PHONE_CALL_REQUEST',
+              'record': row,
+            },
+          )
+          .catchError((_) => FunctionResponse(status: 200)),
+    );
+
+    return session;
   }
 
   @override
@@ -120,7 +139,22 @@ class SupabaseCallRepository implements CallRepository {
         .eq('id', callId)
         .maybeSingle();
     if (row == null) return null;
-    return CallSession.fromJson(row);
+    final session = CallSession.fromJson(row);
+
+    // Fire non-blocking push notification so backgrounded/killed callees ring
+    unawaited(
+      _supabase.functions
+          .invoke(
+            'dispatch-push-notification',
+            body: {
+              'type': 'PHONE_CALL_REQUEST',
+              'record': row,
+            },
+          )
+          .catchError((_) => FunctionResponse(status: 200)),
+    );
+
+    return session;
   }
 
   @override
@@ -201,30 +235,53 @@ class SupabaseCallRepository implements CallRepository {
   }
 
   @override
-  Future<RtcCallCredentials> fetchRtcCredentials(String callId) async {
-    final response = await _supabase.functions.invoke(
-      'stage-token',
-      body: {'call_id': callId},
-    );
+  Future<RtcCallCredentials> fetchRtcCredentials(
+    String callId, {
+    String? channelId,
+  }) async {
+    final fallbackChannel =
+        (channelId != null && channelId.isNotEmpty) ? channelId : callId;
+    try {
+      final response = await _supabase.functions.invoke(
+        'stage-token',
+        body: {'call_id': callId},
+      );
 
-    if (response.status != 200 || response.data is! Map<String, dynamic>) {
-      throw Exception('Failed to fetch call RTC token (${response.status})');
+      if (response.status == 200 && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final token = data['token'] as String? ?? '';
+        final resolvedChannel =
+            (data['channel_id'] as String? ?? '').isNotEmpty
+                ? data['channel_id'] as String
+                : fallbackChannel;
+        final appId = (data['app_id'] as String? ?? '').isNotEmpty
+            ? data['app_id'] as String
+            : Env.agoraAppId;
+        final uid = (data['uid'] as num?)?.toInt() ?? 0;
+
+        if (appId.isNotEmpty) {
+          return RtcCallCredentials(
+            token: token.isNotEmpty ? token : Env.agoraTempToken,
+            channelId: resolvedChannel,
+            appId: appId,
+            uid: uid,
+          );
+        }
+      }
+    } catch (_) {
+      // Fallback to client Env.agoraAppId when edge token function is absent
     }
 
-    final data = response.data as Map<String, dynamic>;
-    final token = data['token'] as String? ?? '';
-    final channelId = data['channel_id'] as String? ?? '';
-    final appId = data['app_id'] as String? ?? '';
-    final uid = (data['uid'] as num?)?.toInt() ?? 0;
-
-    if (token.isEmpty || channelId.isEmpty || appId.isEmpty) {
-      throw Exception('Incomplete Agora credentials returned from server');
+    final fallbackAppId = Env.agoraAppId;
+    if (fallbackAppId.isEmpty) {
+      throw Exception('Missing AGORA_APP_ID in .env and server credentials');
     }
 
+    final uid = (_supabase.auth.currentUser?.id.hashCode ?? 0).abs() & 0x7fffffff;
     return RtcCallCredentials(
-      token: token,
-      channelId: channelId,
-      appId: appId,
+      token: Env.agoraTempToken,
+      channelId: fallbackChannel,
+      appId: fallbackAppId,
       uid: uid,
     );
   }
@@ -257,9 +314,12 @@ class SupabaseCallRepository implements CallRepository {
         .stream(primaryKey: ['id'])
         .eq('callee_id', userId)
         .map((rows) {
+          final now = DateTime.now().toUtc();
           final ringing = rows
               .map(CallSession.fromJson)
-              .where((s) => s.status == CallStatus.ringing)
+              .where((s) =>
+                  s.status == CallStatus.ringing &&
+                  now.difference(s.createdAt.toUtc()).inSeconds < 60)
               .toList()
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return ringing.isNotEmpty ? ringing.first : null;

@@ -1,16 +1,28 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:quest/core/storage/quest_storage_directories.dart';
 
 Future<String?> savePendingAvatarBytes(Uint8List bytes) async {
-  final dir = await getApplicationSupportDirectory();
-  final avatarDir = Directory('${dir.path}${Platform.pathSeparator}avatars');
-  if (!await avatarDir.exists()) {
-    await avatarDir.create(recursive: true);
+  Directory avatarDir;
+  try {
+    final dirs = QuestStorageDirectories();
+    await dirs.ensureInitialized();
+    avatarDir = dirs.profilePhotosDir;
+  } catch (_) {
+    final dir = await getApplicationSupportDirectory();
+    avatarDir = Directory(p.join(dir.path, 'avatars'));
+    if (!await avatarDir.exists()) {
+      await avatarDir.create(recursive: true);
+    }
   }
   final file = File(
-    '${avatarDir.path}${Platform.pathSeparator}avatar_${DateTime.now().millisecondsSinceEpoch}.png',
+    p.join(
+      avatarDir.path,
+      'avatar_${DateTime.now().millisecondsSinceEpoch}.png',
+    ),
   );
   await file.writeAsBytes(bytes, flush: true);
   return file.path;

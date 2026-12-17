@@ -1,7 +1,7 @@
-import 'dart:io';
-
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hive/hive.dart';
+import 'package:quest/core/storage/database/quest_database.dart';
+import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
 import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -65,31 +65,22 @@ void main() {
     });
   });
 
-  group('Hive adapter round-trips', () {
-    late Directory tempDir;
+  group('Drift persistence round-trips', () {
+    late LocalDatabaseService service;
 
-    setUpAll(() async {
-      tempDir = await Directory.systemTemp.createTemp('quest_tdlib_hive_test');
-      Hive.init(tempDir.path);
-      if (!Hive.isAdapterRegistered(1)) {
-        Hive.registerAdapter(LocalChatRoomAdapter());
-      }
-      if (!Hive.isAdapterRegistered(2)) {
-        Hive.registerAdapter(LocalChatMessageAdapter());
-      }
+    setUp(() async {
+      service = LocalDatabaseService(
+        database: QuestDatabase(NativeDatabase.memory()),
+      );
+      await service.init();
     });
 
-    tearDownAll(() async {
-      await Hive.close();
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
+    tearDown(() async {
+      await service.dispose();
     });
 
     test('LocalChatRoom persists isArchived, draftText, and currentUserRole', () async {
-      final box = await Hive.openBox<LocalChatRoom>('test_rooms_box');
-      await box.put(
-        'r_chan',
+      await service.putChatRoom(
         LocalChatRoom(
           roomId: 'r_chan',
           name: 'Announcements',
@@ -104,22 +95,19 @@ void main() {
           currentUserRole: 'member',
         ),
       );
-      await box.close();
 
-      final reopened = await Hive.openBox<LocalChatRoom>('test_rooms_box');
-      final loaded = reopened.get('r_chan')!;
+      // Re-hydrate from SQLite to verify durable persistence
+      await service.init();
+      final loaded = service.getChatRoom('r_chan')!;
       expect(loaded.roomType, 'channel');
       expect(loaded.memberCount, 42);
       expect(loaded.isArchived, isTrue);
       expect(loaded.draftText, 'Draft reply');
       expect(loaded.currentUserRole, 'member');
-      await reopened.close();
     });
 
     test('LocalChatMessage persists isFailed', () async {
-      final box = await Hive.openBox<LocalChatMessage>('test_msgs_box');
-      await box.put(
-        'm_1',
+      await service.putChatMessage(
         LocalChatMessage(
           messageId: 'm_1',
           roomId: 'r_1',
@@ -131,13 +119,11 @@ void main() {
           isFailed: true,
         ),
       );
-      await box.close();
 
-      final reopened = await Hive.openBox<LocalChatMessage>('test_msgs_box');
-      final loaded = reopened.get('m_1')!;
+      await service.init();
+      final loaded = service.getChatMessage('m_1')!;
       expect(loaded.isFailed, isTrue);
       expect(loaded.isPending, isFalse);
-      await reopened.close();
     });
   });
 

@@ -46,6 +46,8 @@ abstract interface class CallRtcGateway {
 
   Future<void> switchCamera();
 
+  Future<void> renewToken(String token);
+
   Future<void> leaveChannel();
 
   Future<void> release();
@@ -131,6 +133,11 @@ class AgoraCallRtcGateway implements CallRtcGateway {
   @override
   Future<void> switchCamera() async {
     await _engine?.switchCamera();
+  }
+
+  @override
+  Future<void> renewToken(String token) async {
+    await _engine?.renewToken(token);
   }
 
   @override
@@ -549,6 +556,16 @@ class CallController extends Notifier<ActiveCallState> {
           lastDiscardReason: session.discardReason,
           awaitingPostCallRating: session.needRating,
         );
+        return;
+      }
+
+      // If callee deep-linked directly into /call/:id (e.g. from push notification)
+      // while the call is still ringing or awaiting callee's DH g_b, run full accept flow.
+      final isCallee = session.callerId != currentUserId;
+      if (isCallee &&
+          (session.status == CallStatus.ringing ||
+              (session.gAHash != null && session.gB == null))) {
+        await acceptIncomingCall(session);
         return;
       }
 
@@ -1017,8 +1034,22 @@ class CallController extends Notifier<ActiveCallState> {
 
       final creds = await ref
           .read(callRepositoryProvider)
-          .fetchRtcCredentials(session.id);
+          .fetchRtcCredentials(session.id, channelId: session.channelId);
       if (_disposed || _terminalHandled) return;
+
+      // Degrade gracefully to audio-only if camera permission was denied on mobile
+      bool effectiveVideo = isVideo;
+      if (isVideo && !kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        try {
+          final camStatus = await Permission.camera.status;
+          if (!camStatus.isGranted) {
+            effectiveVideo = false;
+            if (!_disposed) {
+              state = state.copyWith(isLocalVideoEnabled: false);
+            }
+          }
+        } catch (_) {}
+      }
 
       await _releaseGateway();
       final gateway = ref.read(callRtcGatewayProvider)();
@@ -1085,6 +1116,24 @@ class CallController extends Notifier<ActiveCallState> {
               errorMessage: 'Media encryption error (${errorType.name})',
             );
           },
+          onTokenPrivilegeWillExpire: (connection, token) {
+            if (_disposed || _terminalHandled) return;
+            unawaited(() async {
+              try {
+                final fresh = await ref
+                    .read(callRepositoryProvider)
+                    .fetchRtcCredentials(
+                      session.id,
+                      channelId: session.channelId,
+                    );
+                if (!_disposed && fresh.token.isNotEmpty) {
+                  await _rtcGateway?.renewToken(fresh.token);
+                }
+              } catch (e) {
+                debugPrint('[CallController] Token renewal failed: $e');
+              }
+            }());
+          },
           onError: (err, msg) {
             debugPrint('[CallController] Agora error $err: $msg');
             _debugCollector?.recordError(msg, code: err.value());
@@ -1093,8 +1142,8 @@ class CallController extends Notifier<ActiveCallState> {
       );
 
       await gateway.enableAudio();
-      await gateway.setEnableSpeakerphone(isVideo);
-      if (isVideo) {
+      await gateway.setEnableSpeakerphone(effectiveVideo);
+      if (effectiveVideo) {
         await gateway.enableVideo();
         await gateway.startPreview();
       }
@@ -1290,4 +1339,10 @@ final incomingCallProvider = StreamProvider<CallSession?>((ref) {
     return Stream.value(null);
   }
   return ref.watch(callRepositoryProvider).watchIncomingCalls(userId);
+});
+
+/// Cached peer profile lookup for call overlays (avoids repeated DB queries on rebuild).
+final callPeerInfoProvider =
+    FutureProvider.family<CallPeerInfo, String>((ref, userId) {
+  return ref.watch(callRepositoryProvider).fetchPeerInfo(userId);
 });

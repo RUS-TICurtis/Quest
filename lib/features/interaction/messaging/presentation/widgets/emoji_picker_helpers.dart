@@ -100,4 +100,19 @@ class EmojiPickerHelpers {
     }
     return variants.length > 1 ? variants : const [];
   }
+
+  /// Filters out newer Unicode 16/17/18 codepoints that commonly render as
+  /// missing-glyph boxes (tofu) on Windows/older Android/iOS system fonts.
+  static bool isLikelySupported(Emoji emoji) {
+    for (final rune in emoji.char.runes) {
+      // Unicode 16.0+ / 17.0+ / 18.0+ Symbols & Pictographs Extended-A tail
+      if (rune >= 0x1FAEA && rune <= 0x1FAFF) return false;
+      // Unicode 16.0+ Supplemental Symbols & Pictographs / Misc additions
+      if (rune == 0x1FABE || rune == 0x1FAC6 || rune == 0x1FADC || rune == 0x1FADF) {
+        return false;
+      }
+      if (rune == 0x1FAE9) return false;
+    }
+    return true;
+  }
 }
