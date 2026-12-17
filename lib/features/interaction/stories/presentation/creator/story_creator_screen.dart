@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 class StoryCreatorScreen extends ConsumerStatefulWidget {

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quest/core/storage/models/cached_feed_video.dart';
 import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:quest/core/video/feed_video_pool.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 void main() {

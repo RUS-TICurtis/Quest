@@ -12,11 +12,11 @@ import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/camera_toolbar.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/camera_top_bar.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/camera_viewfinder.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/sound_picker_sheet.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/text_experience_canvas.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_toolbar.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_top_bar.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_viewfinder.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/sound_picker_sheet.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/text_experience_canvas.dart';
 
 class CreateScreen extends ConsumerStatefulWidget {
   const CreateScreen({super.key});

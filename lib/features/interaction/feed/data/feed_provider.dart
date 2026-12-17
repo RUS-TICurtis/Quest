@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/feed/data/feed_repository.dart';
 import 'package:quest/features/interaction/feed/presentation/controller/feed_controller.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 
 final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
   final repository = ref.watch(feedRepositoryProvider);

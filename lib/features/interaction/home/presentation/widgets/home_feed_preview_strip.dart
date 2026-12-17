@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 
 /// Instagram-style horizontal feed preview strip on HomeScreen.
 /// Caches only compact thumbnails via CachedNetworkImage and deep-links to /feed?index=i.

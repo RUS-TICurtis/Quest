@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 
 import 'story_viewer_modal_v2.dart';
 

@@ -1,7 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:quest/shared/widgets/quest_button.dart';
+import 'package:quest/core/widgets/quest_button.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 class LevelUpDialog extends StatefulWidget {

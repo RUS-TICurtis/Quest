@@ -8,7 +8,7 @@ import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
 import 'package:quest/features/interaction/feed/data/feed_repository.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/utils/time_utils.dart';
 
 class VideoCommentItem {

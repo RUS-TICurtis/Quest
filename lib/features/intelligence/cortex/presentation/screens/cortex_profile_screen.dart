@@ -6,7 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
-import 'package:quest/features/interaction/messaging/data/models/cortex_coaching_style.dart';
+import 'package:quest/features/intelligence/cortex/domain/cortex_coaching_style.dart';
 
 /// Dedicated profile and coaching preferences screen for Cortex AI Guide.
 class CortexProfileScreen extends ConsumerStatefulWidget {

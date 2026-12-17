@@ -6,11 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'widgets/new_message/new_message_search_bar.dart';
-import 'widgets/new_message/new_message_actions_card.dart';
-import 'widgets/new_message/message_yourself_card.dart';
-import 'widgets/new_message/contact_item_tile.dart';
-import 'widgets/new_message/add_contact_dialog.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/new_message/new_message_search_bar.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/new_message/new_message_actions_card.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/new_message/message_yourself_card.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/new_message/contact_item_tile.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/new_message/add_contact_dialog.dart';
 
 class NewMessageScreen extends ConsumerStatefulWidget {
   const NewMessageScreen({super.key});

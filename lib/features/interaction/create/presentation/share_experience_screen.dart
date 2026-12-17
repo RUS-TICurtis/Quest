@@ -13,18 +13,18 @@ import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/media_purpose.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/society/communities/data/community_posts_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/community_picker_sheet.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/publish_destinations_selector.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/quest_picker_sheet.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/share_media_thumbnail_card.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/tag_people_picker_sheet.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/community_picker_sheet.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/share/publish_destinations_selector.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/quest_picker_sheet.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/share/share_media_thumbnail_card.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/tag_people_picker_sheet.dart';
 import 'package:quest/app.dart';
 
 class ShareExperienceScreen extends ConsumerStatefulWidget {

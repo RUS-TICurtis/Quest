@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 
 class CreatorVideosNotifier extends AsyncNotifier<List<CreatorVideo>> {

@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
-import 'package:quest/features/interaction/messaging/presentation/messages_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/screens/messages_screen.dart';
 import 'package:quest/features/society/communities/presentation/communities_screen.dart';
 import 'package:quest/features/society/events/presentation/events_screen.dart';
 import 'package:quest/features/world/radar/presentation/radar_screen.dart';

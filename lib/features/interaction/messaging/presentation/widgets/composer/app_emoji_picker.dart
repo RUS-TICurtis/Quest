@@ -7,9 +7,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/theme/app_theme.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/emoji_picker_helpers.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/gif_picker_tab.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/sticker_picker_tab.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/emoji_picker_helpers.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/gif_picker_tab.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/sticker_picker_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A lightweight, Quest-themed emoji picker powered by `emojis` (Unicode 18.0).

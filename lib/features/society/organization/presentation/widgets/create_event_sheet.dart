@@ -1,7 +1,7 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:quest/shared/widgets/quest_button.dart';
+import 'package:quest/core/widgets/quest_button.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/society/events/data/events_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';

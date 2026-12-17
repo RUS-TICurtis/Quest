@@ -8,14 +8,14 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/widgets/quest_story_view.dart' as sv;
 import 'package:quest/core/widgets/quest_story_view.dart' hide StoryItem;
 import 'package:video_player/video_player.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart' as sp;
+import 'package:quest/features/interaction/stories/data/stories_provider.dart' as sp;
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/core/utils/time_utils.dart';
-import 'package:quest/shared/widgets/expandable_caption.dart';
+import 'package:quest/core/widgets/expandable_caption.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/home/presentation/widgets/story_stream_video_player.dart';
-import 'package:quest/shared/widgets/in_app_share_sheet.dart';
+import 'package:quest/core/widgets/in_app_share_sheet.dart';
 
 class _UserStoryGroup {
   final String? authorId;

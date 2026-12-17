@@ -8,7 +8,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/media_visibility_sheet.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/media_visibility_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Dedicated room details screen for group chats and channels.

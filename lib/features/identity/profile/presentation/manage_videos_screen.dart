@@ -7,8 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
-import 'package:quest/shared/widgets/in_app_share_sheet.dart';
+import 'package:quest/core/models/creator_video.dart';
+import 'package:quest/core/widgets/in_app_share_sheet.dart';
 import 'package:quest/core/utils/time_utils.dart';
 
 class ManageVideosScreen extends ConsumerStatefulWidget {

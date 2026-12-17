@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});

@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:quest/core/env/env.dart';
@@ -82,58 +81,18 @@ class SupabaseAuthRepository implements AuthRepository {
     return response.user;
   }
 
-  Future<String> _generateUniqueUsername(String name) async {
-    String base = name
-        .toLowerCase()
-        .replaceAll(RegExp(r'\s+'), '')
-        .replaceAll(RegExp(r'[^a-z0-9]'), '');
-
-    if (base.isEmpty) {
-      base = 'user${DateTime.now().millisecondsSinceEpoch}';
-    }
-
-    final random = Random();
-    final suggestions = [
-      base,
-      "$base${random.nextInt(99)}",
-      "$base${random.nextInt(999)}",
-      "${base}_${random.nextInt(9)}",
-      "$base${DateTime.now().millisecond}",
-    ];
-
-    for (String suggestion in suggestions) {
-      if (suggestion.trim().isEmpty) continue;
-
-      try {
-        final response = await _client
-            .from('profiles')
-            .select('username')
-            .eq('username', suggestion)
-            .maybeSingle();
-        if (response == null) {
-          return suggestion;
-        }
-      } catch (e) {
-        if (e.toString().contains('No URI/host specified')) {
-          rethrow;
-        }
-      }
-    }
-
-    return "$base${DateTime.now().millisecondsSinceEpoch}";
-  }
-
   @override
   Future<AuthResponse> signUpWithEmail(
     String email,
     String password,
     String name,
   ) async {
-    final generatedUsername = await _generateUniqueUsername(name);
+    // Intentionally omit `username` so new email accounts are routed through
+    // `/onboarding` to choose their own verified handle, play style & archetypes.
     final response = await _client.auth.signUp(
       email: email,
       password: password,
-      data: {'name': name, 'full_name': name, 'display_name': name, 'username': generatedUsername},
+      data: {'name': name, 'full_name': name, 'display_name': name},
     );
     return response;
   }

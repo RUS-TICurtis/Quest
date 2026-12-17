@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'package:quest/shared/widgets/quest_button.dart';
+import 'package:quest/core/widgets/quest_button.dart';
 
 /// Pure presentation of the boot state.
 ///

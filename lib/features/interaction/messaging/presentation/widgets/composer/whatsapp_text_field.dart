@@ -1,11 +1,11 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:voice_note_kit/voice_note_kit.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/voice_record_bar.dart';
 
 class AttachmentConfig {
   final bool showCamera;
@@ -155,7 +155,6 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
 
   @override
   void dispose() {
-    _recordingTimer?.cancel();
     _controller.removeListener(_textListener);
     if (_isOwnController) _controller.dispose();
     if (_isOwnFocusNode) _focusNode.dispose();
@@ -163,49 +162,11 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
   }
 
   bool _isRecording = false;
-  int _recordingSeconds = 0;
-  Timer? _recordingTimer;
 
   void _startVoiceRecording() {
     if (widget.onVoiceNoteRecorded == null || _isRecording) return;
     HapticFeedback.mediumImpact();
-    setState(() {
-      _isRecording = true;
-      _recordingSeconds = 0;
-    });
-    _recordingTimer?.cancel();
-    _recordingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _isRecording) {
-        setState(() => _recordingSeconds++);
-      }
-    });
-  }
-
-  void _cancelVoiceRecording() {
-    HapticFeedback.lightImpact();
-    _recordingTimer?.cancel();
-    setState(() {
-      _isRecording = false;
-      _recordingSeconds = 0;
-    });
-  }
-
-  void _finishVoiceRecording() {
-    if (!_isRecording) return;
-    HapticFeedback.mediumImpact();
-    _recordingTimer?.cancel();
-    final duration = _recordingSeconds < 1 ? 1 : _recordingSeconds;
-    setState(() {
-      _isRecording = false;
-      _recordingSeconds = 0;
-    });
-    widget.onVoiceNoteRecorded?.call(duration, null);
-  }
-
-  String _formatRecordingDuration(int seconds) {
-    final mins = seconds ~/ 60;
-    final secs = (seconds % 60).toString().padLeft(2, '0');
-    return '$mins:$secs';
+    setState(() => _isRecording = true);
   }
 
   void _insertNewline() {
@@ -442,7 +403,25 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
 
     return Container(
       padding: const EdgeInsets.only(left: 8, right: 8, top: 6, bottom: 16),
-      child: Row(
+      child: _isRecording
+          ? VoiceRecordBar(
+              sendColor: sendColor,
+              onCancel: () {
+                if (mounted) setState(() => _isRecording = false);
+              },
+              onSend: (durationSeconds, filePath) {
+                if (mounted) setState(() => _isRecording = false);
+                widget.onVoiceNoteRecorded?.call(durationSeconds, filePath);
+              },
+              onError: (msg) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(msg)),
+                  );
+                }
+              },
+            )
+          : Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           // Input Field Box
@@ -464,42 +443,7 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
                 ],
               ),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: _isRecording
-                  ? Row(
-                      children: [
-                        const SizedBox(width: 8),
-                        const Icon(LucideIcons.mic, color: Colors.redAccent, size: 18),
-                        const SizedBox(width: 8),
-                        Text(
-                          _formatRecordingDuration(_recordingSeconds),
-                          style: TextStyle(
-                            color: isDark ? Colors.white : Colors.black87,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Recording voice note...',
-                            style: TextStyle(
-                              color: isDark ? Colors.grey[400] : Colors.grey[600],
-                              fontSize: 13,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: _cancelVoiceRecording,
-                          child: const Text(
-                            'Cancel',
-                            style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   // Emoji Toggle Button
@@ -627,40 +571,17 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
           const SizedBox(width: 8),
 
           // Detached Circular Send / Voice Note Button
-          if (!_hasText && !_isRecording && widget.onVoiceNoteRecorded != null)
-            VoiceRecorderWidget(
-              iconSize: 48,
-              showTimerText: true,
-              showSwipeLeftToCancel: true,
-              maxRecordDuration: const Duration(seconds: 60),
-              backgroundColor: sendColor,
-              iconColor: Colors.white,
-              onRecorded: (file) {
-                final secs = _recordingSeconds > 0 ? _recordingSeconds : 1;
-                widget.onVoiceNoteRecorded?.call(secs, file.path);
-              },
-              onError: (error) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Recording error: $error')),
-                  );
-                }
-              },
-            )
-          else
           GestureDetector(
-            onLongPress: (_hasText && !_isRecording && widget.onSchedulePressed != null)
+            onLongPress: (_hasText && widget.onSchedulePressed != null)
                 ? widget.onSchedulePressed
                 : null,
-            onTap: _isRecording
-                ? _finishVoiceRecording
-                : (_hasText
-                    ? _handleSend
-                    : (widget.onVoiceNoteRecorded != null
-                        ? _startVoiceRecording
-                        : _handleSend)),
+            onTap: _hasText
+                ? _handleSend
+                : (widget.onVoiceNoteRecorded != null
+                    ? _startVoiceRecording
+                    : _handleSend),
             child: AnimatedScale(
-              scale: (_hasText || _isRecording) ? 1.0 : 0.94,
+              scale: _hasText ? 1.0 : 0.96,
               duration: const Duration(milliseconds: 150),
               curve: Curves.easeOutBack,
               child: AnimatedContainer(
@@ -668,11 +589,11 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: (_hasText || _isRecording)
+                  color: (_hasText || widget.onVoiceNoteRecorded != null)
                       ? sendColor
                       : (isDark ? Colors.grey[800] : Colors.grey[200]),
                   shape: BoxShape.circle,
-                  boxShadow: (_hasText || _isRecording)
+                  boxShadow: (_hasText || widget.onVoiceNoteRecorded != null)
                       ? [
                           BoxShadow(
                             color: sendColor.withValues(alpha: 0.3),

@@ -6,13 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/video/presentation/video_feed.dart';
 import 'package:quest/core/video/feed_video_pool.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
 import 'package:quest/features/interaction/feed/data/feed_repository.dart';
-import 'package:quest/shared/widgets/expandable_caption.dart';
+import 'package:quest/core/widgets/expandable_caption.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/feed/presentation/widgets/comments_sheet.dart';
-import 'package:quest/shared/widgets/in_app_share_sheet.dart';
+import 'package:quest/core/widgets/in_app_share_sheet.dart';
 
 class FeedScreen extends ConsumerStatefulWidget {
   final int initialIndex;

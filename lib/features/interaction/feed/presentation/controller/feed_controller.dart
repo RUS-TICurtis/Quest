@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 
 /// Central controller for the TikTok-style creator feed.
 ///

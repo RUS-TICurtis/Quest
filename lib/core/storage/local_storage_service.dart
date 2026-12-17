@@ -253,6 +253,16 @@ class LocalStorageService {
       keyPushLastToken,
       keyPushLastTokenType,
       keyPushLastUserId,
+      keyPinnedThreadIds,
+      keyMutedThreadIds,
+      keyMarkedUnreadThreadIds,
+      keyArchivedThreadIds,
+      keyRoomMediaVisibilityMap,
+      keySeenAnnouncementIds,
+      keyDefaultReactionEmoji,
+      keyRecentReactionEmojis,
+      keyCortexCoachingStyle,
+      keyLastLocalBackupAtMs,
     ]) {
       await _prefs.remove(k);
     }

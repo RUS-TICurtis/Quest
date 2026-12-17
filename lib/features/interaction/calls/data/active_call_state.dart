@@ -1,0 +1,98 @@
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
+
+/// Immutable UI & connection state for an active or terminating 1:1 call.
+class ActiveCallState {
+  final CallSession? session;
+  final CallPeerInfo? peer;
+  final RtcEngine? engine;
+  final int? remoteUid;
+  final bool isConnecting;
+  final bool isConnected;
+  final bool isMuted;
+  final bool isSpeakerOn;
+  final bool isLocalVideoEnabled;
+  final bool isRemoteVideoEnabled;
+  final String? errorMessage;
+  final List<String> emojiFingerprint;
+  final bool isE2eVerified;
+  final String? keyFingerprint;
+  final bool awaitingPostCallRating;
+  final bool isSubmittingRating;
+  final bool debugUploaded;
+  final CallDiscardReason? lastDiscardReason;
+
+  const ActiveCallState({
+    this.session,
+    this.peer,
+    this.engine,
+    this.remoteUid,
+    this.isConnecting = false,
+    this.isConnected = false,
+    this.isMuted = false,
+    this.isSpeakerOn = true,
+    this.isLocalVideoEnabled = false,
+    this.isRemoteVideoEnabled = false,
+    this.errorMessage,
+    this.emojiFingerprint = const [],
+    this.isE2eVerified = false,
+    this.keyFingerprint,
+    this.awaitingPostCallRating = false,
+    this.isSubmittingRating = false,
+    this.debugUploaded = false,
+    this.lastDiscardReason,
+  });
+
+  ActiveCallState copyWith({
+    CallSession? session,
+    bool clearSession = false,
+    CallPeerInfo? peer,
+    RtcEngine? engine,
+    bool clearEngine = false,
+    int? remoteUid,
+    bool clearRemoteUid = false,
+    bool? isConnecting,
+    bool? isConnected,
+    bool? isMuted,
+    bool? isSpeakerOn,
+    bool? isLocalVideoEnabled,
+    bool? isRemoteVideoEnabled,
+    String? errorMessage,
+    bool clearError = false,
+    List<String>? emojiFingerprint,
+    bool? isE2eVerified,
+    String? keyFingerprint,
+    bool clearKeyFingerprint = false,
+    bool? awaitingPostCallRating,
+    bool? isSubmittingRating,
+    bool? debugUploaded,
+    CallDiscardReason? lastDiscardReason,
+    bool clearLastDiscardReason = false,
+  }) {
+    return ActiveCallState(
+      session: clearSession ? null : (session ?? this.session),
+      peer: peer ?? this.peer,
+      engine: clearEngine ? null : (engine ?? this.engine),
+      remoteUid: clearRemoteUid ? null : (remoteUid ?? this.remoteUid),
+      isConnecting: isConnecting ?? this.isConnecting,
+      isConnected: isConnected ?? this.isConnected,
+      isMuted: isMuted ?? this.isMuted,
+      isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+      isLocalVideoEnabled: isLocalVideoEnabled ?? this.isLocalVideoEnabled,
+      isRemoteVideoEnabled: isRemoteVideoEnabled ?? this.isRemoteVideoEnabled,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      emojiFingerprint: emojiFingerprint ?? this.emojiFingerprint,
+      isE2eVerified: isE2eVerified ?? this.isE2eVerified,
+      keyFingerprint: clearKeyFingerprint
+          ? null
+          : (keyFingerprint ?? this.keyFingerprint),
+      awaitingPostCallRating:
+          awaitingPostCallRating ?? this.awaitingPostCallRating,
+      isSubmittingRating: isSubmittingRating ?? this.isSubmittingRating,
+      debugUploaded: debugUploaded ?? this.debugUploaded,
+      lastDiscardReason: clearLastDiscardReason
+          ? null
+          : (lastDiscardReason ?? this.lastDiscardReason),
+    );
+  }
+}

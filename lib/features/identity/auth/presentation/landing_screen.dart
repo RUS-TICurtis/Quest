@@ -3,7 +3,7 @@ import 'package:quest/core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quest/shared/widgets/quest_button.dart';
+import 'package:quest/core/widgets/quest_button.dart';
 
 class LandingScreen extends StatefulWidget {
   const LandingScreen({super.key});

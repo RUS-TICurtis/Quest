@@ -4,7 +4,7 @@ import 'package:quest/features/world/radar/data/radar_provider.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/society/events/data/events_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'package:quest/shared/models/creator_video.dart';
+import 'package:quest/core/models/creator_video.dart';
 
 void main() {
   group('GlobalSearchResults Stabilization', () {

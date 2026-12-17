@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/fullscreen_video_player.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_video_player.dart';
 
 /// Backwards-compatible entry point delegating to [FullscreenVideoPlayer]
 /// (with scrubber, playback speed, mute, save, share, and draggable PiP).

@@ -8,7 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/quest_media_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/floating_pip_video_overlay.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/floating_pip_video_overlay.dart';
 import 'package:video_player/video_player.dart';
 
 /// Fullscreen video player with scrubber, skip ±10s, mute, playback speed,

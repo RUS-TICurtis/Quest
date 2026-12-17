@@ -15,6 +15,7 @@ Future<AuthResponse?> signInWithGoogleDesktopOAuth(SupabaseClient client) async 
       OAuthProvider.google,
       redirectTo: redirectUri,
       authScreenLaunchMode: LaunchMode.externalApplication,
+      queryParams: const {'prompt': 'select_account'},
     );
     if (!launched) {
       throw const AuthException('Could not open browser for Google sign-in.');

@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
-import 'package:quest/features/interaction/messaging/presentation/chat_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/screens/chat_screen.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/archived_chats_banner.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/archived_chats_banner.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 

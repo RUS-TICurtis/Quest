@@ -13,7 +13,7 @@ import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
-import 'cortex_ai_service.dart';
+import 'package:quest/features/intelligence/cortex/data/cortex_ai_service.dart';
 import 'chat_delta_handler.dart';
 import 'chat_provider.dart';
 import 'chat_repository_interface.dart';
@@ -1615,28 +1615,57 @@ class SupabaseChatRepository implements ChatRepository {
     final secs = (safeSeconds % 60).toString().padLeft(2, '0');
     final formatted = '$mins:$secs';
 
-    String? resolvedMediaUrl = filePath;
+    String? uploadedUrl;
     if (filePath != null && filePath.isNotEmpty && !kIsWeb) {
-      try {
-        final file = File(filePath);
-        if (await file.exists()) {
-          final userId = _supabase.auth.currentUser?.id ?? 'anon';
-          final storagePath =
-              'voice_notes/${userId}_${DateTime.now().millisecondsSinceEpoch}.m4a';
-          await _supabase.storage.from('chat-media').upload(storagePath, file);
-          resolvedMediaUrl =
-              _supabase.storage.from('chat-media').getPublicUrl(storagePath);
+      final file = File(filePath);
+      if (await file.exists()) {
+        final userId = _supabase.auth.currentUser?.id ?? 'anon';
+        final storagePath =
+            'voice_notes/${userId}_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        // Primary: `chat-media` bucket; Fallback: `gallery` bucket
+        for (final bucket in const ['chat-media', 'gallery']) {
+          try {
+            await _supabase.storage.from(bucket).upload(
+                  storagePath,
+                  file,
+                  fileOptions: const FileOptions(contentType: 'audio/mp4'),
+                );
+            uploadedUrl =
+                _supabase.storage.from(bucket).getPublicUrl(storagePath);
+            break;
+          } catch (e) {
+            debugPrint('[ChatRepository] Voice note upload ($bucket) notice: $e');
+          }
         }
-      } catch (e) {
-        debugPrint('[ChatRepository] Voice note upload notice: $e');
       }
+    }
+
+    // Never leak an un-uploaded local temp path as a remote mediaUrl to the peer.
+    if (filePath != null && filePath.isNotEmpty && uploadedUrl == null) {
+      final userId = _supabase.auth.currentUser?.id ?? 'me';
+      final failedId = 'failed_vn_${DateTime.now().millisecondsSinceEpoch}';
+      await _localDb.putChatMessage(
+        LocalChatMessage(
+          messageId: failedId,
+          roomId: threadId,
+          text: 'Voice note ($formatted)',
+          senderId: userId,
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+          type: MessageType.voiceNote.name,
+          isPending: false,
+          isFailed: true,
+          localMediaPath: filePath,
+        ),
+      );
+      _notifyLocalChange(userId);
+      return;
     }
 
     await sendMessage(
       threadId: threadId,
       text: 'Voice note ($formatted)',
       type: MessageType.voiceNote,
-      mediaUrl: resolvedMediaUrl,
+      mediaUrl: uploadedUrl,
       voiceDurationSeconds: safeSeconds,
       audioDuration: formatted,
     );

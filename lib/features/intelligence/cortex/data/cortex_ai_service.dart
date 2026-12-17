@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
-import 'package:quest/features/interaction/messaging/data/models/cortex_coaching_style.dart';
+import 'package:quest/features/intelligence/cortex/domain/cortex_coaching_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CortexAiService {

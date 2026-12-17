@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:quest/core/storage/database/drift_mappers.dart';
 import 'package:quest/core/storage/database/quest_database.dart';
 import 'package:quest/core/storage/models/cached_feed_video.dart';
 import 'package:quest/core/storage/models/cached_member_profile.dart';
@@ -53,27 +54,41 @@ class LocalDatabaseService {
     final rooms = await db.select(db.chatRooms).get();
     _chatRoomsCache
       ..clear()
-      ..addEntries(rooms.map((r) => MapEntry(r.roomId, _roomFromRow(r))));
+      ..addEntries(
+        rooms.map((r) => MapEntry(r.roomId, QuestDriftMappers.roomFromRow(r))),
+      );
 
     final messages = await db.select(db.chatMessages).get();
     _chatMessagesCache
       ..clear()
-      ..addEntries(messages.map((m) => MapEntry(m.messageId, _messageFromRow(m))));
+      ..addEntries(
+        messages.map(
+          (m) => MapEntry(m.messageId, QuestDriftMappers.messageFromRow(m)),
+        ),
+      );
 
     final videos = await db.select(db.feedVideos).get();
     _feedVideosCache
       ..clear()
-      ..addEntries(videos.map((v) => MapEntry(v.videoId, _feedFromRow(v))));
+      ..addEntries(
+        videos.map((v) => MapEntry(v.videoId, QuestDriftMappers.feedFromRow(v))),
+      );
 
     final profiles = await db.select(db.memberProfiles).get();
     _profilesCache
       ..clear()
-      ..addEntries(profiles.map((pr) => MapEntry(pr.userId, _profileFromRow(pr))));
+      ..addEntries(
+        profiles.map(
+          (pr) => MapEntry(pr.userId, QuestDriftMappers.profileFromRow(pr)),
+        ),
+      );
 
     final stories = await db.select(db.stories).get();
     _storiesCache
       ..clear()
-      ..addEntries(stories.map((s) => MapEntry(s.storyId, _storyFromRow(s))));
+      ..addEntries(
+        stories.map((s) => MapEntry(s.storyId, QuestDriftMappers.storyFromRow(s))),
+      );
   }
 
   // ── Chat Room helpers ─────────────────────────────────────────────────────
@@ -86,7 +101,9 @@ class LocalDatabaseService {
 
   Future<void> putChatRoom(LocalChatRoom room) async {
     _chatRoomsCache[room.roomId] = room;
-    await db.into(db.chatRooms).insertOnConflictUpdate(_roomToCompanion(room));
+    await db
+        .into(db.chatRooms)
+        .insertOnConflictUpdate(QuestDriftMappers.roomToCompanion(room));
     _chatRoomsChanged.add(null);
   }
 
@@ -113,7 +130,7 @@ class LocalDatabaseService {
     _chatMessagesCache[message.messageId] = message;
     await db
         .into(db.chatMessages)
-        .insertOnConflictUpdate(_messageToCompanion(message));
+        .insertOnConflictUpdate(QuestDriftMappers.messageToCompanion(message));
     _chatMessagesChanged.add(null);
   }
 
@@ -143,7 +160,7 @@ class LocalDatabaseService {
           ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
           ..limit(limit, offset: offset))
         .get();
-    return rows.map(_messageFromRow).toList();
+    return rows.map(QuestDriftMappers.messageFromRow).toList();
   }
 
   /// Instant SQLite FTS5 full-text keyword search across local chat messages.
@@ -153,7 +170,7 @@ class LocalDatabaseService {
     int limit = 50,
   }) async {
     final rows = await db.searchMessagesFts(query, roomId: roomId, limit: limit);
-    return rows.map(_messageFromRow).toList();
+    return rows.map(QuestDriftMappers.messageFromRow).toList();
   }
 
   // ── Feed Video helpers (Mux metadata only) ────────────────────────────────
@@ -165,7 +182,7 @@ class LocalDatabaseService {
         _feedVideosCache[v.videoId] = v;
         await db
             .into(db.feedVideos)
-            .insertOnConflictUpdate(_feedToCompanion(v));
+            .insertOnConflictUpdate(QuestDriftMappers.feedToCompanion(v));
       }
       if (_feedVideosCache.length > 100) {
         final sorted = _feedVideosCache.values.toList()
@@ -226,7 +243,7 @@ class LocalDatabaseService {
     _profilesCache[profile.userId] = profile;
     await db
         .into(db.memberProfiles)
-        .insertOnConflictUpdate(_profileToCompanion(profile));
+        .insertOnConflictUpdate(QuestDriftMappers.profileToCompanion(profile));
   }
 
   // ── Story helpers ─────────────────────────────────────────────────────────
@@ -247,7 +264,9 @@ class LocalDatabaseService {
       for (final s in stories) {
         if (!s.isExpired) {
           _storiesCache[s.storyId] = s;
-          await db.into(db.stories).insertOnConflictUpdate(_storyToCompanion(s));
+          await db
+              .into(db.stories)
+              .insertOnConflictUpdate(QuestDriftMappers.storyToCompanion(s));
         }
       }
     });
@@ -354,7 +373,20 @@ class LocalDatabaseService {
       await db.delete(db.stories).go();
       await db.delete(db.memberProfiles).go();
       await db.delete(db.feedVideos).go();
+      await db.delete(db.mediaRefs).go();
+      await db.delete(db.mediaIndex).go();
     });
+
+    // Clear active local backups so the next user on this device cannot restore
+    // the previous account's SQLite snapshot or settings JSON.
+    if (!kIsWeb && directories != null && directories!.isInitialized) {
+      await _deleteLocalFileIfExists(
+        p.join(directories!.databasesDir.path, 'queststore.db'),
+      );
+      await _deleteLocalFileIfExists(
+        p.join(directories!.backupsDir.path, 'settings_backup.json'),
+      );
+    }
 
     _chatRoomsChanged.add(null);
     _chatMessagesChanged.add(null);
@@ -365,193 +397,4 @@ class LocalDatabaseService {
     await _chatMessagesChanged.close();
     await db.close();
   }
-
-  // ── Drift Row <-> Model Mappers ───────────────────────────────────────────
-
-  LocalChatRoom _roomFromRow(ChatRoom r) => LocalChatRoom(
-        roomId: r.roomId,
-        name: r.name,
-        lastMessageText: r.lastMessageText,
-        lastMessageTime: r.lastMessageTime,
-        unreadCount: r.unreadCount,
-        isAiCoach: r.isAiCoach,
-        roomType: r.roomType,
-        avatarUrl: r.avatarUrl,
-        userHandle: r.userHandle,
-        otherUserId: r.otherUserId,
-        memberCount: r.memberCount,
-        isArchived: r.isArchived,
-        draftText: r.draftText,
-        currentUserRole: r.currentUserRole,
-      );
-
-  ChatRoomsCompanion _roomToCompanion(LocalChatRoom r) => ChatRoomsCompanion(
-        roomId: Value(r.roomId),
-        name: Value(r.name),
-        lastMessageText: Value(r.lastMessageText),
-        lastMessageTime: Value(r.lastMessageTime),
-        unreadCount: Value(r.unreadCount),
-        isAiCoach: Value(r.isAiCoach),
-        roomType: Value(r.roomType),
-        avatarUrl: Value(r.avatarUrl),
-        userHandle: Value(r.userHandle),
-        otherUserId: Value(r.otherUserId),
-        memberCount: Value(r.memberCount),
-        isArchived: Value(r.isArchived),
-        draftText: Value(r.draftText),
-        currentUserRole: Value(r.currentUserRole),
-      );
-
-  LocalChatMessage _messageFromRow(ChatMessage m) => LocalChatMessage(
-        messageId: m.messageId,
-        roomId: m.roomId,
-        text: m.textContent,
-        senderId: m.senderId,
-        createdAt: m.createdAt,
-        type: m.type,
-        isPending: m.isPending,
-        mediaUrl: m.mediaUrl,
-        localMediaPath: m.localMediaPath,
-        mediaSha256: m.mediaSha256,
-        fileName: m.fileName,
-        fileSize: m.fileSize,
-        linkTitle: m.linkTitle,
-        linkSubtitle: m.linkSubtitle,
-        linkTargetRoute: m.linkTargetRoute,
-        metadataJson: m.metadataJson,
-        isFailed: m.isFailed,
-      );
-
-  ChatMessagesCompanion _messageToCompanion(LocalChatMessage m) =>
-      ChatMessagesCompanion(
-        messageId: Value(m.messageId),
-        roomId: Value(m.roomId),
-        textContent: Value(m.text),
-        senderId: Value(m.senderId),
-        createdAt: Value(m.createdAt),
-        type: Value(m.type),
-        isPending: Value(m.isPending),
-        mediaUrl: Value(m.mediaUrl),
-        localMediaPath: Value(m.localMediaPath),
-        mediaSha256: Value(m.mediaSha256),
-        fileName: Value(m.fileName),
-        fileSize: Value(m.fileSize),
-        linkTitle: Value(m.linkTitle),
-        linkSubtitle: Value(m.linkSubtitle),
-        linkTargetRoute: Value(m.linkTargetRoute),
-        metadataJson: Value(m.metadataJson),
-        isFailed: Value(m.isFailed),
-      );
-
-  CachedFeedVideo _feedFromRow(FeedVideo v) => CachedFeedVideo(
-        videoId: v.videoId,
-        videoUrl: v.videoUrl,
-        muxPlaybackId: v.muxPlaybackId,
-        thumbnailUrl: v.thumbnailUrl,
-        localThumbnailPath: v.localThumbnailPath,
-        title: v.title,
-        description: v.description,
-        viewCount: v.viewCount,
-        likeCount: v.likeCount,
-        commentCount: v.commentCount,
-        shareCount: v.shareCount,
-        creatorUsername: v.creatorUsername,
-        creatorAvatarUrl: v.creatorAvatarUrl,
-        creatorId: v.creatorId,
-        engagementScore: v.engagementScore,
-        durationSeconds: v.durationSeconds,
-        aspectRatio: v.aspectRatio,
-        watchProgressMs: v.watchProgressMs,
-        cachedAt: v.cachedAt,
-        hasSeen: v.hasSeen,
-      );
-
-  FeedVideosCompanion _feedToCompanion(CachedFeedVideo v) =>
-      FeedVideosCompanion(
-        videoId: Value(v.videoId),
-        videoUrl: Value(v.videoUrl),
-        muxPlaybackId: Value(v.muxPlaybackId),
-        thumbnailUrl: Value(v.thumbnailUrl),
-        localThumbnailPath: Value(v.localThumbnailPath),
-        title: Value(v.title),
-        description: Value(v.description),
-        viewCount: Value(v.viewCount),
-        likeCount: Value(v.likeCount),
-        commentCount: Value(v.commentCount),
-        shareCount: Value(v.shareCount),
-        creatorUsername: Value(v.creatorUsername),
-        creatorAvatarUrl: Value(v.creatorAvatarUrl),
-        creatorId: Value(v.creatorId),
-        engagementScore: Value(v.engagementScore),
-        durationSeconds: Value(v.durationSeconds),
-        aspectRatio: Value(v.aspectRatio),
-        watchProgressMs: Value(v.watchProgressMs),
-        cachedAt: Value(v.cachedAt),
-        hasSeen: Value(v.hasSeen),
-      );
-
-  CachedMemberProfile _profileFromRow(MemberProfile pr) => CachedMemberProfile(
-        userId: pr.userId,
-        name: pr.name,
-        username: pr.username,
-        avatarUrl: pr.avatarUrl,
-        bio: pr.bio,
-        initials: pr.initials,
-        level: pr.level,
-        currentXp: pr.currentXp,
-        xpToNextLevel: pr.xpToNextLevel,
-        streak: pr.streak,
-        archetypesJson: pr.archetypesJson,
-        badgesJson: pr.badgesJson,
-        cachedAt: pr.cachedAt,
-      );
-
-  MemberProfilesCompanion _profileToCompanion(CachedMemberProfile pr) =>
-      MemberProfilesCompanion(
-        userId: Value(pr.userId),
-        name: Value(pr.name),
-        username: Value(pr.username),
-        avatarUrl: Value(pr.avatarUrl),
-        bio: Value(pr.bio),
-        initials: Value(pr.initials),
-        level: Value(pr.level),
-        currentXp: Value(pr.currentXp),
-        xpToNextLevel: Value(pr.xpToNextLevel),
-        streak: Value(pr.streak),
-        archetypesJson: Value(pr.archetypesJson),
-        badgesJson: Value(pr.badgesJson),
-        cachedAt: Value(pr.cachedAt),
-      );
-
-  CachedStory _storyFromRow(Story s) => CachedStory(
-        storyId: s.storyId,
-        authorName: s.authorName,
-        communityName: s.communityName,
-        caption: s.caption,
-        authorAvatar: s.authorAvatar,
-        mediaUrl: s.mediaUrl,
-        muxPlaybackId: s.muxPlaybackId,
-        userId: s.userId,
-        isSeen: s.isSeen,
-        createdAt: s.createdAt,
-        expiresAt: s.expiresAt,
-        cachedAt: s.cachedAt,
-        localMediaPath: s.localMediaPath,
-      );
-
-  StoriesCompanion _storyToCompanion(CachedStory s) => StoriesCompanion(
-        storyId: Value(s.storyId),
-        authorName: Value(s.authorName),
-        communityName: Value(s.communityName),
-        caption: Value(s.caption),
-        authorAvatar: Value(s.authorAvatar),
-        mediaUrl: Value(s.mediaUrl),
-        muxPlaybackId: Value(s.muxPlaybackId),
-        userId: Value(s.userId),
-        isSeen: Value(s.isSeen),
-        createdAt: Value(s.createdAt),
-        expiresAt: Value(s.expiresAt),
-        cachedAt: Value(s.cachedAt),
-        localMediaPath: Value(s.localMediaPath),
-      );
 }

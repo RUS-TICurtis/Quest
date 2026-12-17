@@ -1,15 +1,24 @@
 import 'dart:async';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:quest/features/identity/auth/data/auth_repository.dart';
+import 'package:quest/core/audio/stage_audio_service.dart';
 import 'package:quest/core/services/push_device_service.dart';
-import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/local_database_service.dart';
-import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
-import 'package:quest/features/interaction/home/data/stories_provider.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/features/identity/auth/data/auth_repository.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
+import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/floating_pip_video_overlay.dart';
+import 'package:quest/features/interaction/notifications/data/notifications_provider.dart';
+import 'package:quest/features/interaction/stage/data/stage_provider.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/features/society/communities/data/communities_provider.dart';
+import 'package:quest/features/society/events/data/events_provider.dart';
+import 'package:quest/features/world/radar/data/radar_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Coarse access level derived from the session. Finer roles (organizer,
 /// admin…) live in `profiles.role` and are enforced server-side.
@@ -65,32 +74,25 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 class AuthNotifier extends Notifier<AuthState> {
   late final AuthRepository _repository;
 
+  String? _lastKnownUserId;
+  bool _signingOut = false;
+  Future<void>? _activeWipeFuture;
+
   @override
   AuthState build() {
     _repository = ref.watch(authRepositoryProvider);
+    _lastKnownUserId = _repository.currentUser?.id;
 
-    String? lastKnownUserId = _repository.currentUser?.id;
-
-    // Listen to repository auth changes — cancel subscription on dispose.
-    // The stream also carries token refreshes and revoked/expired sessions
-    // (user == null), which flow straight into the router redirect.
     final StreamSubscription<User?> sub = _repository.authStateChanges.listen((
       user,
     ) async {
       final newUserId = user?.id;
-      if (lastKnownUserId != null && lastKnownUserId != newUserId) {
-        // Account changed or signed out: wipe all previous account data
-        try {
-          await ref.read(localDatabaseProvider).clearUserSessionData();
-          await ref.read(localStorageServiceProvider).clearProfile();
-        } catch (_) {}
-        ref.invalidate(userProvider);
-        ref.invalidate(chatProvider);
-        ref.invalidate(storiesProvider);
-        ref.invalidate(creatorVideosProvider);
-        ref.invalidate(feedControllerProvider);
+      if (!_signingOut &&
+          _lastKnownUserId != null &&
+          _lastKnownUserId != newUserId) {
+        await _wipeSessionState();
       }
-      lastKnownUserId = newUserId;
+      _lastKnownUserId = newUserId;
 
       if (user != null && !user.isAnonymous) {
         _schedulePushSync(user);
@@ -107,12 +109,8 @@ class AuthNotifier extends Notifier<AuthState> {
       Future.microtask(() => _schedulePushSync(initialUser));
     }
 
-    // Supabase restores the persisted session synchronously during
-    // Supabase.initialize(), so currentUser is authoritative at this point.
     return AuthState(user: initialUser, isLoading: false);
   }
-
-  bool _signingOut = false;
 
   void _schedulePushSync(User user) {
     if (_signingOut || user.isAnonymous) return;
@@ -125,6 +123,65 @@ class AuthNotifier extends Notifier<AuthState> {
         // Guarded for offline, unconfigured FCM, or unit tests without LocalStorage override.
       }
     }());
+  }
+
+  /// Serialized, idempotent cleanup of all user-scoped runtime, DB, cache, and provider state.
+  Future<void> _wipeSessionState() {
+    if (_activeWipeFuture != null) return _activeWipeFuture!;
+    final future = _performSessionWipe();
+    _activeWipeFuture = future;
+    future.whenComplete(() {
+      if (identical(_activeWipeFuture, future)) {
+        _activeWipeFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _performSessionWipe() async {
+    // 1. Tear down active real-time media sessions (Calls, Stage, PiP)
+    try {
+      await ref.read(callControllerProvider.notifier).endCall();
+    } catch (_) {}
+    try {
+      await ref.read(stageAudioServiceProvider).leaveStage();
+    } catch (_) {}
+    try {
+      PipVideoManager.instance.dismiss(disposeController: true);
+    } catch (_) {}
+
+    // 2. Wipe local Drift DB, SharedPreferences user keys, and in-memory image cache
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    try {
+      await ref.read(localDatabaseProvider).clearUserSessionData();
+    } catch (_) {}
+    try {
+      await ref.read(localStorageServiceProvider).clearProfile();
+    } catch (_) {}
+
+    // 3. Invalidate all user-scoped Riverpod providers
+    ref.invalidate(userProvider);
+    ref.invalidate(chatProvider);
+    ref.invalidate(storiesProvider);
+    ref.invalidate(creatorVideosProvider);
+    ref.invalidate(feedControllerProvider);
+    ref.invalidate(notificationsProvider);
+    ref.invalidate(communitiesProvider);
+    ref.invalidate(eventsProvider);
+    ref.invalidate(radarProvider);
+    ref.invalidate(stageProvider);
+    ref.invalidate(callControllerProvider);
+    ref.invalidate(incomingCallProvider);
+  }
+
+  Future<void> _wipeIfSwitchingUser(String? incomingUserId) async {
+    if (_lastKnownUserId != null && _lastKnownUserId != incomingUserId) {
+      await _wipeSessionState();
+    }
+    _lastKnownUserId = incomingUserId;
   }
 
   Future<void> signOut() async {
@@ -143,17 +200,9 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (_) {
       // Network failure on remote revoke: local session is still cleared below.
     } finally {
+      await _wipeSessionState();
+      _lastKnownUserId = null;
       _signingOut = false;
-      // Completely wipe user session data so next account has zero data leakage
-      try {
-        await ref.read(localDatabaseProvider).clearUserSessionData();
-        await ref.read(localStorageServiceProvider).clearProfile();
-      } catch (_) {}
-      ref.invalidate(userProvider);
-      ref.invalidate(chatProvider);
-      ref.invalidate(storiesProvider);
-      ref.invalidate(creatorVideosProvider);
-      ref.invalidate(feedControllerProvider);
       state = state.copyWith(clearUser: true, isLoading: false);
     }
   }
@@ -162,6 +211,7 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true);
     try {
       final user = await _repository.signInWithEmail(email, password);
+      await _wipeIfSwitchingUser(user?.id);
       if (user != null) {
         _schedulePushSync(user);
       }
@@ -181,6 +231,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final response = await _repository.signUpWithEmail(email, password, name);
       if (response.session != null) {
+        await _wipeIfSwitchingUser(response.user?.id);
         if (response.user != null) {
           _schedulePushSync(response.user!);
         }
@@ -197,12 +248,8 @@ class AuthNotifier extends Notifier<AuthState> {
 
   /// Google authentication with explicit product intent.
   ///
-  /// The OAuth handshake is shared, but a failed *sign-in* must never silently
-  /// become account creation, and a *sign-up* must never duplicate an account.
-  ///
-  /// Limitation: Supabase creates the `auth.users` row during the handshake, so
-  /// a rejected sign-in leaves an orphan auth identity (no profile) until a
-  /// server-side cleanup exists. It is signed out immediately.
+  /// Enforces [GoogleIntent.signIn] (rejects accounts with no Quest profile)
+  /// and [GoogleIntent.signUp] (rejects already-existing Quest accounts).
   Future<GoogleAuthOutcome> continueWithGoogle(GoogleIntent intent) async {
     state = state.copyWith(isLoading: true);
     try {
@@ -214,11 +261,31 @@ class AuthNotifier extends Notifier<AuthState> {
       }
 
       final hasProfile = await _repository.hasCompletedProfile(user.id);
+
+      if (intent == GoogleIntent.signIn && !hasProfile) {
+        _signingOut = true;
+        try {
+          await _repository.signOut();
+        } catch (_) {}
+        _signingOut = false;
+        state = state.copyWith(clearUser: true, isLoading: false);
+        return GoogleAuthOutcome.noAccount;
+      }
+
+      if (intent == GoogleIntent.signUp && hasProfile) {
+        _signingOut = true;
+        try {
+          await _repository.signOut();
+        } catch (_) {}
+        _signingOut = false;
+        state = state.copyWith(clearUser: true, isLoading: false);
+        return GoogleAuthOutcome.accountExists;
+      }
+
+      await _wipeIfSwitchingUser(user.id);
       _schedulePushSync(user);
       state = state.copyWith(user: user, isLoading: false);
 
-      // Returning users with an existing profile sign straight in.
-      // New users without an established profile are sent to onboarding to pick their handle.
       return hasProfile
           ? GoogleAuthOutcome.signedIn
           : GoogleAuthOutcome.createdAccount;
@@ -232,6 +299,7 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true);
     try {
       final response = await _repository.signInAnonymously();
+      await _wipeIfSwitchingUser(response.user?.id);
       if (response.user != null) {
         state = state.copyWith(user: response.user, isLoading: false);
       } else {

@@ -10,7 +10,7 @@ import 'package:quest/core/storage/quest_backup_service.dart';
 import 'package:quest/core/storage/quest_garbage_collector.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/features/identity/profile/presentation/widgets/storage_breakdown_card.dart';
+import 'package:quest/features/identity/settings/presentation/widgets/storage_breakdown_card.dart';
 
 /// Dedicated Storage & Local Backups management screen (`/settings/storage`).
 class StorageManagerScreen extends ConsumerStatefulWidget {
