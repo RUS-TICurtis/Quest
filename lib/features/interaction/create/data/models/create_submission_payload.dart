@@ -42,6 +42,9 @@ class CreateSubmissionPayload {
   /// Optional text overlay or caption placed directly on the media in edit mode.
   final String? overlayCaption;
 
+  /// Optional WhatsApp-style bottom caption typed separately from on-media overlays.
+  final String? bottomCaption;
+
   /// Aesthetic color for the text overlay.
   final Color? overlayColor;
 
@@ -66,6 +69,7 @@ class CreateSubmissionPayload {
     this.aspectRatio,
     this.aspectRatioLabel,
     this.overlayCaption,
+    this.bottomCaption,
     this.overlayColor,
     this.stickers = const [],
     this.overlayItems = const [],
@@ -92,6 +96,7 @@ class CreateSubmissionPayload {
     double? aspectRatio,
     String? aspectRatioLabel,
     String? overlayCaption,
+    String? bottomCaption,
     Color? overlayColor,
     List<String>? stickers,
     List<MediaOverlayItem>? overlayItems,
@@ -111,6 +116,7 @@ class CreateSubmissionPayload {
       aspectRatio: aspectRatio ?? this.aspectRatio,
       aspectRatioLabel: aspectRatioLabel ?? this.aspectRatioLabel,
       overlayCaption: overlayCaption ?? this.overlayCaption,
+      bottomCaption: bottomCaption ?? this.bottomCaption,
       overlayColor: overlayColor ?? this.overlayColor,
       stickers: stickers ?? this.stickers,
       overlayItems: overlayItems ?? this.overlayItems,

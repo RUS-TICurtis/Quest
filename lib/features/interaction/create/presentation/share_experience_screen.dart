@@ -106,9 +106,9 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
       } else {
         _effectiveMediaPath = widget.payload!.effectiveUploadPath;
         _isVideoMode = widget.payload!.isVideo;
-        if (widget.payload!.overlayCaption != null &&
-            widget.payload!.overlayCaption!.isNotEmpty) {
-          _captionController.text = widget.payload!.overlayCaption!;
+        if (widget.payload!.bottomCaption != null &&
+            widget.payload!.bottomCaption!.isNotEmpty) {
+          _captionController.text = widget.payload!.bottomCaption!;
         }
       }
     } else if (widget.mediaPath != null) {

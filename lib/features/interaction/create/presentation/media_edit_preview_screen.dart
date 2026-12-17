@@ -50,6 +50,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
   bool _isEditingCaption = false;
   String? _editingOverlayId;
   final List<MediaOverlayItem> _overlayItems = [];
+  late final TextEditingController _bottomCaptionController;
 
   @override
   void initState() {
@@ -58,6 +59,9 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
     _captionColor = widget.payload.overlayColor ?? Colors.black87;
     _isMuted = widget.payload.isMuted;
     _lastBurnedTempPath = widget.payload.burnedMediaPath;
+    _bottomCaptionController = TextEditingController(
+      text: widget.payload.bottomCaption ?? '',
+    );
 
     if (widget.payload.overlayItems.isNotEmpty) {
       _overlayItems.addAll(widget.payload.overlayItems);
@@ -108,6 +112,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
   @override
   void dispose() {
     _videoController?.dispose();
+    _bottomCaptionController.dispose();
     _snapGuidesNotifier.dispose();
     _dragStateNotifier.dispose();
     super.dispose();
@@ -210,11 +215,13 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
         .map((e) => e.text)
         .toList();
 
+    final bottomCaption = _bottomCaptionController.text.trim();
     final updatedPayload = widget.payload.copyWith(
       burnedMediaPath: burnedPath,
       burnedMediaBytes: burnedBytes,
       clearBurnedMedia: !widget.payload.isImage || _overlayItems.isEmpty,
       overlayCaption: captions.isNotEmpty ? captions.join(' ') : null,
+      bottomCaption: bottomCaption.isNotEmpty ? bottomCaption : null,
       overlayColor: _captionColor,
       stickers: stickers,
       overlayItems: List.unmodifiable(_overlayItems),
@@ -268,6 +275,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -451,6 +459,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
                       left: 0,
                       right: 0,
                       child: EditBottomBar(
+                        captionController: _bottomCaptionController,
                         onNext: _onNext,
                       ),
                     ),
