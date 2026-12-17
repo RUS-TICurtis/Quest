@@ -1,11 +1,14 @@
 param(
     [string]$OutputDir = "build\windows_dist",
+    [switch]$DebugBuild = $false,
     [switch]$CreateMsix = $false,
     [switch]$CreateExe = $false,
     [switch]$CreateMsi = $false,
     [switch]$Clean = $false,
     [switch]$SkipAnalyze = $false
 )
+
+. (Join-Path $PSScriptRoot "tool\build_common.ps1")
 
 Write-Host "=======================================================" -ForegroundColor Cyan
 Write-Host " Quest - Windows Release & Package Builder" -ForegroundColor Cyan
@@ -46,8 +49,10 @@ if (-not $SkipAnalyze) {
     Write-Host "`n[1/4] Skipping flutter analyze (-SkipAnalyze set)." -ForegroundColor Gray
 }
 
-# 2. Build Windows Release Executable
-Write-Host "`n[2/4] Building Windows Release Executable..." -ForegroundColor Yellow
+# 2. Build Windows Executable
+$buildMode = if ($DebugBuild) { "debug" } else { "release" }
+$buildModeTitle = if ($DebugBuild) { "Debug" } else { "Release" }
+Write-Host "`n[2/4] Building Windows $buildModeTitle Executable..." -ForegroundColor Yellow
 
 # Workaround for agora_rtc_engine Windows CMake symlink extraction bug:
 # Resolve CMAKE_CURRENT_SOURCE_DIR via REAL_PATH in DownloadSDK.cmake if needed.
@@ -72,16 +77,20 @@ if (Test-Path $CMakeCache) {
     }
 }
 
-flutter build windows --release
+if ($DebugBuild) {
+    flutter build windows --debug
+} else {
+    flutter build windows --release
+}
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Flutter windows release build failed!" -ForegroundColor Red
+    Write-Host "Flutter windows $buildMode build failed!" -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
 # 3. Create Custom Output Directory
-$ReleaseFolder = "build\windows\x64\runner\Release"
-if (-not (Test-Path $ReleaseFolder)) {
-    Write-Host "Release folder not found: $ReleaseFolder" -ForegroundColor Red
+$RunnerFolder = "build\windows\x64\runner\$buildModeTitle"
+if (-not (Test-Path $RunnerFolder)) {
+    Write-Host "$buildModeTitle folder not found: $RunnerFolder" -ForegroundColor Red
     exit 1
 }
 
@@ -89,13 +98,14 @@ if (-not (Test-Path $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 }
 
-$PortableFolder = Join-Path $OutputDir "Quest_Windows_Portable"
+$buildNum = Get-NextBuildNumber
+$PortableFolder = Join-Path $OutputDir "Quest-windows-$buildMode-$buildNum"
 if (Test-Path $PortableFolder) {
     Remove-Item $PortableFolder -Recurse -Force
 }
 
 Write-Host "`n[3/4] Packaging Standalone Portable App Directory..." -ForegroundColor Yellow
-Copy-Item -Path $ReleaseFolder -Destination $PortableFolder -Recurse -Force
+Copy-Item -Path $RunnerFolder -Destination $PortableFolder -Recurse -Force
 
 # Strip large debug symbol files (*.pdb) from distribution folder (saves ~80-120 MB)
 $PdbFiles = Get-ChildItem -Path $PortableFolder -Filter "*.pdb" -Recurse
@@ -140,7 +150,7 @@ $FolderSizeMB = [math]::Round($FolderSizeBytes / 1MB, 2)
 Write-Host "Portable folder created at: $PortableFolder ($FolderSizeMB MB)" -ForegroundColor Green
 
 # 4. Generate Compressed Portable ZIP
-$ZipPath = Join-Path $OutputDir "Quest_Windows_x64_Portable.zip"
+$ZipPath = Join-Path $OutputDir "Quest-windows-$buildMode-$buildNum.zip"
 if (Test-Path $ZipPath) {
     Remove-Item $ZipPath -Force
 }
@@ -149,6 +159,8 @@ Write-Host "`n[4/4] Creating Portable ZIP Archive ($ZipPath)..." -ForegroundColo
 Compress-Archive -Path "$PortableFolder\*" -DestinationPath $ZipPath -Force
 $ZipSizeMB = [math]::Round((Get-Item $ZipPath).Length / 1MB, 2)
 Write-Host "Portable ZIP created successfully ($ZipSizeMB MB)!" -ForegroundColor Green
+
+$iterativeArtifacts = @($ZipPath)
 
 # 5. Optional MSIX Package Generation
 if ($CreateMsix) {
@@ -243,9 +255,11 @@ if ($CreateMsi) {
     }
 }
 
+Publish-IterativeBuild -SourcePaths $iterativeArtifacts
+
 Write-Host "`n=======================================================" -ForegroundColor Green
-Write-Host "WINDOWS BUILD & PACKAGING COMPLETE!" -ForegroundColor Green
-Write-Host "1. Release EXE:       $ReleaseFolder\Quest.exe" -ForegroundColor White
+Write-Host "WINDOWS BUILD & PACKAGING COMPLETE! (Build #$buildNum)" -ForegroundColor Green
+Write-Host "1. $buildModeTitle EXE:  $RunnerFolder\Quest.exe" -ForegroundColor White
 Write-Host "2. Portable Folder:   $PortableFolder ($FolderSizeMB MB)" -ForegroundColor White
 Write-Host "3. Portable ZIP:      $ZipPath ($ZipSizeMB MB)" -ForegroundColor White
 Write-Host "=======================================================" -ForegroundColor Green

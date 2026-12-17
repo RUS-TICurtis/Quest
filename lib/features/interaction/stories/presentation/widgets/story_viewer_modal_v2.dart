@@ -13,8 +13,11 @@ import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/core/utils/time_utils.dart';
 import 'package:quest/core/widgets/expandable_caption.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/core/widgets/media_overlay_layer.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/home/presentation/widgets/story_stream_video_player.dart';
+import 'package:quest/features/interaction/stories/data/story_prefetch_service.dart';
+import 'package:quest/core/video/mux_stream_url_optimizer.dart';
 import 'package:quest/core/widgets/in_app_share_sheet.dart';
 
 class _UserStoryGroup {
@@ -153,7 +156,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
               filePath: rawMedia,
               controller: _storyControllers[groupIndex],
             ),
-            duration: const Duration(seconds: 15),
+            duration: const Duration(seconds: 60),
           );
         }
 
@@ -161,14 +164,19 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
         final url = hasPlaybackId
             ? 'https://stream.mux.com/${s.muxPlaybackId!}.m3u8'
             : s.videoUrl!;
+        final thumbnailUrl = MuxStreamUrlOptimizer.deriveThumbnailUrl(
+          muxPlaybackId: s.muxPlaybackId,
+          videoUrl: s.videoUrl ?? s.content,
+        );
 
         return sv.StoryItem(
           StoryStreamVideoPlayer(
             key: ValueKey(s.id),
             streamUrl: url,
+            thumbnailUrl: thumbnailUrl,
             controller: _storyControllers[groupIndex],
           ),
-          duration: const Duration(seconds: 15),
+          duration: const Duration(seconds: 60),
         );
       } else if (s.content != null && s.content!.isNotEmpty) {
         if (isLocal) {
@@ -252,6 +260,21 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                         ref
                             .read(sp.storiesProvider.notifier)
                             .markAsSeen(group.stories[idx].id);
+                        // Sequential lookahead: prefetch next 2 slides of this
+                        // author + first slide of the next author into .Stories/
+                        // without triggering view receipts.
+                        final nextGroupStories = index + 1 < _userGroups.length
+                            ? _userGroups[index + 1].stories
+                            : const <sp.StoryItem>[];
+                        unawaited(
+                          ref
+                              .read(storyPrefetchServiceProvider)
+                              .prefetchLookahead(
+                                currentAuthorStories: group.stories,
+                                currentIndex: idx,
+                                nextAuthorStories: nextGroupStories,
+                              ),
+                        );
                       }
                     });
                   }
@@ -263,6 +286,11 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                   }
                 },
               ),
+
+              if (currentAppStory.overlayItems.isNotEmpty)
+                Positioned.fill(
+                  child: MediaOverlayLayer(items: currentAppStory.overlayItems),
+                ),
               
               // Top Overlay
               SafeArea(

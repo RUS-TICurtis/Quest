@@ -72,6 +72,10 @@ dependencies:
   record: ^6.2.1
   media_kit_libs_windows_video: ^1.0.11
   media_kit_libs_linux: ^1.2.1
+  flutter_map: ^8.1.1
+  flutter_map_marker_cluster: ^8.1.0
+  latlong2: ^0.9.1
+  geolocator: ^14.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

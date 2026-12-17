@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/core/video/feed_video_pool.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/settings/presentation/dialogs/change_password_dialog.dart';
@@ -374,6 +375,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   PaintingBinding.instance.imageCache.clear();
                   PaintingBinding.instance.imageCache.clearLiveImages();
                   try {
+                    ref.read(feedVideoPoolProvider.notifier).clearAll();
                     final localDb = ref.read(localDatabaseProvider);
                     await localDb.clearFeedVideoCache();
                     await localDb.clearStoryCache();

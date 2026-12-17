@@ -1,3 +1,5 @@
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
+
 class CreatorVideo {
   final String id;
   final String creatorId;
@@ -22,6 +24,7 @@ class CreatorVideo {
   final String? creatorUsername;
   final String? creatorAvatarUrl;
   final String visibility;
+  final List<MediaOverlayItem> overlayItems;
 
   CreatorVideo({
     required this.id,
@@ -43,6 +46,7 @@ class CreatorVideo {
     this.creatorUsername,
     this.creatorAvatarUrl,
     this.visibility = 'public',
+    this.overlayItems = const [],
   });
 
   String get effectiveThumbnailUrl {
@@ -84,6 +88,7 @@ class CreatorVideo {
       creatorAvatarUrl: json['creator_avatar_url'] as String? ??
           profile?['avatar_url'] as String?,
       visibility: json['visibility'] as String? ?? 'public',
+      overlayItems: MediaOverlayItem.listFromJson(json['overlay_items']),
     );
   }
 
@@ -107,6 +112,7 @@ class CreatorVideo {
     String? creatorUsername,
     String? creatorAvatarUrl,
     String? visibility,
+    List<MediaOverlayItem>? overlayItems,
   }) {
     return CreatorVideo(
       id: id ?? this.id,
@@ -128,6 +134,7 @@ class CreatorVideo {
       creatorUsername: creatorUsername ?? this.creatorUsername,
       creatorAvatarUrl: creatorAvatarUrl ?? this.creatorAvatarUrl,
       visibility: visibility ?? this.visibility,
+      overlayItems: overlayItems ?? this.overlayItems,
     );
   }
 

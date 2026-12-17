@@ -1,3 +1,5 @@
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
+
 /// Story 24-hour TTL cache model (persisted in Drift `stories`).
 /// Local sender/viewed media lives under `Quest/Media/.Stories/`.
 class CachedStory {
@@ -14,6 +16,7 @@ class CachedStory {
   DateTime expiresAt;
   DateTime cachedAt;
   String? localMediaPath;
+  String overlayItemsJson;
 
   CachedStory({
     required this.storyId,
@@ -29,6 +32,7 @@ class CachedStory {
     required this.expiresAt,
     required this.cachedAt,
     this.localMediaPath,
+    this.overlayItemsJson = '[]',
   });
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
@@ -53,6 +57,11 @@ class CachedStory {
       createdAt: created,
       expiresAt: created.add(const Duration(hours: 24)),
       cachedAt: DateTime.now(),
+      overlayItemsJson: MediaOverlayItem.listToJsonString(
+        MediaOverlayItem.listFromJson(
+          json['overlay_items'] ?? json['overlayItems'],
+        ),
+      ),
     );
   }
 }

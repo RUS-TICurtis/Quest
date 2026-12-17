@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:quest/features/interaction/create/data/models/media_overlay_item.dart';
 
@@ -12,6 +13,13 @@ class CreateSubmissionPayload {
 
   /// Absolute file path to the captured or picked media (null for text mode).
   final String? mediaPath;
+
+  /// Optional burned-in PNG path (mobile/desktop) when a photo has overlays.
+  /// Preserves [mediaPath] so tapping Back restores editable overlays cleanly.
+  final String? burnedMediaPath;
+
+  /// Optional burned-in PNG bytes (used directly on Web or as upload fallback).
+  final Uint8List? burnedMediaBytes;
 
   /// Text content entered during text creation mode.
   final String? textContent;
@@ -49,6 +57,8 @@ class CreateSubmissionPayload {
   const CreateSubmissionPayload({
     required this.mediaType,
     this.mediaPath,
+    this.burnedMediaPath,
+    this.burnedMediaBytes,
     this.textContent,
     this.textBackgroundColor,
     this.linkedQuestId,
@@ -66,9 +76,15 @@ class CreateSubmissionPayload {
   bool get isVideo => mediaType == CreateMediaType.video;
   bool get isImage => mediaType == CreateMediaType.image;
 
+  /// Path to upload (prefers burned-in PNG for photos with overlays).
+  String? get effectiveUploadPath => burnedMediaPath ?? mediaPath;
+
   CreateSubmissionPayload copyWith({
     CreateMediaType? mediaType,
     String? mediaPath,
+    String? burnedMediaPath,
+    Uint8List? burnedMediaBytes,
+    bool clearBurnedMedia = false,
     String? textContent,
     Color? textBackgroundColor,
     String? linkedQuestId,
@@ -84,6 +100,10 @@ class CreateSubmissionPayload {
     return CreateSubmissionPayload(
       mediaType: mediaType ?? this.mediaType,
       mediaPath: mediaPath ?? this.mediaPath,
+      burnedMediaPath:
+          clearBurnedMedia ? null : (burnedMediaPath ?? this.burnedMediaPath),
+      burnedMediaBytes:
+          clearBurnedMedia ? null : (burnedMediaBytes ?? this.burnedMediaBytes),
       textContent: textContent ?? this.textContent,
       textBackgroundColor: textBackgroundColor ?? this.textBackgroundColor,
       linkedQuestId: linkedQuestId ?? this.linkedQuestId,

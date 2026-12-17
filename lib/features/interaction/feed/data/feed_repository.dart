@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
@@ -86,7 +87,7 @@ class FeedRepository {
           final existingIds = videosList.map((v) => v.id).toSet();
           final dbVideos = await _supabase
               .from('videos')
-              .select('*, profiles(username, avatar_url)')
+              .select('*, profiles(username, name, avatar_url)')
               .eq('video_type', 'feed')
               .order('created_at', ascending: false)
               .limit(limit);
@@ -97,7 +98,7 @@ class FeedRepository {
             if (existingIds.contains(vidId)) continue;
             final profile = v['profiles'] as Map<String, dynamic>?;
             if (profile != null) {
-              v['creator_username'] = profile['username'];
+              v['creator_username'] = profile['username'] ?? profile['name'];
               v['creator_avatar_url'] = profile['avatar_url'];
             }
             v['is_liked'] = likedSet.contains(vidId);
@@ -126,16 +127,22 @@ class FeedRepository {
       try {
         final dbVideos = await _supabase
             .from('videos')
-            .select('*, profiles(username, avatar_url)')
+            .select('*, profiles(username, name, avatar_url)')
             .eq('video_type', 'feed')
             .order('created_at', ascending: false)
             .limit(limit);
 
         if (dbVideos.isNotEmpty) {
-          final list = (dbVideos as List).map((v) {
+          final list = (dbVideos as List).map((raw) {
+            final v = Map<String, dynamic>.from(raw as Map);
+            final profile = v['profiles'] as Map<String, dynamic>?;
+            if (profile != null) {
+              v['creator_username'] = profile['username'] ?? profile['name'];
+              v['creator_avatar_url'] = profile['avatar_url'];
+            }
             final vidId = v['id']?.toString() ?? '';
             v['is_liked'] = likedSet.contains(vidId);
-            return CreatorVideo.fromJson(v as Map<String, dynamic>);
+            return CreatorVideo.fromJson(v);
           }).toList();
 
           // Cache to local database for offline resilience
@@ -160,6 +167,7 @@ class FeedRepository {
               id: c.videoId,
               creatorId: c.creatorId ?? '',
               videoUrl: c.videoUrl,
+              muxPlaybackId: c.muxPlaybackId,
               thumbnailUrl: c.thumbnailUrl ?? '',
               title: c.title ?? '',
               description: c.description ?? '',
@@ -173,6 +181,7 @@ class FeedRepository {
               creatorUsername: c.creatorUsername,
               creatorAvatarUrl: c.creatorAvatarUrl,
               isLiked: likedSet.contains(c.videoId),
+              overlayItems: MediaOverlayItem.listFromJson(c.overlayItemsJson),
             );
           }).toList();
           return (videos: list, nextCursor: null);
@@ -191,28 +200,39 @@ class FeedRepository {
     unawaited(_localDb.markVideoSeen(videoId));
   }
 
-  /// Optimistically increments like count in Isar and fires interact-video.
+  /// Persists an explicit like/unlike action without double-toggling.
   ///
-  /// NOTE: `interact-video` targets the `videos` (Phase 3) table. If
-  /// `feed_rankings` is backed by `feed_videos` instead, the counter increment
-  /// there will need a separate direct update. Investigate `feed_rankings`
-  /// view definition if like counts don't reflect in the feed after refresh.
-  /// Optimistically increments like count in Isar and updates Supabase.
-  Future<void> likeVideo(String videoId) async {
+  /// Uses `like-video` with an explicit `action` (`'like'` or `'unlike'`) as the
+  /// primary path (which atomically updates `video_reactions` and counters), and
+  /// falls back to direct `video_reactions` + `interact-video` only if the
+  /// primary edge function fails.
+  Future<void> likeVideo(String videoId, {required bool liked}) async {
     final currentUserId = _supabase.auth.currentUser?.id;
-    final likedSet = _localStorage.getLikedVideoIds();
-    final newLiked = !likedSet.contains(videoId);
-    await _localStorage.setVideoLiked(videoId, newLiked);
+    final action = liked ? 'like' : 'unlike';
+    await _localStorage.setVideoLiked(videoId, liked);
 
-    // 1. Optimistic update in local database cache
-    if (newLiked) {
+    if (liked) {
       unawaited(_localDb.incrementLikeCount(videoId));
     }
 
-    // 2. Direct database reaction toggle (if user is authenticated)
+    // 1. Primary path: idempotent like-video edge function with explicit action
+    try {
+      final res = await _supabase.functions.invoke(
+        'like-video',
+        body: {'video_id': videoId, 'action': action},
+      );
+      if (res.status >= 200 && res.status < 300) {
+        return;
+      }
+    } catch (e) {
+      debugPrint('[FeedRepository] like-video primary notice: $e');
+    }
+
+    // 2. Fallback path: direct video_reactions write + interact-video counter
+    var wroteRemote = false;
     if (currentUserId != null && currentUserId.isNotEmpty) {
       try {
-        if (newLiked) {
+        if (liked) {
           await _supabase.from('video_reactions').upsert({
             'video_id': videoId,
             'user_id': currentUserId,
@@ -225,26 +245,26 @@ class FeedRepository {
               .eq('video_id', videoId)
               .eq('user_id', currentUserId);
         }
+        wroteRemote = true;
       } catch (dbErr) {
-        debugPrint('[FeedRepository] video_reactions direct write notice: $dbErr');
+        debugPrint('[FeedRepository] video_reactions fallback notice: $dbErr');
       }
     }
 
-    // 3. Try edge functions (like-video or interact-video)
     try {
       await _supabase.functions.invoke(
-        'like-video',
-        body: {'video_id': videoId},
+        'interact-video',
+        body: {'video_id': videoId, 'action': action},
       );
-    } catch (_) {
-      try {
-        await _supabase.functions.invoke(
-          'interact-video',
-          body: {'video_id': videoId, 'action': newLiked ? 'like' : 'unlike'},
-        );
-      } catch (e) {
-        debugPrint('[FeedRepository] likeVideo edge function notice: $e');
-      }
+      wroteRemote = true;
+    } catch (e) {
+      debugPrint('[FeedRepository] interact-video fallback notice: $e');
+    }
+
+    if (!wroteRemote && currentUserId != null && currentUserId.isNotEmpty) {
+      // Revert local preference so UI & caller can roll back cleanly
+      await _localStorage.setVideoLiked(videoId, !liked);
+      throw Exception('Unable to update like right now');
     }
   }
 
@@ -260,36 +280,15 @@ class FeedRepository {
     }
   }
 
-  /// Increments comment count and persists to video_comments table.
-  Future<void> commentOnVideo(String videoId, String commentText) async {
-    final currentUserId = _supabase.auth.currentUser?.id;
-
-    // 1. Direct database insert to video_comments
-    if (currentUserId != null && currentUserId.isNotEmpty) {
-      try {
-        await _supabase.from('video_comments').insert({
-          'video_id': videoId,
-          'author_id': currentUserId,
-          'content': commentText,
-          'created_at': DateTime.now().toIso8601String(),
-        });
-      } catch (dbErr) {
-        debugPrint('[FeedRepository] Direct comment insert notice: $dbErr');
-      }
-    }
-
-    // 2. Edge function invocation
+  /// Deletes a feed video owned by the current user.
+  Future<void> deleteVideo(String videoId) async {
     try {
       await _supabase.functions.invoke(
-        'interact-video',
-        body: {
-          'video_id': videoId,
-          'action': 'comment',
-          'comment_text': commentText,
-        },
+        'delete-experience',
+        body: {'id': videoId},
       );
-    } catch (e) {
-      debugPrint('[FeedRepository] commentOnVideo notice: $e');
+    } catch (_) {
+      await _supabase.from('videos').delete().eq('id', videoId);
     }
   }
 }

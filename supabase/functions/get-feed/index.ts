@@ -111,12 +111,35 @@ serve(async (req) => {
 
     const videos: any[] = rawVideos || [];
 
+    // ── Batch-hydrate overlay_items from public.videos (get_edge_feed RPC
+    // returns an explicit column subset that predates overlay_items).
+    const overlayByVideoId = new Map<string, unknown[]>();
+    const videoIds = videos
+      .map((v: any) => v?.id)
+      .filter((id: any) => typeof id === 'string' && id.length > 0);
+    if (videoIds.length > 0) {
+      try {
+        const { data: overlayRows } = await supabaseAdmin
+          .from('videos')
+          .select('id, overlay_items')
+          .in('id', videoIds);
+        for (const row of overlayRows || []) {
+          if (Array.isArray(row.overlay_items) && row.overlay_items.length > 0) {
+            overlayByVideoId.set(row.id, row.overlay_items);
+          }
+        }
+      } catch (overlayErr) {
+        console.warn('[get-feed] overlay_items hydration notice:', overlayErr);
+      }
+    }
+
     // ── Map flat RPC columns → nested { profiles: { username, avatar_url } }
     // so CreatorVideo.fromJson() deserialises without changes.
     const mappedVideos = videos.map((v: any) => {
       const { creator_username, creator_avatar_url, rank_position: rp, ...rest } = v;
       return {
         ...rest,
+        overlay_items: overlayByVideoId.get(v.id) ?? rest.overlay_items ?? [],
         profiles: {
           username:   creator_username  ?? null,
           avatar_url: creator_avatar_url ?? null,

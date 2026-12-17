@@ -105,6 +105,7 @@ abstract final class QuestDriftMappers {
         watchProgressMs: v.watchProgressMs,
         cachedAt: v.cachedAt,
         hasSeen: v.hasSeen,
+        overlayItemsJson: v.overlayItemsJson,
       );
 
   static FeedVideosCompanion feedToCompanion(CachedFeedVideo v) =>
@@ -129,6 +130,7 @@ abstract final class QuestDriftMappers {
         watchProgressMs: Value(v.watchProgressMs),
         cachedAt: Value(v.cachedAt),
         hasSeen: Value(v.hasSeen),
+        overlayItemsJson: Value(v.overlayItemsJson),
       );
 
   static CachedMemberProfile profileFromRow(MemberProfile pr) =>
@@ -179,6 +181,7 @@ abstract final class QuestDriftMappers {
         expiresAt: s.expiresAt,
         cachedAt: s.cachedAt,
         localMediaPath: s.localMediaPath,
+        overlayItemsJson: s.overlayItemsJson,
       );
 
   static StoriesCompanion storyToCompanion(CachedStory s) => StoriesCompanion(
@@ -195,5 +198,6 @@ abstract final class QuestDriftMappers {
         expiresAt: Value(s.expiresAt),
         cachedAt: Value(s.cachedAt),
         localMediaPath: Value(s.localMediaPath),
+        overlayItemsJson: Value(s.overlayItemsJson),
       );
 }

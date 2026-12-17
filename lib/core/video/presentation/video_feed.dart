@@ -1,19 +1,24 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/video/feed_video_pool.dart';
+import 'package:quest/core/video/mux_stream_url_optimizer.dart';
+import 'package:quest/core/video/presentation/widgets/video_feed_scrubber.dart';
 import 'package:quest/core/video/tiktok_scroll_physics.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
-import 'package:quest/core/theme/app_colors_extension.dart';
 
 class VideoFeed<T> extends ConsumerStatefulWidget {
   final List<T> items;
   final String? Function(T item) urlBuilder;
+  final String? Function(T item)? thumbnailBuilder;
+  final void Function(T item)? onDoubleTap;
   final Widget Function(BuildContext context, T item, int index) overlayBuilder;
   final Widget Function(BuildContext context, T item, int index)?
-  fallbackBuilder;
+      fallbackBuilder;
   final Axis scrollDirection;
   final void Function(int index)? onPageChanged;
   final int initialIndex;
@@ -24,6 +29,8 @@ class VideoFeed<T> extends ConsumerStatefulWidget {
     super.key,
     required this.items,
     required this.urlBuilder,
+    this.thumbnailBuilder,
+    this.onDoubleTap,
     required this.overlayBuilder,
     this.fallbackBuilder,
     this.scrollDirection = Axis.vertical,
@@ -37,20 +44,54 @@ class VideoFeed<T> extends ConsumerStatefulWidget {
   ConsumerState<VideoFeed<T>> createState() => _VideoFeedState<T>();
 }
 
-class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
+class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
+    with WidgetsBindingObserver {
   late PageController _pageController;
   int _lastSyncedCount = 0;
+  bool _isFastForwarding = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pageController = PageController(initialPage: widget.initialIndex);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final pool = ref.read(widget.poolProvider.notifier);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      pool.setGlobalPause(true);
+    } else if (state == AppLifecycleState.resumed) {
+      pool.setGlobalPause(false);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
+  }
+
+  String? _resolveThumbnail(T item, String? url) {
+    final explicit = widget.thumbnailBuilder?.call(item);
+    return MuxStreamUrlOptimizer.deriveThumbnailUrl(
+      explicitThumbnail: explicit,
+      videoUrl: url,
+    );
+  }
+
+  void _precacheNextThumbnail(int index) {
+    final nextIdx = index + 1;
+    if (nextIdx >= widget.items.length || !mounted) return;
+    final nextItem = widget.items[nextIdx];
+    final thumb = _resolveThumbnail(nextItem, widget.urlBuilder(nextItem));
+    if (thumb != null && thumb.isNotEmpty) {
+      precacheImage(CachedNetworkImageProvider(thumb), context);
+    }
   }
 
   @override
@@ -63,17 +104,14 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
       _lastSyncedCount = widget.items.length;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          final urls = widget.items.map((e) {
-            final url = widget.urlBuilder(e);
-            return url ?? '';
-          }).toList();
+          final urls = widget.items.map((e) => widget.urlBuilder(e) ?? '').toList();
           pool.setVideos(urls);
+          _precacheNextThumbnail(widget.initialIndex);
         }
       });
     }
 
     final itemCount = widget.items.length;
-
     if (itemCount == 0) {
       return Center(
         child: CircularProgressIndicator(color: context.colors.questBlue),
@@ -97,10 +135,12 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
           onPageChanged: (index) {
             widget.onPageChanged?.call(index);
             pool.onPageChanged(index);
+            _precacheNextThumbnail(index);
           },
           itemBuilder: (context, index) {
             final item = widget.items[index];
             final url = widget.urlBuilder(item);
+            final thumbUrl = _resolveThumbnail(item, url);
             final hasVideo = url != null && url.isNotEmpty;
             final controller = pool.getController(index);
             final isInitialized = pool.isInitialized(index);
@@ -116,14 +156,26 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                     Container(color: Colors.black)
                 else if (controller != null && isInitialized)
                   GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () {
                       if (controller.value.isPlaying) {
                         controller.pause();
                       } else {
                         controller.play();
                       }
-                      // Trigger a rebuild to show the play icon
                       setState(() {});
+                    },
+                    onDoubleTap: widget.onDoubleTap != null
+                        ? () => widget.onDoubleTap!(item)
+                        : null,
+                    onLongPressStart: (_) {
+                      HapticFeedback.lightImpact();
+                      setState(() => _isFastForwarding = true);
+                      pool.setPlaybackSpeed(2.0);
+                    },
+                    onLongPressEnd: (_) {
+                      setState(() => _isFastForwarding = false);
+                      pool.setPlaybackSpeed(1.0);
                     },
                     child: ValueListenableBuilder<VideoPlayerValue>(
                       valueListenable: controller,
@@ -131,9 +183,9 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                         return Stack(
                           fit: StackFit.expand,
                           children: [
-                            if ((item?.thumbnailUrl ?? '').isNotEmpty)
+                            if (thumbUrl != null && thumbUrl.isNotEmpty)
                               CachedNetworkImage(
-                                imageUrl: item!.thumbnailUrl!,
+                                imageUrl: thumbUrl,
                                 fit: BoxFit.cover,
                                 errorWidget: (_, _, _) => const SizedBox.shrink(),
                               ),
@@ -162,7 +214,7 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                                   ),
                                   child: const Icon(
                                     LucideIcons.play,
-                                    size: 64,
+                                    size: 56,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -176,9 +228,9 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                   Stack(
                     fit: StackFit.expand,
                     children: [
-                      if ((item?.thumbnailUrl ?? '').isNotEmpty)
+                      if (thumbUrl != null && thumbUrl.isNotEmpty)
                         CachedNetworkImage(
-                          imageUrl: item!.thumbnailUrl!,
+                          imageUrl: thumbUrl,
                           fit: BoxFit.cover,
                           errorWidget: (_, _, _) => const SizedBox.shrink(),
                         ),
@@ -190,8 +242,80 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                     ],
                   ),
 
-                // Overlay
+                // Feature Overlay
                 widget.overlayBuilder(context, item, index),
+
+                // 2x Speed Pill Indicator
+                if (_isFastForwarding)
+                  Positioned(
+                    top: MediaQuery.of(context).padding.top + 16,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.fastForward,
+                                color: Colors.white, size: 14),
+                            SizedBox(width: 6),
+                            Text(
+                              '2× Speed',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Floating Mute / Unmute Toggle
+                if (hasVideo && controller != null && isInitialized)
+                  Positioned(
+                    top: MediaQuery.of(context).padding.top + 12,
+                    right: 16,
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        pool.toggleMute();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.48),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          pool.isMuted
+                              ? LucideIcons.volumeX
+                              : LucideIcons.volume2,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Bottom Interactive Seek Scrubber
+                if (hasVideo && controller != null && isInitialized)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: MediaQuery.of(context).padding.bottom + 2,
+                    child: VideoFeedScrubber(controller: controller),
+                  ),
 
                 // Pagination Loader
                 if (widget.isLoadingMore && index == itemCount - 1)
@@ -202,7 +326,7 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
                         : null,
                     left: widget.scrollDirection == Axis.vertical ? 0 : null,
                     top: widget.scrollDirection == Axis.horizontal ? 0 : null,
-                    child: Center(
+                    child: const Center(
                       child: SizedBox(
                         width: 24,
                         height: 24,
@@ -220,8 +344,4 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>> {
       ),
     );
   }
-}
-
-extension <T> on Object? {
-  String? get thumbnailUrl => null;
 }

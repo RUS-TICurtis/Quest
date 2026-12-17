@@ -3,6 +3,8 @@ param(
     [switch]$SkipAnalyze = $false
 )
 
+. (Join-Path $PSScriptRoot "tool\build_common.ps1")
+
 Write-Host "=======================================================" -ForegroundColor Cyan
 Write-Host " Quest - Android Build & Install Tool" -ForegroundColor Cyan
 Write-Host "=======================================================" -ForegroundColor Cyan
@@ -69,6 +71,27 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Build succeeded: $apkPath" -ForegroundColor Green
+
+$buildNum = Get-NextBuildNumber
+$targetDir = Split-Path -Path $apkPath -Parent
+$renamedApks = @()
+
+if ($targetChoice -eq "4") {
+    $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-release.apk" -ErrorAction SilentlyContinue
+    foreach ($apk in $generatedApks) {
+        $newName = ($apk.Name -replace '^app-', 'Quest-') -replace '\.apk$', "-$buildNum.apk"
+        $dest = Join-Path $targetDir $newName
+        Copy-Item -Path $apk.FullName -Destination $dest -Force
+        $renamedApks += $dest
+    }
+} else {
+    $modeLabel = if ($targetChoice -eq "5") { "debug" } else { "release" }
+    $dest = Join-Path $targetDir "Quest-$modeLabel-$buildNum.apk"
+    Copy-Item -Path $apkPath -Destination $dest -Force
+    $renamedApks += $dest
+}
+
+Publish-IterativeBuild -SourcePaths $renamedApks
 
 if ($shouldInstall) {
     Write-Host "`n[3/3] Installing APK on connected device..." -ForegroundColor Yellow

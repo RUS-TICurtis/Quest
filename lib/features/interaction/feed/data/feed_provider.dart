@@ -55,10 +55,13 @@ final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
       final result = await repository.getFeed();
       if (result.videos.isEmpty) {
         hasMore = false;
+        controller.setInitialLoadComplete();
       } else {
         nextCursor = result.nextCursor;
         controller.setVideos(result.videos);
       }
+    } catch (_) {
+      controller.setInitialLoadComplete();
     } finally {
       isFetching = false;
       controller.onFetchComplete();

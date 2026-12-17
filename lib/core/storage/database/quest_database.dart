@@ -36,13 +36,19 @@ class QuestDatabase extends _$QuestDatabase {
       : super(executor ?? openQuestDatabaseConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (Migrator m) async {
           await m.createAll();
           await _createFts5Schema();
+        },
+        onUpgrade: (Migrator m, int from, int to) async {
+          if (from < 2) {
+            await m.addColumn(feedVideos, feedVideos.overlayItemsJson);
+            await m.addColumn(stories, stories.overlayItemsJson);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON;');

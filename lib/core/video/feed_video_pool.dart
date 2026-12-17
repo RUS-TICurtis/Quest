@@ -2,6 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/core/video/mux_stream_url_optimizer.dart';
 import 'package:video_player/video_player.dart';
 
 class PoolEntry {
@@ -12,17 +13,28 @@ class PoolEntry {
   PoolEntry(this.controller);
 }
 
+/// Hardware-safe 3-decoder video controller pool (`N-1, N, N+1`) with
+/// network-aware Mux HLS resolution capping (`720p` cellular / `1080p` Wi-Fi),
+/// persistent mute state, and playback speed controls.
 class FeedVideoPool extends Notifier<int> {
   final Map<int, PoolEntry> _entries = {};
   List<String> _urls = [];
   int _currentIndex = 0;
   bool _isGloballyPaused = false;
+  bool _isMuted = false;
+  double _playbackSpeed = 1.0;
   int _generation = 0;
   bool _disposed = false;
+
+  bool get isMuted => _isMuted;
+  double get playbackSpeed => _playbackSpeed;
 
   @override
   int build() {
     _disposed = false;
+    try {
+      _isMuted = ref.read(localStorageServiceProvider).feedMuted;
+    } catch (_) {}
     ref.onDispose(_disposeAll);
     return 0;
   }
@@ -34,6 +46,18 @@ class FeedVideoPool extends Notifier<int> {
       entry.controller.dispose();
     }
     _entries.clear();
+  }
+
+  /// Disposes all controllers and resets the pool (e.g. when clearing media cache).
+  void clearAll() {
+    _generation++;
+    for (final entry in _entries.values) {
+      entry.controller.dispose();
+    }
+    _entries.clear();
+    _urls = [];
+    _currentIndex = 0;
+    if (!_disposed) state++;
   }
 
   void setVideos(List<String> urls) {
@@ -57,14 +81,21 @@ class FeedVideoPool extends Notifier<int> {
   void onPageChanged(int index) {
     if (index == _currentIndex) return;
 
-    // Pause previous
-    _entries[_currentIndex]?.controller.pause();
+    final prev = _entries[_currentIndex]?.controller;
+    prev?.pause();
+    if (_playbackSpeed != 1.0) {
+      _playbackSpeed = 1.0;
+      prev?.setPlaybackSpeed(1.0);
+    }
 
     _currentIndex = index;
 
-    // Play new
-    if (!_isGloballyPaused) {
-      _entries[_currentIndex]?.controller.play();
+    final current = _entries[_currentIndex]?.controller;
+    if (current != null) {
+      current.setVolume(_isMuted ? 0.0 : 1.0);
+      if (!_isGloballyPaused) {
+        current.play();
+      }
     }
 
     _activateWindow(_currentIndex);
@@ -80,46 +111,81 @@ class FeedVideoPool extends Notifier<int> {
     }
   }
 
+  Future<void> toggleMute() async {
+    _isMuted = !_isMuted;
+    final volume = _isMuted ? 0.0 : 1.0;
+    for (final entry in _entries.values) {
+      if (entry.isInitialized) {
+        await entry.controller.setVolume(volume);
+      }
+    }
+    try {
+      await ref.read(localStorageServiceProvider).setFeedMuted(_isMuted);
+    } catch (_) {}
+    if (!_disposed) state++;
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    _playbackSpeed = speed;
+    final current = _entries[_currentIndex];
+    if (current != null && current.isInitialized) {
+      await current.controller.setPlaybackSpeed(speed);
+    }
+    if (!_disposed) state++;
+  }
+
   Future<void> _activateWindow(int centerIndex) async {
     bool wifiOnly = false;
     try {
       wifiOnly = ref.read(localStorageServiceProvider).wifiOnly;
     } catch (_) {}
 
-    bool allowPreload = true;
-    if (wifiOnly) {
-      try {
-        final results = await Connectivity().checkConnectivity();
-        allowPreload = results.contains(ConnectivityResult.wifi) ||
-            results.contains(ConnectivityResult.ethernet);
-      } catch (_) {}
-    }
+    bool isWifiOrEthernet = true;
+    try {
+      final results = await Connectivity().checkConnectivity();
+      isWifiOrEthernet = results.contains(ConnectivityResult.wifi) ||
+          results.contains(ConnectivityResult.ethernet);
+    } catch (_) {}
+
+    final bool isCellular = !isWifiOrEthernet;
+    final bool allowPreload = !wifiOnly || isWifiOrEthernet;
 
     if (_disposed) return;
 
-    final int start = allowPreload ? centerIndex - 1 : centerIndex;
-    final int end = allowPreload ? centerIndex + 2 : centerIndex;
+    // Hardware-safe 3-decoder window (N-1, N, N+1) on Wi-Fi; N..N+1 on cellular;
+    // N only when Wi-Fi-only is enabled on cellular.
+    final int start = allowPreload && !isCellular ? centerIndex - 1 : centerIndex;
+    final int end = allowPreload ? centerIndex + 1 : centerIndex;
 
-    // Preload previous 1 and next 2 videos to eliminate swipe buffering
     for (int i = start; i <= end; i++) {
       if (i >= 0 && i < _urls.length) {
         if (!_entries.containsKey(i)) {
           _initializeEntry(
             i,
             autoPlay: i == _currentIndex && !_isGloballyPaused,
+            isCellular: isCellular,
           );
         }
       }
     }
   }
 
-  Future<void> _initializeEntry(int index, {required bool autoPlay}) async {
-    final String url = _urls[index];
-    if (url.isEmpty || _disposed) return;
+  Future<void> _initializeEntry(
+    int index, {
+    required bool autoPlay,
+    required bool isCellular,
+  }) async {
+    final String rawUrl = _urls[index];
+    if (rawUrl.isEmpty || _disposed) return;
+
+    final String optimizedUrl = MuxStreamUrlOptimizer.optimizeStreamUrl(
+      rawUrl,
+      isCellular: isCellular,
+    );
 
     final int entryGeneration = _generation;
     final controller = VideoPlayerController.networkUrl(
-      Uri.parse(url),
+      Uri.parse(optimizedUrl),
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
     final entry = PoolEntry(controller);
@@ -133,12 +199,13 @@ class FeedVideoPool extends Notifier<int> {
         await controller.dispose();
         return;
       }
-      controller.setLooping(true);
+      await controller.setLooping(true);
+      await controller.setVolume(_isMuted ? 0.0 : 1.0);
       entry.isInitialized = true;
 
-      // Play immediately if this index is active (either requested or user swiped here during init)
       if (index == _currentIndex && !_isGloballyPaused) {
-        controller.play();
+        await controller.setPlaybackSpeed(_playbackSpeed);
+        await controller.play();
       }
       state++;
     } catch (e) {
@@ -155,7 +222,7 @@ class FeedVideoPool extends Notifier<int> {
   void _disposeOutsideWindow(int centerIndex) {
     final keysToRemove = <int>[];
     for (final key in _entries.keys) {
-      if (key < centerIndex - 1 || key > centerIndex + 2) {
+      if (key < centerIndex - 1 || key > centerIndex + 1) {
         keysToRemove.add(key);
       }
     }

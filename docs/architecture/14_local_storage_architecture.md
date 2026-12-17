@@ -58,6 +58,10 @@ Quest uses a three-layer local storage architecture designed for offline-first r
 - **SHA-256 Deduplication**: `QuestMediaStorageService` computes streaming SHA-256 hashes (`package:crypto`) and indexes them in `media_index` + `media_refs`. Receiving or forwarding the same file across multiple chats points to a single physical file on disk. When `ref_count` drops to 0, the file is soft-deleted into `Quest/.trash/`.
 - **Rolling Local Backups**: `QuestBackupService` uses a pluggable `BackupCodec` (`PlainBackupCodec` currently; AES-256 drop-in ready) to checkpoint WAL and export `Quest/Databases/queststore.db`, 7-day rolling `queststore-YYYY-MM-DD.db`, and `Quest/Backups/settings_backup.json` once per 24 hours automatically or on demand.
 - **Garbage Collection**: `QuestGarbageCollector.runMaintenance()` runs non-blockingly after startup to purge `.Stories/` > 24h, `.trash/` > 30d, `.Shared/` > 48h, and enforce a 100 MB LRU cap on `.Thumbs/` + `Media/.Links/`.
+- **Story Prefetching & Streaming Optimization**:
+  - `StoryPrefetchService` (`lib/features/interaction/stories/data/story_prefetch_service.dart`) prefetches non-HLS story assets (images & flat MP4s) in the background using atomic `.Shared/*.tmp` → `Media/.Stories/` staging, network-aware Wi-Fi vs. cellular policies, and sequential lookahead (next 2 slides of the active author + first slide of the next author) without sending false view receipts (`markAsSeen()` also respects `LocalStorageService.readReceipts` for remote updates).
+  - `MuxStreamUrlOptimizer` (`lib/core/video/mux_stream_url_optimizer.dart`) caps Mux HLS adaptive streams to `max_resolution=720p` on cellular (`1080p` on Wi-Fi) with `redundant_streams=true` and derives instant WebP/JPEG thumbnails for Mux & Cloudinary videos.
+  - `FeedVideoPool` (`lib/core/video/feed_video_pool.dart`) enforces a hardware-safe 3-decoder window (`N-1, N, N+1`), persistent mute state, `2×` speed, and full pool disposal on Clear Cache.
 
 ---
 
@@ -71,6 +75,10 @@ Quest uses a three-layer local storage architecture designed for offline-first r
 - `lib/core/storage/quest_backup_service.dart` — `questBackupServiceProvider`
 - `lib/core/storage/quest_garbage_collector.dart` — `questGarbageCollectorProvider`
 - `lib/core/storage/storage_migration_service.dart` — One-time legacy disk migration & `.hive` cleanup
-- `lib/features/identity/profile/presentation/storage_manager_screen.dart` — `/settings/storage`
-- `lib/features/identity/profile/presentation/widgets/storage_breakdown_card.dart`
-- `lib/features/interaction/messaging/presentation/widgets/media_visibility_sheet.dart`
+- `lib/core/video/mux_stream_url_optimizer.dart` — Mux HLS resolution capping & instant thumbnail derivation
+- `lib/core/video/feed_video_pool.dart` — `feedVideoPoolProvider` (3-decoder window, mute, speed, `clearAll`)
+- `lib/core/video/presentation/widgets/video_feed_scrubber.dart` — Bottom video seek scrubber with tabular timestamps
+- `lib/features/interaction/stories/data/story_prefetch_service.dart` — `storyPrefetchServiceProvider` (WhatsApp-style `.Stories/` prefetch & lookahead)
+- `lib/features/identity/settings/presentation/screens/storage_manager_screen.dart` — `/settings/storage`
+- `lib/features/identity/settings/presentation/widgets/storage_breakdown_card.dart`
+- `lib/features/interaction/messaging/presentation/widgets/sheets/media_visibility_sheet.dart`

@@ -30,6 +30,21 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 - **Chat**: Channel name `chat_messages_for_$userId`, listening to `INSERT` on `chat_messages` in `public` schema.
 - **Stage (Audio Rooms)**: Broadcast channel `stage_$stageId` for `stage_reaction`, `stage_hand_raise`, and `stage_speaker_promotion`.
 
+## Unified Two-Tier Comments (`20261218000000_unified_comments_system.sql`)
+- **`public.comments`**: Shared across `video` (`video_id -> public.videos(id) ON DELETE CASCADE`) and `community_post` (`community_post_id -> public.community_posts(id) ON DELETE CASCADE`) with generated `target_id` and strict XOR `CHECK`. Enforces 2-tier max nesting (`enforce_two_tier_comment_nesting`), privileged column protection (`protect_comment_privileged_columns` allowing `pg_trigger_depth() > 1` / `app.bypass_comment_guard`), single-pin partial unique index, `is_locked` post enforcement in RLS, and atomic counter sync (`videos.comment_count`, `community_posts.comment_count`, `comments.reply_count`).
+- **`public.comment_likes`**: Composite PK `(comment_id, user_id)` with `sync_comment_like_state()` maintaining `like_count` and `is_creator_liked`.
+- **RPCs (`SECURITY DEFINER`)**: `get_comments_page` (4-tuple `Top` / 3-tuple `Newest` keyset pagination + 2 preview replies + creator-only `p_include_hidden`), `get_comment_replies`, `toggle_comment_pin`, and `set_comment_hidden`.
+- **Future Option — Smart Tombstone Deletion**: v1 uses cascade hard-delete (`ON DELETE CASCADE`) matching YouTube/Instagram; preserving replies under a `[Comment deleted]` tombstone row is reserved as a future schema option (`status = 'deleted'`).
+
+## Snapchat-Style Radar (`20261218010000_radar_postgis_locations.sql`)
+- **`public.user_locations`**: PostGIS `GEOGRAPHY(Point, 4326)` with `GIST` spatial index, `visibility_mode` (`'ghost' | 'guilds' | 'public'`), `ghost_until` timer, `is_fuzzy` (~500m grid snapping), status emoji/text, and 8-hour ephemeral `expires_at` TTL.
+- **RPC**: `get_radar_viewport(p_sw_lat, p_sw_lng, p_ne_lat, p_ne_lng)` (`ST_MakeEnvelope` + `ST_Intersects`) returning visible non-expired users inside the active map camera bounds.
+- **Future Background Location Note**: v1 uses foreground-only `WhenInUse` location (`geolocator`) to avoid Play Store / App Store background-location review hurdles; adding `ACCESS_BACKGROUND_LOCATION` later requires a prominent in-app disclosure screen before requesting the OS permission.
+
+## Draggable Media Overlays (`20261219000000_add_overlay_items_to_videos.sql`)
+- **`public.videos.overlay_items`**: `JSONB NOT NULL DEFAULT '[]'::jsonb` storing non-destructive normalized caption/sticker overlays for videos (`publish-experience` inserts atomically; `get-feed` batch-hydrates `overlay_items` alongside `get_edge_feed`). Photos with overlays are burned in client-side via `MediaBurnInExporter` (`RepaintBoundary -> PNG`) and sent with `overlay_items: []` to prevent double rendering.
+- **Drift Local Cache (`schemaVersion = 2`)**: `feed_videos.overlay_items_json` and `stories.overlay_items_json` persist serialized overlay JSON for instant offline/cached playback.
+
 ---
 ## Foundation security migration (added 2026-10-05)
 _Last Modified: 2026-10-05_

@@ -281,6 +281,19 @@ class LocalDatabaseService {
     }
   }
 
+  /// Updates only `localMediaPath` for a prefetched story without altering `isSeen`.
+  Future<void> updateStoryLocalMediaPath(
+    String storyId,
+    String localPath,
+  ) async {
+    final cached = _storiesCache[storyId];
+    if (cached != null) {
+      cached.localMediaPath = localPath;
+    }
+    await (db.update(db.stories)..where((t) => t.storyId.equals(storyId)))
+        .write(StoriesCompanion(localMediaPath: Value(localPath)));
+  }
+
   /// Copies the sender's uploaded story file to `Quest/Media/.Stories/` (with `.nomedia`)
   /// so they never have to re-download their own story within its 24h TTL.
   Future<String?> persistSenderStoryMedia(

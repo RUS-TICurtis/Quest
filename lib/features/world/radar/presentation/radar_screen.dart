@@ -1,19 +1,28 @@
-import 'package:quest/core/widgets/app_avatar.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'dart:math';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quest/core/theme/app_colors.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/world/radar/data/beacon_model.dart';
+import 'package:quest/features/world/radar/data/radar_location_service.dart';
+import 'package:quest/features/world/radar/data/radar_map_models.dart';
 import 'package:quest/features/world/radar/data/radar_provider.dart';
+import 'package:quest/features/world/radar/data/radar_repository.dart';
 import 'package:quest/features/world/radar/presentation/widgets/drop_beacon_sheet.dart';
-import 'package:quest/features/world/radar/presentation/widgets/radar_beacon_card.dart';
-import 'package:quest/features/world/radar/presentation/widgets/radar_check_in_bar.dart';
-import 'package:quest/features/world/radar/presentation/widgets/radar_member_card.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_avatar_marker.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_bottom_sheet.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_privacy_sheet.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class RadarScreen extends ConsumerStatefulWidget {
   const RadarScreen({super.key});
@@ -22,59 +31,259 @@ class RadarScreen extends ConsumerStatefulWidget {
   ConsumerState<RadarScreen> createState() => _RadarScreenState();
 }
 
-class _RadarScreenState extends ConsumerState<RadarScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _sweepController;
-  RadarMember? _selectedMember;
-  BeaconModel? _selectedBeacon;
+class _RadarScreenState extends ConsumerState<RadarScreen> {
+  final MapController _mapController = MapController();
+  Timer? _viewportDebounce;
+
+  LatLng _myPosition = const LatLng(5.6037, -0.1870); // Default Accra fallback
+  bool _hasGpsFix = false;
+  List<RadarMapUser> _viewportUsers = const [];
+
+  late RadarVisibilityMode _visibilityMode;
+  DateTime? _ghostUntil;
+  late bool _isFuzzy;
+  late String _statusEmoji;
+  late String _statusText;
 
   @override
   void initState() {
     super.initState();
-    _sweepController = AnimationController(
-      vsync: this,
-      duration: Duration(seconds: 4),
-    )..repeat();
+    final prefs = ref.read(localStorageServiceProvider);
+    _visibilityMode = RadarVisibilityMode.fromDb(prefs.radarVisibilityMode);
+    final ghostMs = prefs.radarGhostUntilMs;
+    _ghostUntil = ghostMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(ghostMs)
+        : null;
+    if (_ghostUntil != null && DateTime.now().isAfter(_ghostUntil!)) {
+      _visibilityMode = RadarVisibilityMode.guilds;
+      _ghostUntil = null;
+    }
+    _isFuzzy = prefs.radarFuzzyLocation;
+    _statusEmoji = prefs.radarStatusEmoji;
+    _statusText = prefs.radarStatusText;
+
+    Future.microtask(_initLocationAndViewport);
   }
 
   @override
   void dispose() {
-    _sweepController.dispose();
+    _viewportDebounce?.cancel();
+    _mapController.dispose();
     super.dispose();
+  }
+
+  Future<void> _initLocationAndViewport() async {
+    final pos = await ref
+        .read(radarLocationServiceProvider)
+        .getCurrentForegroundPosition();
+    if (pos != null && mounted) {
+      final fuzzed = RadarLocationService.fuzzCoordinates(
+        pos.latitude,
+        pos.longitude,
+        isFuzzy: _isFuzzy,
+      );
+      setState(() {
+        _myPosition = fuzzed;
+        _hasGpsFix = true;
+      });
+      _mapController.move(fuzzed, 14.2);
+
+      await ref.read(radarRepositoryProvider).upsertUserLocation(
+            lat: fuzzed.latitude,
+            lng: fuzzed.longitude,
+            accuracyMeters: pos.accuracy,
+            heading: pos.heading,
+            speedMps: pos.speed,
+            visibilityMode: _visibilityMode,
+            ghostUntil: _ghostUntil,
+            isFuzzy: _isFuzzy,
+            statusEmoji: _statusEmoji,
+            statusText: _statusText,
+          );
+    }
+    _fetchCurrentViewport();
+  }
+
+  void _onMapPositionChanged(MapCamera camera, bool hasGesture) {
+    _viewportDebounce?.cancel();
+    _viewportDebounce = Timer(const Duration(milliseconds: 350), () {
+      _fetchViewportForBounds(camera.visibleBounds);
+    });
+  }
+
+  Future<void> _fetchCurrentViewport() async {
+    try {
+      final bounds = _mapController.camera.visibleBounds;
+      await _fetchViewportForBounds(bounds);
+    } catch (_) {}
+  }
+
+  Future<void> _fetchViewportForBounds(LatLngBounds bounds) async {
+    final users = await ref.read(radarRepositoryProvider).fetchViewportUsers(
+          swLat: bounds.southWest.latitude,
+          swLng: bounds.southWest.longitude,
+          neLat: bounds.northEast.latitude,
+          neLng: bounds.northEast.longitude,
+        );
+    if (mounted) {
+      setState(() => _viewportUsers = users);
+    }
+  }
+
+  Future<void> _savePrivacy({
+    required RadarVisibilityMode mode,
+    DateTime? ghostUntil,
+    required bool isFuzzy,
+    required String statusEmoji,
+    required String statusText,
+  }) async {
+    final prefs = ref.read(localStorageServiceProvider);
+    await prefs.setRadarVisibilityMode(mode.dbValue);
+    await prefs.setRadarGhostUntilMs(ghostUntil?.millisecondsSinceEpoch);
+    await prefs.setRadarFuzzyLocation(isFuzzy);
+    await prefs.setRadarStatusEmoji(statusEmoji);
+    await prefs.setRadarStatusText(statusText);
+
+    setState(() {
+      _visibilityMode = mode;
+      _ghostUntil = ghostUntil;
+      _isFuzzy = isFuzzy;
+      _statusEmoji = statusEmoji;
+      _statusText = statusText;
+    });
+
+    await _initLocationAndViewport();
+  }
+
+  void _openDropBeaconSheet(HubLocation? currentHub, bool isMember) {
+    DropBeaconSheet.show(
+      context: context,
+      notifier: ref.read(radarProvider.notifier),
+      currentHub: currentHub,
+      isMember: isMember,
+      onPromptSignIn: () => context.push('/login'),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final radarStateAsync = ref.watch(radarProvider);
-    final radarState = radarStateAsync.value;
+    final colors = context.colors;
+    final radarState = ref.watch(radarProvider).value;
     final radarNotifier = ref.read(radarProvider.notifier);
-
-    if (radarState == null) {
-      return Scaffold(
-        backgroundColor: AppColors.background,
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.questBlue),
-        ),
-      );
-    }
-
-    final currentHub = radarState.currentSelectedHub;
+    final currentUser = ref.watch(userProvider).value;
+    final currentHub = radarState?.currentSelectedHub;
     final isCheckedIn =
-        currentHub != null && radarState.isUserCheckedIn(currentHub.id);
+        currentHub != null && (radarState?.isUserCheckedIn(currentHub.id) ?? false);
+    final beacons = radarState?.activeBeacons ?? const <BeaconModel>[];
+
+    final markers = <Marker>[
+      // Self marker
+      Marker(
+        point: _myPosition,
+        width: 56,
+        height: 62,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colors.background,
+                border: Border.all(
+                  color: _visibilityMode == RadarVisibilityMode.ghost
+                      ? colors.textMuted
+                      : colors.questBlue,
+                  width: 2.5,
+                ),
+              ),
+              child: AppAvatar(
+                name: currentUser?.name ?? 'You',
+                avatarUrl: currentUser?.avatarUrl,
+                radius: 17,
+              ),
+            ),
+          ],
+        ),
+      ),
+      // Nearby explorers
+      for (final u in _viewportUsers)
+        Marker(
+          point: u.position,
+          width: 64,
+          height: 76,
+          child: RadarAvatarMarker(
+            user: u,
+            onTap: () {
+              HapticFeedback.lightImpact();
+              if (u.userId.isNotEmpty) {
+                context.push('/profile/${u.userId}');
+              }
+            },
+          ),
+        ),
+    ];
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Top Navigation & Scan Indicator
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      backgroundColor: colors.background,
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _myPosition,
+              initialZoom: 13.5,
+              minZoom: 3,
+              maxZoom: 18,
+              onPositionChanged: _onMapPositionChanged,
+            ),
+            children: [
+              TileLayer(
+                urlTemplate:
+                    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+                subdomains: const ['a', 'b', 'c', 'd'],
+                userAgentPackageName: 'com.quest.quest',
+              ),
+              MarkerClusterLayerWidget(
+                options: MarkerClusterLayerOptions(
+                  maxClusterRadius: 48,
+                  size: const Size(44, 44),
+                  markers: markers,
+                  builder: (context, cluster) {
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: colors.questBlue,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: const [
+                          BoxShadow(blurRadius: 8, color: Colors.black54),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '+${cluster.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+
+          // Floating Top Bar
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    icon: Icon(LucideIcons.arrowLeft, color: AppColors.textPrimary),
-                    onPressed: () {
+                  _FloatingPillButton(
+                    icon: LucideIcons.arrowLeft,
+                    onTap: () {
                       HapticFeedback.lightImpact();
                       if (context.canPop()) {
                         context.pop();
@@ -83,483 +292,105 @@ class _RadarScreenState extends ConsumerState<RadarScreen>
                       }
                     },
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    child: GestureDetector(
+                      onTap: () => RadarPrivacySheet.show(
+                        context,
+                        initialMode: _visibilityMode,
+                        initialGhostUntil: _ghostUntil,
+                        initialFuzzy: _isFuzzy,
+                        initialEmoji: _statusEmoji,
+                        initialStatusText: _statusText,
+                        onSave: _savePrivacy,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: colors.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: AppColors.emerald,
+                            Icon(
+                              _visibilityMode == RadarVisibilityMode.ghost
+                                  ? LucideIcons.ghost
+                                  : LucideIcons.radio,
+                              size: 15,
+                              color: _visibilityMode == RadarVisibilityMode.ghost
+                                  ? colors.textMuted
+                                  : colors.emerald,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                _visibilityMode.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            SizedBox(width: 6),
-                            Text(
-                              'LOCAL PARTICIPATION RADAR',
-                              style: TextStyle(
-                                color: AppColors.emerald,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.8,
-                              ),
+                            Icon(
+                              LucideIcons.chevronDown,
+                              size: 15,
+                              color: colors.textMuted,
                             ),
                           ],
                         ),
-                        SizedBox(height: 2),
-                        Text(
-                          currentHub?.name ?? 'Nearby Hubs',
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(LucideIcons.radar, color: AppColors.questBlue, size: 16),
-                        SizedBox(width: 6),
-                        Text(
-                          radarState.nearbyMembers.isEmpty
-                              ? '0 Active'
-                              : '${radarState.nearbyMembers.length} Active',
-                          style: TextStyle(
-                            color: radarState.nearbyMembers.isEmpty
-                                ? AppColors.textMuted
-                                : AppColors.textPrimary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(width: 8),
+                  _FloatingPillButton(
+                    icon: LucideIcons.locateFixed,
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      if (_hasGpsFix) {
+                        _mapController.move(_myPosition, 14.5);
+                      } else {
+                        _initLocationAndViewport();
+                      }
+                    },
                   ),
                 ],
               ),
             ),
-
-            // Hub Selector Pills
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                itemCount: radarState.hubs.length,
-                separatorBuilder: (context, index) => SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final hub = radarState.hubs[index];
-                  final isSelected = hub.id == radarState.selectedHubId;
-                  return ChoiceChip(
-                    label: Text('${hub.name} (${hub.distanceMiles} mi)'),
-                    selected: isSelected,
-                    onSelected: (selected) {
-                      if (selected) {
-                        HapticFeedback.selectionClick();
-                        radarNotifier.selectHub(hub.id);
-                        setState(() {
-                          _selectedMember = null;
-                          _selectedBeacon = null;
-                        });
-                      }
-                    },
-                    selectedColor: AppColors.questBlue.withValues(alpha: 0.25),
-                    backgroundColor: AppColors.card,
-                    side: BorderSide(
-                      color: isSelected
-                          ? AppColors.questBlue
-                          : AppColors.border,
-                    ),
-                    labelStyle: TextStyle(
-                      color: isSelected
-                          ? AppColors.textPrimary
-                          : AppColors.textMuted,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                      fontSize: 12,
-                    ),
-                  );
-                },
-              ),
-            ),
-            SizedBox(height: 12),
-
-            // Main Radar Pulse Canvas & Interactive Overlay
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = min(
-                    constraints.maxWidth - 32,
-                    constraints.maxHeight - 20,
-                  );
-
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Animated Radar Screen
-                      AnimatedBuilder(
-                        animation: _sweepController,
-                        builder: (context, child) {
-                          return CustomPaint(
-                            size: Size(size, size),
-                            painter: _RadarSweepPainter(
-                              sweepAngle: _sweepController.value * 2 * pi,
-                            ),
-                          );
-                        },
-                      ),
-
-                      // User Center Point
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.questBlue,
-                          border: Border.all(
-                            color: AppColors.textPrimary,
-                            width: 2,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.questBlue.withValues(alpha: 0.6),
-                              blurRadius: 12,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          LucideIcons.user,
-                          color: AppColors.textPrimary,
-                          size: 16,
-                        ),
-                      ),
-
-                      // Member Blips on Radar
-                      ...radarState.nearbyMembers.map((member) {
-                        final angle = member.angleRatio * 2 * pi;
-                        final radius = (size / 2) * member.radiusRatio;
-                        final x = (size / 2) + (radius * cos(angle)) - 18;
-                        final y = (size / 2) + (radius * sin(angle)) - 18;
-                        final isSelected = _selectedMember?.id == member.id;
-
-                        return Positioned(
-                          left: (constraints.maxWidth - size) / 2 + x,
-                          top: (constraints.maxHeight - size) / 2 + y,
-                          child: GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                _selectedMember = isSelected ? null : member;
-                              });
-                            },
-                            child: AnimatedContainer(
-                              duration: Duration(milliseconds: 200),
-                              width: isSelected ? 42 : 34,
-                              height: isSelected ? 42 : 34,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? AppColors.gold
-                                      : AppColors.emerald,
-                                  width: isSelected ? 2.5 : 1.5,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color:
-                                        (isSelected
-                                                ? AppColors.gold
-                                                : AppColors.emerald)
-                                            .withValues(alpha: 0.5),
-                                    blurRadius: 8,
-                                  ),
-                                ],
-                                image: DecorationImage(
-                                  image: AppAvatar.cachedImageProvider(member.avatar),
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                      // Active Beacon Pins on Radar
-                      ...radarState.activeBeacons.map((beacon) {
-                        final angle = beacon.angleRatio * 2 * pi;
-                        final radius = (size / 2) * beacon.radiusRatio;
-                        final x = (size / 2) + (radius * cos(angle)) - 20;
-                        final y = (size / 2) + (radius * sin(angle)) - 20;
-                        final isSelected = _selectedBeacon?.id == beacon.id;
-
-                        return Positioned(
-                          left: (constraints.maxWidth - size) / 2 + x,
-                          top: (constraints.maxHeight - size) / 2 + y,
-                          child: GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                _selectedBeacon = isSelected ? null : beacon;
-                                _selectedMember = null;
-                              });
-                            },
-                            child: AnimatedBuilder(
-                              animation: _sweepController,
-                              builder: (context, child) {
-                                final pulse = sin(
-                                  (_sweepController.value * 2 * pi) +
-                                      (beacon.angleRatio * 4),
-                                ).abs();
-                                return Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    // Radiating beacon pulse ring
-                                    Container(
-                                      width: 44 + (pulse * 14),
-                                      height: 44 + (pulse * 14),
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: AppColors.coral.withValues(
-                                            alpha: 0.8 - (pulse * 0.5),
-                                          ),
-                                          width: 2,
-                                        ),
-                                      ),
-                                    ),
-                                    // Core beacon marker
-                                    AnimatedContainer(
-                                      duration: const Duration(milliseconds: 200),
-                                      width: isSelected ? 42 : 36,
-                                      height: isSelected ? 42 : 36,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: const LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            AppColors.coral,
-                                            Color(0xFFFF8A00),
-                                          ],
-                                        ),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? AppColors.gold
-                                              : Colors.white,
-                                          width: isSelected ? 2.5 : 2,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: AppColors.coral.withValues(
-                                              alpha: 0.6,
-                                            ),
-                                            blurRadius: 10,
-                                            spreadRadius: 1,
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Center(
-                                        child: Icon(
-                                          LucideIcons.podcast,
-                                          color: Colors.white,
-                                          size: 18,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                          ),
-                        );
-                      }),
-                      if (radarState.nearbyMembers.isEmpty &&
-                          radarState.activeBeacons.isEmpty)
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 40),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  LucideIcons.radar,
-                                  size: 40,
-                                  color: AppColors.textMuted.withValues(alpha: 0.6),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'No builders active on radar right now',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-
-            // Bottom Selected Beacon Card, Member Card, or Check-In Action
-            if (_selectedBeacon != null)
-              RadarBeaconCard(
-                beacon: _selectedBeacon!,
-                currentUserId: ref.read(authProvider).user?.id ?? '',
-                isMember:
-                    ref.read(authProvider).accessLevel == AccessLevel.member,
-                onClose: () {
-                  HapticFeedback.lightImpact();
-                  setState(() => _selectedBeacon = null);
-                },
-                onPromptSignIn: () => _promptSignIn('join meetups'),
-                onJoin: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final success =
-                      await radarNotifier.joinBeacon(_selectedBeacon!.id);
-                  if (success && mounted) {
-                    final currentUserId =
-                        ref.read(authProvider).user?.id ?? '';
-                    setState(() {
-                      _selectedBeacon = _selectedBeacon?.copyWith(
-                        attendeeIds: [
-                          ..._selectedBeacon!.attendeeIds,
-                          currentUserId,
-                        ],
-                      );
-                    });
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text('🎉 Joined Beacon! +25 XP awarded.'),
-                        backgroundColor: AppColors.emerald,
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
-              )
-            else if (_selectedMember != null)
-              RadarMemberCard(
-                member: _selectedMember!,
-                onClose: () {
-                  HapticFeedback.lightImpact();
-                  setState(() => _selectedMember = null);
-                },
-              )
-            else if (currentHub != null)
-              RadarCheckInBar(
-                hub: currentHub,
-                isCheckedIn: isCheckedIn,
-                onToggleCheckIn: () {
-                  if (isCheckedIn) {
-                    HapticFeedback.mediumImpact();
-                    radarNotifier.checkInToHub(currentHub.id);
-                  } else {
-                    HapticFeedback.heavyImpact();
-                    final didCheckIn =
-                        radarNotifier.checkInToHub(currentHub.id);
-                    if (didCheckIn) {
-                      ref.read(userProvider.notifier).addXp(currentHub.xpBonus);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          backgroundColor: AppColors.card,
-                          content: Row(
-                            children: [
-                              const Icon(
-                                LucideIcons.circleCheck,
-                                color: AppColors.emerald,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Checked in at ${currentHub.name}! +${currentHub.xpBonus} XP gained.',
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                  }
-                },
-              ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.coral,
-        foregroundColor: Colors.white,
-        elevation: 6,
-        icon: const Icon(LucideIcons.podcast, size: 20),
-        label: const Text(
-          'Drop Beacon',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.3),
-        ),
-        onPressed: () {
-          HapticFeedback.mediumImpact();
-          DropBeaconSheet.show(
-            context: context,
-            notifier: radarNotifier,
-            currentHub: currentHub,
-            isMember:
-                ref.read(authProvider).accessLevel == AccessLevel.member,
-            onPromptSignIn: () => _promptSignIn('drop beacons'),
-          );
-        },
-      ),
-    );
-  }
-
-
-
-  void _promptSignIn(String action) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Member Access Required',
-          style: TextStyle(color: Colors.white),
-        ),
-        content: Text(
-          'Please sign in with a full account to $action and earn participation XP.',
-          style: const TextStyle(color: AppColors.textSecondary),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: AppColors.textMuted),
-            ),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.questBlue,
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.push('/login');
+
+          // Draggable Bottom Sheet
+          RadarBottomSheet(
+            currentHub: currentHub,
+            isCheckedIn: isCheckedIn,
+            currentUserId:
+                Supabase.instance.client.auth.currentUser?.id ?? 'u_me',
+            isMember: ref.watch(authProvider).accessLevel == AccessLevel.member,
+            nearbyUsers: _viewportUsers,
+            beacons: beacons,
+            onCheckInToggle: () {
+              if (currentHub != null) {
+                radarNotifier.checkInToHub(currentHub.id);
+              }
             },
-            child: const Text('Sign In', style: TextStyle(color: Colors.white)),
+            onDropBeacon: () {
+              _openDropBeaconSheet(
+                currentHub,
+                ref.read(authProvider).accessLevel == AccessLevel.member,
+              );
+            },
+            onFlyToUser: (u) {
+              _mapController.move(u.position, 15.5);
+            },
+            onJoinBeacon: (b) => radarNotifier.joinBeacon(b.id),
+            onPromptSignIn: () => context.push('/login'),
           ),
         ],
       ),
@@ -567,83 +398,26 @@ class _RadarScreenState extends ConsumerState<RadarScreen>
   }
 }
 
-class _RadarSweepPainter extends CustomPainter {
-  final double sweepAngle;
+class _FloatingPillButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
 
-  _RadarSweepPainter({required this.sweepAngle});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-
-    // Background circle fill with subtle radial gradient
-    final bgPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [AppColors.card, AppColors.surface.withValues(alpha: 0.95)],
-      ).createShader(Rect.fromCircle(center: center, radius: radius))
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, radius, bgPaint);
-
-    // Outer glow ring
-    final outerRingPaint = Paint()
-      ..color = AppColors.emerald.withValues(alpha: 0.25)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    canvas.drawCircle(center, radius, outerRingPaint);
-
-    // Concentric grid circles
-    final gridPaint = Paint()
-      ..color = AppColors.border.withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    canvas.drawCircle(center, radius * 0.33, gridPaint);
-    canvas.drawCircle(center, radius * 0.66, gridPaint);
-
-    // Crosshairs
-    canvas.drawLine(
-      Offset(center.dx - radius, center.dy),
-      Offset(center.dx + radius, center.dy),
-      gridPaint,
-    );
-    canvas.drawLine(
-      Offset(center.dx, center.dy - radius),
-      Offset(center.dx, center.dy + radius),
-      gridPaint,
-    );
-
-    // Sweep Gradient Cone
-    final sweepRect = Rect.fromCircle(center: center, radius: radius);
-    final sweepGradient = SweepGradient(
-      startAngle: 0.0,
-      endAngle: pi / 2,
-      colors: [
-        AppColors.emerald.withValues(alpha: 0.4),
-        AppColors.emerald.withValues(alpha: 0.0),
-      ],
-      transform: GradientRotation(sweepAngle - (pi / 2)),
-    );
-
-    final sweepPaint = Paint()
-      ..shader = sweepGradient.createShader(sweepRect)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(center, radius, sweepPaint);
-
-    // Leading sweep beam line
-    final beamEnd = Offset(
-      center.dx + (radius * cos(sweepAngle)),
-      center.dy + (radius * sin(sweepAngle)),
-    );
-    final beamPaint = Paint()
-      ..color = AppColors.emerald
-      ..strokeWidth = 2.0;
-    canvas.drawLine(center, beamEnd, beamPaint);
-  }
+  const _FloatingPillButton({required this.icon, required this.onTap});
 
   @override
-  bool shouldRepaint(covariant _RadarSweepPainter oldDelegate) {
-    return oldDelegate.sweepAngle != sweepAngle;
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: colors.surface.withValues(alpha: 0.92),
+          shape: BoxShape.circle,
+          border: Border.all(color: colors.border),
+        ),
+        child: Icon(icon, color: colors.textPrimary, size: 19),
+      ),
+    );
   }
 }

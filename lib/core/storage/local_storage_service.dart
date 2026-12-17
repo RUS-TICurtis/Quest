@@ -43,10 +43,18 @@ class LocalStorageService {
 
   // ── Data & Storage keys ──────────────────────────────────────────────────
   static const String keyWifiOnly = 'wifi_only_download';
+  static const String keyFeedMuted = 'feed_video_muted';
   static const String keyGalleryMediaVisibility = 'gallery_media_visibility';
   static const String keyRoomMediaVisibilityMap = 'room_media_visibility_map';
   static const String keyLastLocalBackupAtMs = 'last_local_backup_at_ms';
   static const String keyStorageMigrationV1Done = 'storage_migration_v1_done';
+
+  // ── Radar Map & Privacy keys ─────────────────────────────────────────────
+  static const String keyRadarVisibilityMode = 'radar_visibility_mode';
+  static const String keyRadarGhostUntilMs = 'radar_ghost_until_ms';
+  static const String keyRadarFuzzyLocation = 'radar_fuzzy_location';
+  static const String keyRadarStatusEmoji = 'radar_status_emoji';
+  static const String keyRadarStatusText = 'radar_status_text';
 
   // ── Appearance keys ──────────────────────────────────────────────────────
   static const String keySelectedTheme = 'selected_theme';
@@ -408,6 +416,10 @@ class LocalStorageService {
   // Data & Storage
   bool get wifiOnly => getBool(keyWifiOnly, defaultValue: true);
 
+  bool get feedMuted => getBool(keyFeedMuted, defaultValue: false);
+
+  Future<void> setFeedMuted(bool muted) async => setBool(keyFeedMuted, muted);
+
   /// Global Gallery visibility for received Quest Images & Videos.
   /// Defaults to `false` (Private by default — stored in `Private/` with `.nomedia`).
   bool get galleryMediaVisibility =>
@@ -558,4 +570,27 @@ class LocalStorageService {
       _prefs.getString(keySelectedTheme) ?? 'Midnight OLED';
   String get selectedAccent =>
       _prefs.getString(keySelectedAccent) ?? 'Quest Blue';
+
+  // Radar Privacy
+  String get radarVisibilityMode =>
+      _prefs.getString(keyRadarVisibilityMode) ?? 'ghost';
+  Future<void> setRadarVisibilityMode(String mode) =>
+      _prefs.setString(keyRadarVisibilityMode, mode);
+
+  int? get radarGhostUntilMs => _prefs.getInt(keyRadarGhostUntilMs);
+  Future<void> setRadarGhostUntilMs(int? ms) => ms == null
+      ? _prefs.remove(keyRadarGhostUntilMs)
+      : _prefs.setInt(keyRadarGhostUntilMs, ms);
+
+  bool get radarFuzzyLocation => _prefs.getBool(keyRadarFuzzyLocation) ?? true;
+  Future<void> setRadarFuzzyLocation(bool value) =>
+      _prefs.setBool(keyRadarFuzzyLocation, value);
+
+  String get radarStatusEmoji => _prefs.getString(keyRadarStatusEmoji) ?? '';
+  Future<void> setRadarStatusEmoji(String emoji) =>
+      _prefs.setString(keyRadarStatusEmoji, emoji);
+
+  String get radarStatusText => _prefs.getString(keyRadarStatusText) ?? '';
+  Future<void> setRadarStatusText(String text) =>
+      _prefs.setString(keyRadarStatusText, text);
 }

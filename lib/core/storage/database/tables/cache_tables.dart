@@ -23,6 +23,7 @@ class FeedVideos extends Table {
   IntColumn get watchProgressMs => integer().withDefault(const Constant(0))();
   DateTimeColumn get cachedAt => dateTime()();
   BoolColumn get hasSeen => boolean().withDefault(const Constant(false))();
+  TextColumn get overlayItemsJson => text().withDefault(const Constant('[]'))();
 
   @override
   Set<Column> get primaryKey => {videoId};
@@ -64,6 +65,7 @@ class Stories extends Table {
   DateTimeColumn get expiresAt => dateTime()();
   DateTimeColumn get cachedAt => dateTime()();
   TextColumn get localMediaPath => text().nullable()();
+  TextColumn get overlayItemsJson => text().withDefault(const Constant('[]'))();
 
   @override
   Set<Column> get primaryKey => {storyId};

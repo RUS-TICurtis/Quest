@@ -1,16 +1,21 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:video_player/video_player.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
+import 'package:quest/features/interaction/create/data/media_burn_in_exporter.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
-import 'package:quest/features/interaction/create/data/models/media_overlay_item.dart';
+import 'package:video_player/video_player.dart';
+
+import 'widgets/edit/caption_snap_guides.dart';
 import 'widgets/edit/draggable_media_overlay.dart';
-import 'widgets/edit/edit_top_bar.dart';
-import 'widgets/edit/edit_sticker_drawer.dart';
-import 'widgets/edit/edit_caption_overlay.dart';
 import 'widgets/edit/edit_bottom_bar.dart';
+import 'widgets/edit/edit_caption_overlay.dart';
+import 'widgets/edit/edit_sticker_drawer.dart';
+import 'widgets/edit/edit_top_bar.dart';
 
 class MediaEditPreviewScreen extends StatefulWidget {
   final CreateSubmissionPayload payload;
@@ -25,17 +30,26 @@ class MediaEditPreviewScreen extends StatefulWidget {
 }
 
 class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
+  final GlobalKey _canvasRepaintKey = GlobalKey();
+  final ValueNotifier<SnapGuideState> _snapGuidesNotifier =
+      ValueNotifier<SnapGuideState>(SnapGuideState.none);
+  final ValueNotifier<({bool dragging, bool overTrash})> _dragStateNotifier =
+      ValueNotifier<({bool dragging, bool overTrash})>(
+    (dragging: false, overTrash: false),
+  );
+
   VideoPlayerController? _videoController;
   bool _isVideoInitialized = false;
   bool _isMuted = false;
+  bool _isExporting = false;
+  String? _lastBurnedTempPath;
 
   String _caption = '';
   Color _captionColor = Colors.black87;
+  CaptionStyleMode _captionStyleMode = CaptionStyleMode.solidPill;
   bool _isEditingCaption = false;
   String? _editingOverlayId;
   final List<MediaOverlayItem> _overlayItems = [];
-  bool _isDraggingOverlay = false;
-  bool _isOverTrash = false;
 
   @override
   void initState() {
@@ -43,6 +57,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
     _caption = widget.payload.overlayCaption ?? '';
     _captionColor = widget.payload.overlayColor ?? Colors.black87;
     _isMuted = widget.payload.isMuted;
+    _lastBurnedTempPath = widget.payload.burnedMediaPath;
 
     if (widget.payload.overlayItems.isNotEmpty) {
       _overlayItems.addAll(widget.payload.overlayItems);
@@ -71,7 +86,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
       }
     }
 
-    if (widget.payload.isVideo && widget.payload.mediaPath != null) {
+    if (widget.payload.isVideo && widget.payload.mediaPath != null && !kIsWeb) {
       _initVideo(widget.payload.mediaPath!);
     }
   }
@@ -93,6 +108,8 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
   @override
   void dispose() {
     _videoController?.dispose();
+    _snapGuidesNotifier.dispose();
+    _dragStateNotifier.dispose();
     super.dispose();
   }
 
@@ -122,6 +139,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
       _editingOverlayId = existing?.id;
       _caption = existing?.text ?? '';
       _captionColor = existing?.color ?? _captionColor;
+      _captionStyleMode = existing?.styleMode ?? _captionStyleMode;
       _isEditingCaption = true;
     });
   }
@@ -135,9 +153,14 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
           if (trimmed.isEmpty) {
             _overlayItems.removeAt(idx);
           } else {
+            final isClassic = _captionStyleMode == CaptionStyleMode.classicBar;
             _overlayItems[idx] = _overlayItems[idx].copyWith(
               text: trimmed,
               color: _captionColor,
+              styleMode: _captionStyleMode,
+              x: isClassic ? 0.5 : null,
+              scale: isClassic ? 1.0 : null,
+              rotation: isClassic ? 0.0 : null,
             );
           }
         }
@@ -150,6 +173,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
             x: 0.5,
             y: 0.68,
             color: _captionColor,
+            styleMode: _captionStyleMode,
           ),
         );
       }
@@ -158,7 +182,25 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
     });
   }
 
-  void _onNext() {
+  Future<void> _onNext() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+
+    String? burnedPath;
+    Uint8List? burnedBytes;
+    if (widget.payload.isImage && _overlayItems.isNotEmpty) {
+      final result = await MediaBurnInExporter.exportRepaintBoundary(
+        _canvasRepaintKey,
+        previousTempPath: _lastBurnedTempPath,
+      );
+      burnedPath = result.path;
+      burnedBytes = result.bytes;
+      _lastBurnedTempPath = burnedPath;
+    }
+
+    if (!mounted) return;
+    setState(() => _isExporting = false);
+
     final captions = _overlayItems
         .where((e) => e.type == MediaOverlayType.caption)
         .map((e) => e.text)
@@ -167,7 +209,11 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
         .where((e) => e.type == MediaOverlayType.sticker)
         .map((e) => e.text)
         .toList();
+
     final updatedPayload = widget.payload.copyWith(
+      burnedMediaPath: burnedPath,
+      burnedMediaBytes: burnedBytes,
+      clearBurnedMedia: !widget.payload.isImage || _overlayItems.isEmpty,
       overlayCaption: captions.isNotEmpty ? captions.join(' ') : null,
       overlayColor: _captionColor,
       stickers: stickers,
@@ -183,8 +229,12 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: Colors.grey[900],
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Discard edits?', style: TextStyle(color: Colors.white)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text(
+            'Discard edits?',
+            style: TextStyle(color: Colors.white),
+          ),
           content: const Text(
             'If you go back now, you will lose your caption and stickers.',
             style: TextStyle(color: Colors.white70),
@@ -192,12 +242,17 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Editing', style: TextStyle(color: Colors.white70)),
+              child: const Text(
+                'Keep Editing',
+                style: TextStyle(color: Colors.white70),
+              ),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+              style:
+                  ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Discard', style: TextStyle(color: Colors.white)),
+              child:
+                  const Text('Discard', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -216,164 +271,213 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Full-Screen Media Canvas
-          GestureDetector(
-            onTap: () {
-              if (_isEditingCaption) {
-                setState(() => _isEditingCaption = false);
-              } else if (_videoController != null) {
-                if (_videoController!.value.isPlaying) {
-                  _videoController!.pause();
-                } else {
-                  _videoController!.play();
-                }
-              }
-            },
-            child: Center(
-              child: widget.payload.isVideo
-                  ? (_isVideoInitialized && _videoController != null)
-                      ? AspectRatio(
-                          aspectRatio: _videoController!.value.aspectRatio,
-                          child: VideoPlayer(_videoController!),
-                        )
-                      : const CircularProgressIndicator(color: Colors.white)
-                  : (mediaPath != null)
-                      ? Image.file(
-                          File(mediaPath),
-                          fit: BoxFit.contain,
-                          width: double.infinity,
-                          height: double.infinity,
-                        )
-                      : const SizedBox.shrink(),
+          // 1 & 2. Clean Burn-In RepaintBoundary (Media + Overlays ONLY)
+          RepaintBoundary(
+            key: _canvasRepaintKey,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  onTap: () {
+                    if (_isEditingCaption) {
+                      _commitCaptionEdit();
+                    } else if (_videoController != null) {
+                      if (_videoController!.value.isPlaying) {
+                        _videoController!.pause();
+                      } else {
+                        _videoController!.play();
+                      }
+                    }
+                  },
+                  child: Center(
+                    child: widget.payload.isVideo
+                        ? (_isVideoInitialized && _videoController != null)
+                            ? AspectRatio(
+                                aspectRatio:
+                                    _videoController!.value.aspectRatio,
+                                child: VideoPlayer(_videoController!),
+                              )
+                            : const CircularProgressIndicator(
+                                color: Colors.white,
+                              )
+                        : (mediaPath != null)
+                            ? (kIsWeb
+                                ? Image.network(
+                                    mediaPath,
+                                    fit: BoxFit.contain,
+                                    width: double.infinity,
+                                    height: double.infinity,
+                                  )
+                                : Image.file(
+                                    File(mediaPath),
+                                    fit: BoxFit.contain,
+                                    width: double.infinity,
+                                    height: double.infinity,
+                                  ))
+                            : const SizedBox.shrink(),
+                  ),
+                ),
+
+                if (_overlayItems.isNotEmpty && !_isEditingCaption)
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final canvasSize = Size(
+                          constraints.maxWidth,
+                          constraints.maxHeight,
+                        );
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: _overlayItems.map((item) {
+                            return DraggableMediaOverlay(
+                              key: ValueKey(item.id),
+                              item: item,
+                              canvasSize: canvasSize,
+                              snapGuidesNotifier: _snapGuidesNotifier,
+                              onChanged: (updated) {
+                                final idx = _overlayItems
+                                    .indexWhere((e) => e.id == updated.id);
+                                if (idx != -1) _overlayItems[idx] = updated;
+                              },
+                              onTap: item.type == MediaOverlayType.caption
+                                  ? () => _openCaptionEditor(existing: item)
+                                  : null,
+                              onDoubleTap: item.type == MediaOverlayType.caption
+                                  ? () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() {
+                                        final idx = _overlayItems.indexWhere(
+                                            (e) => e.id == item.id);
+                                        if (idx != -1) {
+                                          final nextMode =
+                                              _overlayItems[idx].styleMode.next;
+                                          final isClassic = nextMode ==
+                                              CaptionStyleMode.classicBar;
+                                          _overlayItems[idx] =
+                                              _overlayItems[idx].copyWith(
+                                            styleMode: nextMode,
+                                            x: isClassic ? 0.5 : null,
+                                            scale: isClassic ? 1.0 : null,
+                                            rotation: isClassic ? 0.0 : null,
+                                          );
+                                        }
+                                      });
+                                    }
+                                  : null,
+                              onDragStateChanged: (dragging, overTrash) {
+                                _dragStateNotifier.value = (
+                                  dragging: dragging,
+                                  overTrash: overTrash,
+                                );
+                              },
+                              onDelete: () {
+                                setState(() {
+                                  _overlayItems
+                                      .removeWhere((e) => e.id == item.id);
+                                });
+                              },
+                            );
+                          }).toList(),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
 
-          // 2. Draggable / Pinch-Resizable / Rotatable Captions & Emoji Stickers
-          if (_overlayItems.isNotEmpty && !_isEditingCaption)
-            Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final canvasSize = Size(
-                    constraints.maxWidth,
-                    constraints.maxHeight,
-                  );
-                  return Stack(
-                    children: _overlayItems.map((item) {
-                      return DraggableMediaOverlay(
-                        key: ValueKey(item.id),
-                        item: item,
-                        canvasSize: canvasSize,
-                        onChanged: (updated) {
-                          setState(() {
-                            final idx = _overlayItems
-                                .indexWhere((e) => e.id == updated.id);
-                            if (idx != -1) _overlayItems[idx] = updated;
-                          });
-                        },
-                        onTap: item.type == MediaOverlayType.caption
-                            ? () => _openCaptionEditor(existing: item)
-                            : null,
-                        onDoubleTap: item.type == MediaOverlayType.caption
-                            ? () {
-                                HapticFeedback.selectionClick();
-                                setState(() {
-                                  final idx = _overlayItems
-                                      .indexWhere((e) => e.id == item.id);
-                                  if (idx != -1) {
-                                    _overlayItems[idx] = item.copyWith(
-                                      styleIndex: (item.styleIndex + 1) % 3,
-                                    );
-                                  }
-                                });
-                              }
-                            : null,
-                        onDragStateChanged: (dragging, overTrash) {
-                          if (_isDraggingOverlay != dragging ||
-                              _isOverTrash != overTrash) {
-                            setState(() {
-                              _isDraggingOverlay = dragging;
-                              _isOverTrash = overTrash;
-                            });
-                          }
-                        },
-                        onDelete: () {
-                          setState(() {
-                            _overlayItems.removeWhere((e) => e.id == item.id);
-                          });
-                        },
-                      );
-                    }).toList(),
-                  );
-                },
-              ),
-            ),
+          // 3. Magnetic Center Snap Guides (excluded from burn-in)
+          Positioned.fill(
+            child: CaptionSnapGuides(notifier: _snapGuidesNotifier),
+          ),
 
-          // 3. Drag-to-Delete Trash Zone
-          if (_isDraggingOverlay && !_isEditingCaption)
-            Positioned(
-              bottom: 36,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  width: _isOverTrash ? 64 : 52,
-                  height: _isOverTrash ? 64 : 52,
-                  decoration: BoxDecoration(
-                    color: _isOverTrash ? Colors.redAccent : Colors.black54,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white70, width: 1.5),
-                  ),
-                  child: const Icon(
-                    LucideIcons.trash2,
-                    color: Colors.white,
-                    size: 26,
-                  ),
-                ),
-              ),
-            ),
+          // 4. Drag-to-Delete Trash Zone + Top/Bottom Chrome via ValueNotifier
+          ValueListenableBuilder<({bool dragging, bool overTrash})>(
+            valueListenable: _dragStateNotifier,
+            builder: (context, dragState, _) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (dragState.dragging && !_isEditingCaption)
+                    Positioned(
+                      bottom: 36,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: dragState.overTrash ? 64 : 52,
+                          height: dragState.overTrash ? 64 : 52,
+                          decoration: BoxDecoration(
+                            color: dragState.overTrash
+                                ? Colors.redAccent
+                                : Colors.black54,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white70,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: const Icon(
+                            LucideIcons.trash2,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (!_isEditingCaption && !dragState.dragging)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: EditTopBar(
+                        isVideo: widget.payload.isVideo,
+                        isMuted: _isMuted,
+                        isCaptionActive: _overlayItems
+                            .any((e) => e.type == MediaOverlayType.caption),
+                        onDiscard: _onDiscard,
+                        onToggleMute: _toggleMute,
+                        onToggleCaption: () => _openCaptionEditor(),
+                        onOpenStickers: () => EditStickerDrawer.show(
+                          context,
+                          onSelected: _onStickerSelected,
+                        ),
+                      ),
+                    ),
+                  if (!_isEditingCaption && !dragState.dragging)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      child: EditBottomBar(
+                        onNext: _onNext,
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
 
-          // 4. Top Action Bar
-          if (!_isEditingCaption && !_isDraggingOverlay)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: EditTopBar(
-                isVideo: widget.payload.isVideo,
-                isMuted: _isMuted,
-                isCaptionActive: _overlayItems
-                    .any((e) => e.type == MediaOverlayType.caption),
-                onDiscard: _onDiscard,
-                onToggleMute: _toggleMute,
-                onToggleCaption: () => _openCaptionEditor(),
-                onOpenStickers: () => EditStickerDrawer.show(
-                  context,
-                  onSelected: _onStickerSelected,
-                ),
-              ),
-            ),
-
-          // 5. Bottom Navigation Bar with "Send To" Pill
-          if (!_isEditingCaption && !_isDraggingOverlay)
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: EditBottomBar(
-                onNext: _onNext,
-              ),
-            ),
-
-          // 6. Active Caption Overlay Editor
+          // 5. Active Caption Overlay Editor
           if (_isEditingCaption)
             Positioned.fill(
               child: EditCaptionOverlay(
                 caption: _caption,
                 backgroundColor: _captionColor,
+                styleMode: _captionStyleMode,
                 onCaptionChanged: (val) => _caption = val,
                 onColorChanged: (c) => setState(() => _captionColor = c),
+                onStyleChanged: (m) => setState(() => _captionStyleMode = m),
                 onDismiss: _commitCaptionEdit,
+              ),
+            ),
+
+          if (_isExporting)
+            Container(
+              color: Colors.black45,
+              child: const Center(
+                child: CircularProgressIndicator(color: Colors.white),
               ),
             ),
         ],

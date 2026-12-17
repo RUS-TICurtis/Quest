@@ -104,7 +104,7 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
         _textCardColor = widget.payload!.textBackgroundColor ?? AppColors.questBlue;
         _captionController.text = widget.payload!.textContent ?? '';
       } else {
-        _effectiveMediaPath = widget.payload!.mediaPath;
+        _effectiveMediaPath = widget.payload!.effectiveUploadPath;
         _isVideoMode = widget.payload!.isVideo;
         if (widget.payload!.overlayCaption != null &&
             widget.payload!.overlayCaption!.isNotEmpty) {
@@ -531,9 +531,11 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
                                   }
                                 } else {
                                   updateStatus('Uploading image…');
+                                  final imageBytes =
+                                      widget.payload?.burnedMediaBytes ?? bytes;
                                   mediaUrl =
                                       await MediaServiceGateway.uploadImageBytes(
-                                    bytes,
+                                    imageBytes,
                                     MediaPurpose.feed,
                                   );
                                   if (mediaUrl == null || !mediaUrl.startsWith('http')) {
@@ -597,6 +599,12 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
                           List<dynamic> videosJson = [];
                           bool publishSucceeded = false;
 
+                          final videoOverlaysJson = _isCurrentVideo
+                              ? _effectivePayload.overlayItems
+                                  .map((e) => e.toJson())
+                                  .toList()
+                              : const <Map<String, dynamic>>[];
+
                           try {
                             final res = await supabase.functions.invoke(
                               'publish-experience',
@@ -606,6 +614,7 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
                                 'mux_asset_id': muxAssetId,
                                 'caption': _captionController.text.trim(),
                                 'is_muted': _effectivePayload.isMuted,
+                                'overlay_items': videoOverlaysJson,
                                 'destinations': destinations,
                                 'community_id': _shareToCommunities
                                     ? _selectedCommunity?.id
@@ -728,6 +737,9 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
                                   durationSeconds: 15,
                                   muxPlaybackId: muxPlaybackId,
                                   visibility: 'public',
+                                  overlayItems: _isCurrentVideo
+                                      ? _effectivePayload.overlayItems
+                                      : const [],
                                 );
                                 ref
                                     .read(feedControllerProvider)
@@ -751,6 +763,9 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
                                   muxPlaybackId: muxPlaybackId,
                                   createdAt: DateTime.now(),
                                   isMe: true,
+                                  overlayItems: _isCurrentVideo
+                                      ? _effectivePayload.overlayItems
+                                      : const [],
                                 );
                                 ref
                                     .read(storiesProvider.notifier)

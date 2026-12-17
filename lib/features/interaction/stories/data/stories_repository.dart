@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/storage/local_database_service.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/models/cached_story.dart';
 import 'stories_provider.dart';
 
@@ -17,8 +19,9 @@ abstract class StoriesRepository {
 class SupabaseStoriesRepository implements StoriesRepository {
   final SupabaseClient _client;
   final LocalDatabaseService _localDb;
+  final LocalStorageService? _prefs;
 
-  SupabaseStoriesRepository(this._client, this._localDb);
+  SupabaseStoriesRepository(this._client, this._localDb, [this._prefs]);
 
   @override
   List<StoryItem> getCachedStories() {
@@ -37,14 +40,18 @@ class SupabaseStoriesRepository implements StoriesRepository {
       muxPlaybackId: c.muxPlaybackId,
       localMediaPath: c.localMediaPath,
       isMe: _client.auth.currentUser?.id == c.userId,
+      overlayItems: MediaOverlayItem.listFromJson(c.overlayItemsJson),
     )).toList();
   }
 
   @override
   Future<List<StoryItem>> getStories() async {
+    // Always enforce exact 24h TTL pruning on disk & Drift first
+    await _localDb.pruneExpiredStories();
     final localStories = getCachedStories();
     final List<StoryItem> combined = [];
     final currentUserId = _client.auth.currentUser?.id;
+    bool fetchedFromServer = false;
 
     // 1. Fetch from 'videos' table (where video_type = 'story')
     try {
@@ -76,6 +83,7 @@ class SupabaseStoriesRepository implements StoriesRepository {
           viewsCount: (row['view_count'] as num?)?.toInt() ?? 0,
         ));
       }
+      fetchedFromServer = true;
     } catch (e) {
       debugPrint('[SupabaseStoriesRepository] videos table query note: $e');
     }
@@ -93,26 +101,33 @@ class SupabaseStoriesRepository implements StoriesRepository {
           combined.add(story);
         }
       }
+      fetchedFromServer = true;
     } catch (e) {
       debugPrint('[SupabaseStoriesRepository] stories table query note: $e');
     }
 
-    if (combined.isNotEmpty) {
+    if (fetchedFromServer) {
       final now = DateTime.now();
       final fresh = combined
           .where(
             (s) =>
                 s.createdAt == null ||
-                now.difference(s.createdAt!).inHours < 24,
+                s.createdAt!.add(const Duration(hours: 24)).isAfter(now),
           )
           .map((s) {
-            final existingLocal =
-                _localDb.getCachedStory(s.id)?.localMediaPath;
-            return existingLocal != null
-                ? s.copyWith(localMediaPath: existingLocal)
-                : s;
+            final existing = _localDb.getCachedStory(s.id);
+            final existingLocal = existing?.localMediaPath;
+            return s.copyWith(
+              localMediaPath: existingLocal ?? s.localMediaPath,
+              isSeen: s.isSeen || (existing?.isSeen ?? false),
+            );
           })
           .toList();
+
+      if (fresh.isEmpty) {
+        await _localDb.clearStoryCache();
+        return const [];
+      }
 
       final cachedStories = fresh.map((s) => CachedStory(
         storyId: s.id,
@@ -128,6 +143,7 @@ class SupabaseStoriesRepository implements StoriesRepository {
         expiresAt: (s.createdAt ?? DateTime.now()).add(const Duration(hours: 24)),
         cachedAt: DateTime.now(),
         localMediaPath: s.localMediaPath,
+        overlayItemsJson: MediaOverlayItem.listToJsonString(s.overlayItems),
       )).toList();
 
       await _localDb.cacheStories(cachedStories);
@@ -166,6 +182,8 @@ class SupabaseStoriesRepository implements StoriesRepository {
         expiresAt: created.add(const Duration(hours: 24)),
         cachedAt: DateTime.now(),
         localMediaPath: managedPath,
+        overlayItemsJson:
+            MediaOverlayItem.listToJsonString(updated.overlayItems),
       ),
     ]);
     return updated;
@@ -244,7 +262,14 @@ class SupabaseStoriesRepository implements StoriesRepository {
 
   @override
   Future<void> markAsSeen(String storyId) async {
+    // Always record view locally so the ring dims for this user,
+    // even if Read Receipts are disabled.
     await _localDb.markStorySeen(storyId);
+
+    // Respect the user's Read Receipts privacy setting before notifying remote.
+    final sendRemoteReceipt = _prefs?.readReceipts ?? true;
+    if (!sendRemoteReceipt) return;
+
     if (!storyId.startsWith('s_') && !storyId.startsWith('s')) {
       try {
         await _client
@@ -258,5 +283,6 @@ class SupabaseStoriesRepository implements StoriesRepository {
 
 final storiesRepositoryProvider = Provider<StoriesRepository>((ref) {
   final localDb = ref.watch(localDatabaseProvider);
-  return SupabaseStoriesRepository(Supabase.instance.client, localDb);
+  final prefs = ref.watch(localStorageServiceProvider);
+  return SupabaseStoriesRepository(Supabase.instance.client, localDb, prefs);
 });

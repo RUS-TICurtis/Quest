@@ -28,6 +28,10 @@ class FeedController {
   /// least one rendered frame). This is what truly triggers playback and analytics.
   final ValueNotifier<int> activeIndex = ValueNotifier<int>(0);
 
+  /// True while the very first page of videos is loading so the UI renders a
+  /// spinner instead of flashing an empty state.
+  final ValueNotifier<bool> isInitialLoading = ValueNotifier<bool>(true);
+
   /// True when an URGENT fetch (within [_urgentThreshold] of end) is in flight.
   /// The feed screen listens to this to show a bottom pagination spinner.
   final ValueNotifier<bool> isLoadingMore = ValueNotifier<bool>(false);
@@ -56,9 +60,21 @@ class FeedController {
   FeedController({this.onSilentPrefetch, this.onFetchMore});
 
   void setVideos(List<CreatorVideo> newVideos) {
+    if (_disposed) return;
     videos.value = List.of(newVideos);
     _isFetchingMore = false;
     isLoadingMore.value = false;
+    isInitialLoading.value = false;
+  }
+
+  void setInitialLoadComplete() {
+    if (_disposed) return;
+    isInitialLoading.value = false;
+  }
+
+  void removeVideo(String videoId) {
+    if (_disposed) return;
+    videos.value = videos.value.where((v) => v.id != videoId).toList();
   }
 
   void insertVideoTop(CreatorVideo video) {
@@ -92,17 +108,36 @@ class FeedController {
     videos.value = list;
   }
 
-  void incrementCommentCount(String videoId) {
+  void setLikeState(
+    String videoId, {
+    required bool isLiked,
+    required int likeCount,
+  }) {
+    if (_disposed) return;
+    final list = List<CreatorVideo>.from(videos.value);
+    final idx = list.indexWhere((v) => v.id == videoId);
+    if (idx == -1) return;
+    list[idx] = list[idx].copyWith(isLiked: isLiked, likeCount: likeCount);
+    videos.value = list;
+  }
+
+  void applyCommentCountDelta(String videoId, int delta) {
+    if (_disposed || delta == 0) return;
     final list = List<CreatorVideo>.from(videos.value);
     final idx = list.indexWhere((v) => v.id == videoId);
     if (idx == -1) return;
 
     final video = list[idx];
-    list[idx] = video.copyWith(
-      commentCount: video.commentCount + 1,
-    );
+    final nextCount = (video.commentCount + delta).clamp(0, 1 << 30);
+    list[idx] = video.copyWith(commentCount: nextCount);
     videos.value = list;
   }
+
+  void incrementCommentCount(String videoId) =>
+      applyCommentCountDelta(videoId, 1);
+
+  void decrementCommentCount(String videoId) =>
+      applyCommentCountDelta(videoId, -1);
 
   void incrementShareCount(String videoId) {
     final list = List<CreatorVideo>.from(videos.value);
@@ -160,6 +195,7 @@ class FeedController {
     videos.dispose();
     currentIndex.dispose();
     activeIndex.dispose();
+    isInitialLoading.dispose();
     isLoadingMore.dispose();
   }
 }

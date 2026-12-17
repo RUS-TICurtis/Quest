@@ -1,3 +1,5 @@
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
+
 /// Lightweight Mux & feed video metadata model (persisted in Drift `feed_videos`).
 /// Never stores raw video binaries — streaming uses Mux HLS via `FeedVideoPool`.
 class CachedFeedVideo {
@@ -21,6 +23,7 @@ class CachedFeedVideo {
   int watchProgressMs;
   DateTime cachedAt;
   bool hasSeen;
+  String overlayItemsJson;
 
   CachedFeedVideo({
     required this.videoId,
@@ -43,6 +46,7 @@ class CachedFeedVideo {
     this.watchProgressMs = 0,
     required this.cachedAt,
     this.hasSeen = false,
+    this.overlayItemsJson = '[]',
   });
 
   factory CachedFeedVideo.fromJson(Map<String, dynamic> v) {
@@ -67,6 +71,9 @@ class CachedFeedVideo {
       durationSeconds: (v['duration_seconds'] as int?) ?? 0,
       aspectRatio: (v['aspect_ratio'] as num?)?.toDouble(),
       cachedAt: DateTime.now(),
+      overlayItemsJson: MediaOverlayItem.listToJsonString(
+        MediaOverlayItem.listFromJson(v['overlay_items']),
+      ),
     );
   }
 }

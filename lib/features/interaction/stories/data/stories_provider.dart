@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/utils/time_utils.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'stories_repository.dart';
+import 'story_prefetch_service.dart';
 
 class StoryItem {
   final String id;
@@ -26,6 +29,7 @@ class StoryItem {
   final String? localMediaPath;
   final bool isMe;
   final int viewsCount;
+  final List<MediaOverlayItem> overlayItems;
 
   StoryItem({
     required this.id,
@@ -47,6 +51,7 @@ class StoryItem {
     this.localMediaPath,
     this.isMe = false,
     this.viewsCount = 0,
+    this.overlayItems = const [],
   });
 
   StoryItem copyWith({
@@ -69,6 +74,7 @@ class StoryItem {
     String? localMediaPath,
     bool? isMe,
     int? viewsCount,
+    List<MediaOverlayItem>? overlayItems,
   }) {
     return StoryItem(
       id: id ?? this.id,
@@ -90,6 +96,7 @@ class StoryItem {
       localMediaPath: localMediaPath ?? this.localMediaPath,
       isMe: isMe ?? this.isMe,
       viewsCount: viewsCount ?? this.viewsCount,
+      overlayItems: overlayItems ?? this.overlayItems,
     );
   }
 
@@ -150,6 +157,9 @@ class StoryItem {
       videoUrl: rawVideoUrl?.toString(),
       isMe: isUserOwner,
       viewsCount: (json['viewsCount'] ?? json['views_count'] as int?) ?? 0,
+      overlayItems: MediaOverlayItem.listFromJson(
+        json['overlay_items'] ?? json['overlayItems'],
+      ),
     );
   }
 
@@ -180,6 +190,7 @@ class StoryItem {
       'videoUrl': videoUrl,
       'isMe': isMe,
       'viewsCount': viewsCount,
+      'overlay_items': overlayItems.map((e) => e.toJson()).toList(),
     };
   }
 
@@ -208,20 +219,27 @@ class StoriesNotifier extends AsyncNotifier<List<StoryItem>> {
   @override
   Future<List<StoryItem>> build() async {
     _repository = ref.watch(storiesRepositoryProvider);
+    final prefetcher = ref.read(storyPrefetchServiceProvider);
     final cached = _repository.getCachedStories();
     if (cached.isNotEmpty) {
+      unawaited(prefetcher.prefetchFeedStories(cached));
       // Instant display + background refresh
       Future.microtask(() async {
         try {
           final fresh = await _repository.getStories();
+          state = AsyncData(fresh);
           if (fresh.isNotEmpty) {
-            state = AsyncData(fresh);
+            unawaited(prefetcher.prefetchFeedStories(fresh));
           }
         } catch (_) {}
       });
       return cached;
     }
-    return _repository.getStories();
+    final fresh = await _repository.getStories();
+    if (fresh.isNotEmpty) {
+      unawaited(prefetcher.prefetchFeedStories(fresh));
+    }
+    return fresh;
   }
 
   Future<void> addStory(StoryItem newStory) async {

@@ -9,6 +9,7 @@ import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/quest_backup_service.dart';
 import 'package:quest/core/storage/quest_garbage_collector.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
+import 'package:quest/core/video/feed_video_pool.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/settings/presentation/widgets/storage_breakdown_card.dart';
 
@@ -101,6 +102,7 @@ class _StorageManagerScreenState extends ConsumerState<StorageManagerScreen> {
 
     final gc = ref.read(questGarbageCollectorProvider);
     final localDb = ref.read(localDatabaseProvider);
+    ref.read(feedVideoPoolProvider.notifier).clearAll();
     final reclaimed = await gc.clearTemporaryCaches();
     await localDb.clearFeedVideoCache();
     await localDb.clearStoryCache();

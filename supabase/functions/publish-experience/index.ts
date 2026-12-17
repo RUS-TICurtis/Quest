@@ -33,6 +33,7 @@ serve(async (req) => {
     const destinations = Array.isArray(body.destinations) ? body.destinations : [];
     const communityId = body.community_id;
     const questId = body.quest_id;
+    const overlayItems = Array.isArray(body.overlay_items) ? body.overlay_items : [];
 
     const insertPayloads = [];
 
@@ -51,6 +52,7 @@ serve(async (req) => {
       description: caption,
       duration_seconds: body.duration_seconds || 15,
       quest_id: questId || null,
+      overlay_items: overlayItems,
     };
 
     if (destinations.includes('feed')) {

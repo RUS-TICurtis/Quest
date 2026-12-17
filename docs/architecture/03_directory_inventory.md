@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-12_
+_Last Modified: 2026-12-17_
 
 ## 3. Directory & File Inventory (Exhaustive)
 
@@ -125,14 +125,30 @@ Quest/
 │       │   │       ├── user_search_screen.dart         # Finishd-styled glassmorphic Global Search screen
 │       │   │       └── widgets/
 │       │   │           └── discover_components.dart    # Search cards, chips & trending widgets
+│       │   ├── comments/
+│       │   │   ├── data/
+│       │   │   │   ├── comment_models.dart             # CommentTarget, CommentItem, keyset CommentCursor
+│       │   │   │   ├── comments_controller.dart        # Family Riverpod controller (optimistic CRUD/pin/hide)
+│       │   │   │   └── comments_repository.dart        # Unified RPC & Supabase comments/likes repository
+│       │   │   └── presentation/
+│       │   │       └── widgets/
+│       │   │           ├── comment_bottom_sheet.dart   # Draggable 2-tier comment sheet (Videos + Community Posts)
+│       │   │           ├── comment_composer_bar.dart   # Keyboard-aware composer, reply banner, locked state
+│       │   │           ├── comment_node_item.dart      # Comment row with creator badge, heart, pin/hide/delete
+│       │   │           ├── comment_text_span_builder.dart # @mention & #tag highlighting, plain-text URLs
+│       │   │           └── comment_thread_block.dart   # Parent + preview/expanded 2nd-tier replies
 │       │   ├── feed/
-│       │   │   ├── controller/
-│       │   │   │   └── feed_controller.dart            # PageController & index state
 │       │   │   ├── data/
 │       │   │   │   ├── feed_provider.dart              # Feed videos stream & engagement state
-│       │   │   │   └── feed_repository.dart            # Supabase videos table queries
+│       │   │   │   └── feed_repository.dart            # Supabase videos & reactions queries
 │       │   │   └── presentation/
-│       │   │       └── feed_screen.dart                # Fullscreen vertical TikTok-style video feed
+│       │   │       ├── controller/
+│       │   │       │   └── feed_controller.dart        # PageController, initial load & index state
+│       │   │       ├── feed_screen.dart                # Fullscreen vertical TikTok-style video feed
+│       │   │       └── widgets/
+│       │   │           ├── feed_action_rail.dart       # Creator avatar, DM badge, heart, comment, share, more
+│       │   │           ├── feed_creator_overlay.dart   # Creator handle, views, title & expandable caption
+│       │   │           └── feed_options_sheet.dart     # Copy link, profile, DM, report & delete sheet
 │       │   ├── home/
 │       │   │   ├── data/
 │       │   │   │   ├── stories_provider.dart           # Story models, state notifier & active stories

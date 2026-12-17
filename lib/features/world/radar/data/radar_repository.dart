@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'beacon_model.dart';
+import 'radar_map_models.dart';
 import 'radar_provider.dart';
 
 abstract class RadarRepository {
@@ -9,6 +11,24 @@ abstract class RadarRepository {
   Future<List<BeaconModel>> getActiveBeacons({String? hubId});
   Future<void> createBeacon(BeaconModel beacon);
   Future<void> joinBeacon(String beaconId, String userId, String userAvatar);
+  Future<void> upsertUserLocation({
+    required double lat,
+    required double lng,
+    double? accuracyMeters,
+    double? heading,
+    double? speedMps,
+    required RadarVisibilityMode visibilityMode,
+    DateTime? ghostUntil,
+    required bool isFuzzy,
+    String? statusEmoji,
+    String? statusText,
+  });
+  Future<List<RadarMapUser>> fetchViewportUsers({
+    required double swLat,
+    required double swLng,
+    required double neLat,
+    required double neLng,
+  });
 }
 
 class SupabaseRadarRepository implements RadarRepository {
@@ -172,6 +192,78 @@ class SupabaseRadarRepository implements RadarRepository {
         'p_user_avatar': userAvatar,
       });
     } catch (_) {}
+  }
+
+  @override
+  Future<void> upsertUserLocation({
+    required double lat,
+    required double lng,
+    double? accuracyMeters,
+    double? heading,
+    double? speedMps,
+    required RadarVisibilityMode visibilityMode,
+    DateTime? ghostUntil,
+    required bool isFuzzy,
+    String? statusEmoji,
+    String? statusText,
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || userId.isEmpty) return;
+
+    try {
+      await _supabase.from('user_locations').upsert({
+        'user_id': userId,
+        'geom': 'SRID=4326;POINT($lng $lat)',
+        'accuracy_meters': accuracyMeters,
+        'heading': heading,
+        'speed_mps': speedMps,
+        'visibility_mode': visibilityMode.dbValue,
+        'ghost_until': ghostUntil?.toUtc().toIso8601String(),
+        'is_fuzzy': isFuzzy,
+        'status_emoji': (statusEmoji != null && statusEmoji.isNotEmpty)
+            ? statusEmoji
+            : null,
+        'status_text': (statusText != null && statusText.isNotEmpty)
+            ? statusText
+            : null,
+        'expires_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(hours: 8))
+            .toIso8601String(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    } catch (e) {
+      debugPrint('[SupabaseRadarRepository] upsertUserLocation notice: $e');
+    }
+  }
+
+  @override
+  Future<List<RadarMapUser>> fetchViewportUsers({
+    required double swLat,
+    required double swLng,
+    required double neLat,
+    required double neLng,
+  }) async {
+    try {
+      final res = await _supabase.rpc(
+        'get_radar_viewport',
+        params: {
+          'p_sw_lat': swLat,
+          'p_sw_lng': swLng,
+          'p_ne_lat': neLat,
+          'p_ne_lng': neLng,
+        },
+      );
+      if (res is Map && res['users'] is List) {
+        return (res['users'] as List)
+            .whereType<Map>()
+            .map((e) => RadarMapUser.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('[SupabaseRadarRepository] fetchViewportUsers notice: $e');
+    }
+    return const [];
   }
 }
 
