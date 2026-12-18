@@ -79,70 +79,20 @@ class CollapsedStoriesMiniStack extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final allStories = ref.watch(storiesProvider).value ?? const <StoryItem>[];
-    final currentUser = ref.watch(userProvider).value;
     final hidden = _readHiddenAuthors(ref);
     final groups = StoryAuthorGroup.groupOthers(
       allStories,
       hiddenAuthors: hidden,
     );
-    final unviewed = groups.where((g) => g.hasUnviewed).take(3).toList();
-    final preview = unviewed.isNotEmpty ? unviewed : groups.take(3).toList();
+    final unviewed = groups.where((g) => g.hasUnviewed).take(4).toList();
+    final preview = unviewed.isNotEmpty ? unviewed : groups.take(4).toList();
+
+    // Collapsed state shows other users' stories only; hide when none exist.
+    if (preview.isEmpty) return const SizedBox.shrink();
 
     final colors = context.colors;
     const double avatarSize = 26;
     const double overlapStep = 17;
-
-    // Fallback: when no friend stories exist yet, show a clean single avatar
-    // ring so the user can still tap to expand My Story +.
-    if (preview.isEmpty) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTapToggle();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: avatarSize,
-                height: avatarSize,
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: isExpanded
-                        ? colors.questBlue
-                        : colors.textMuted.withValues(alpha: 0.45),
-                    width: 1.5,
-                  ),
-                ),
-                child: ClipOval(
-                  child: AppAvatar(
-                    name: currentUser?.name ?? 'You',
-                    avatarUrl: currentUser?.avatarUrl,
-                    radius: 11,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              AnimatedRotation(
-                turns: isExpanded ? 0.5 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: Icon(
-                  LucideIcons.chevronDown,
-                  size: 13,
-                  color: colors.textMuted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     final totalWidth = avatarSize + (preview.length - 1) * overlapStep;
 
     return GestureDetector(
@@ -153,54 +103,39 @@ class CollapsedStoriesMiniStack extends ConsumerWidget {
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: totalWidth,
-              height: avatarSize,
-              child: Stack(
-                children: List.generate(preview.length, (i) {
-                  final g = preview[i];
-                  return Positioned(
-                    left: i * overlapStep,
-                    child: Container(
-                      width: avatarSize,
-                      height: avatarSize,
-                      padding: const EdgeInsets.all(1.6),
-                      decoration: BoxDecoration(
-                        color: colors.background,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: g.hasUnviewed
-                              ? colors.questBlue
-                              : colors.textMuted.withValues(alpha: 0.35),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: ClipOval(
-                        child: AppAvatar(
-                          name: g.authorName,
-                          avatarUrl: g.authorAvatar,
-                          radius: 10.5,
-                        ),
-                      ),
+        child: SizedBox(
+          width: totalWidth,
+          height: avatarSize,
+          child: Stack(
+            children: List.generate(preview.length, (i) {
+              final g = preview[i];
+              return Positioned(
+                left: i * overlapStep,
+                child: Container(
+                  width: avatarSize,
+                  height: avatarSize,
+                  padding: const EdgeInsets.all(1.6),
+                  decoration: BoxDecoration(
+                    color: colors.background,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: g.hasUnviewed
+                          ? colors.questBlue
+                          : colors.textMuted.withValues(alpha: 0.35),
+                      width: 1.5,
                     ),
-                  );
-                }),
-              ),
-            ),
-            const SizedBox(width: 4),
-            AnimatedRotation(
-              turns: isExpanded ? 0.5 : 0.0,
-              duration: const Duration(milliseconds: 180),
-              child: Icon(
-                LucideIcons.chevronDown,
-                size: 13,
-                color: colors.textMuted,
-              ),
-            ),
-          ],
+                  ),
+                  child: ClipOval(
+                    child: AppAvatar(
+                      name: g.authorName,
+                      avatarUrl: g.authorAvatar,
+                      radius: 10.5,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
         ),
       ),
     );
@@ -264,7 +199,7 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
       curve: Curves.easeOutCubic,
       child: widget.expanded
           ? SizedBox(
-              height: 78,
+              height: 82,
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 scrollDirection: Axis.horizontal,
@@ -315,7 +250,7 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
             }
           : null,
       child: SizedBox(
-        width: 58,
+        width: 60,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -336,15 +271,15 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
                   child: AppAvatar(
                     name: currentUser?.name ?? 'You',
                     avatarUrl: currentUser?.avatarUrl,
-                    radius: 23,
+                    radius: 25,
                   ),
                 ),
                 Positioned(
                   right: -1,
                   bottom: -1,
                   child: Container(
-                    width: 18,
-                    height: 18,
+                    width: 17,
+                    height: 17,
                     decoration: BoxDecoration(
                       color: colors.questBlue,
                       shape: BoxShape.circle,
@@ -352,14 +287,14 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
                     ),
                     child: Icon(
                       hasMy ? LucideIcons.camera : LucideIcons.plus,
-                      size: 10.5,
+                      size: 10,
                       color: Colors.white,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               'My Story',
               maxLines: 1,
@@ -414,7 +349,7 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
         );
       },
       child: SizedBox(
-        width: 58,
+        width: 60,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -432,10 +367,10 @@ class _TelegramStoriesShelfState extends ConsumerState<TelegramStoriesShelf> {
               child: AppAvatar(
                 name: group.authorName,
                 avatarUrl: group.authorAvatar,
-                radius: 23,
+                radius: 25,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               group.authorName,
               maxLines: 1,

@@ -1,5 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:quest/features/interaction/explore/presentation/games/explore_games_section.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,8 +69,13 @@ class ExploreScreen extends ConsumerWidget {
                 
                 // Hero Slideshow Section
                 DiscoverHeroSlideshow(items: heroItems),
-                
-                const SizedBox(height: 32),
+
+                const SizedBox(height: 24),
+
+                // Mini-Games (Tic-Tac-Toe, Truth or Dare)
+                const ExploreGamesSection(),
+
+                const SizedBox(height: 24),
 
                 // Quick Actions (Horizontal Chips)
                 SingleChildScrollView(

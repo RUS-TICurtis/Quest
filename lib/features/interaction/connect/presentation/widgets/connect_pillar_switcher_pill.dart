@@ -52,12 +52,14 @@ class ConnectPillarSwitcherPill extends StatelessWidget {
               final showUnread =
                   pillar == ConnectPillar.chats && unreadChatsCount > 0;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onSelect(pillar.index);
-                },
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onSelect(pillar.index);
+                  },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
@@ -116,6 +118,7 @@ class ConnectPillarSwitcherPill extends StatelessWidget {
                       ],
                     ],
                   ),
+                ),
                 ),
               );
             }).toList(),

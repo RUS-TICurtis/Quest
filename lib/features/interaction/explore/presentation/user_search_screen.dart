@@ -1,5 +1,4 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,33 +71,12 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
 
     return Scaffold(
       backgroundColor: context.colors.background,
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(154),
-        child: ClipRRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              color: (isDark ? context.colors.background : Colors.white)
-                  .withValues(alpha: 0.82),
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    _buildSearchHeader(context, isDark),
-                    _buildTabBar(context),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
+            _buildSearchHeader(context, isDark),
+            _buildTabBar(context),
             // Sub-bar for archetype filtering when Users tab is selected
             if (_tabController.index == 1) _buildArchetypeChips(searchState),
             Expanded(
@@ -126,19 +104,33 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
   }
 
   Widget _buildSearchHeader(BuildContext context, bool isDark) {
+    final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 10),
       child: Row(
         children: [
+          IconButton(
+            tooltip: 'Back',
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              _dismissKeyboard();
+              Navigator.of(context).pop();
+            },
+            icon: Icon(
+              LucideIcons.arrowLeft,
+              color: colors.textPrimary,
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: 2),
           Expanded(
             child: Container(
-              height: 48,
+              height: 44,
               decoration: BoxDecoration(
-                color: (isDark ? Colors.white : Colors.black)
-                    .withValues(alpha: isDark ? 0.08 : 0.05),
-                borderRadius: BorderRadius.circular(16),
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: context.colors.border.withValues(alpha: 0.6),
+                  color: colors.border.withValues(alpha: 0.7),
                   width: 1,
                 ),
               ),
@@ -148,8 +140,8 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
                   children: [
                     Icon(
                       LucideIcons.search,
-                      size: 20,
-                      color: context.colors.questBlue,
+                      size: 18,
+                      color: colors.questBlue,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -158,23 +150,30 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
                         controller: _searchController,
                         focusNode: _searchFocusNode,
                         autofocus: true,
+                        showCursor: true,
+                        cursorColor: colors.questBlue,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w500,
-                          color: context.colors.textPrimary,
+                          color: colors.textPrimary,
                         ),
                         decoration: InputDecoration(
                           hintText: "Search users, quests, events...",
                           hintStyle: TextStyle(
                             fontSize: 14,
-                            color: context.colors.textMuted,
+                            color: colors.textMuted,
                           ),
+                          filled: false,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
                           isDense: true,
                           contentPadding:
-                              const EdgeInsets.symmetric(vertical: 12),
+                              const EdgeInsets.symmetric(vertical: 10),
                         ),
                         onChanged: (value) {
+                          setState(() {});
                           ref
                               .read(globalSearchProvider.notifier)
                               .onQueryChanged(value);
@@ -186,6 +185,7 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
                         onTap: () {
                           HapticFeedback.lightImpact();
                           _searchController.clear();
+                          setState(() {});
                           ref
                               .read(globalSearchProvider.notifier)
                               .clearSearch();
@@ -193,38 +193,18 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
                         child: Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            color: context.colors.textMuted
-                                .withValues(alpha: 0.2),
+                            color: colors.textMuted.withValues(alpha: 0.2),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             LucideIcons.x,
-                            size: 16,
-                            color: context.colors.textSecondary,
+                            size: 14,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ),
                   ],
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () {
-              HapticFeedback.mediumImpact();
-              _dismissKeyboard();
-              Navigator.of(context).pop();
-            },
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            ),
-            child: Text(
-              "Close",
-              style: TextStyle(
-                color: context.colors.textSecondary,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
               ),
             ),
           ),
@@ -234,48 +214,48 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
   }
 
   Widget _buildTabBar(BuildContext context) {
-    return Container(
-      height: 42,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      decoration: BoxDecoration(
-        color: context.colors.card.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: context.colors.border.withValues(alpha: 0.4),
-        ),
-      ),
-      child: TabBar(
-        controller: _tabController,
-        indicatorSize: TabBarIndicatorSize.tab,
-        dividerColor: Colors.transparent,
-        indicator: BoxDecoration(
-          color: context.colors.questBlue,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: context.colors.questBlue.withValues(alpha: 0.4),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+    final colors = context.colors;
+    return Center(
+      child: IntrinsicWidth(
+        child: Container(
+          height: 38,
+          margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.border),
+          ),
+          child: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.center,
+            indicatorSize: TabBarIndicatorSize.tab,
+            dividerColor: Colors.transparent,
+            indicator: BoxDecoration(
+              color: colors.questBlue,
+              borderRadius: BorderRadius.circular(16),
             ),
-          ],
+            labelColor: Colors.white,
+            unselectedLabelColor: colors.textMuted,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+            unselectedLabelStyle: const TextStyle(
+              fontWeight: FontWeight.w500,
+              fontSize: 12,
+            ),
+            tabs: const [
+              Tab(height: 32, text: 'All'),
+              Tab(height: 32, text: 'Users'),
+              Tab(height: 32, text: 'Quests'),
+              Tab(height: 32, text: 'Events'),
+              Tab(height: 32, text: 'Guilds'),
+            ],
+          ),
         ),
-        labelColor: Colors.white,
-        unselectedLabelColor: context.colors.textMuted,
-        labelStyle: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-        ),
-        unselectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.w500,
-          fontSize: 12,
-        ),
-        tabs: const [
-          Tab(text: "ALL"),
-          Tab(text: "USERS"),
-          Tab(text: "QUESTS"),
-          Tab(text: "EVENTS"),
-          Tab(text: "GUILDS"),
-        ],
       ),
     );
   }

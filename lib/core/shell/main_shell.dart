@@ -100,11 +100,8 @@ class _MainShellState extends ConsumerState<MainShell> {
         HapticFeedback.selectionClick();
         ref.read(connectSwitcherPillOpenProvider.notifier).toggle();
       } else {
-        // First tap opens Connect directly to Chats.
+        // Return to the last active Connect pillar (Chats, Guilds, Events, or Radar).
         ref.read(connectSwitcherPillOpenProvider.notifier).close();
-        ref
-            .read(connectActiveTabProvider.notifier)
-            .select(ConnectPillar.chats.index);
         context.go(_tabRoutes[index]);
       }
       return;
@@ -121,6 +118,16 @@ class _MainShellState extends ConsumerState<MainShell> {
       context.go(_tabRoutes[3]);
     }
     ref.read(connectSwitcherPillOpenProvider.notifier).open();
+  }
+
+  void _onVerticalStep(BuildContext context, int index, int delta) {
+    if (index != 3) return;
+    if (_selectedIndex(context) != 3) {
+      context.go(_tabRoutes[3]);
+    }
+    HapticFeedback.selectionClick();
+    ref.read(connectSwitcherPillOpenProvider.notifier).close();
+    ref.read(connectActiveTabProvider.notifier).step(delta);
   }
 
   @override
@@ -140,7 +147,22 @@ class _MainShellState extends ConsumerState<MainShell> {
         idx == 3 && ref.watch(connectSwitcherPillOpenProvider);
 
     Widget wrapWithConnectPillOverlay(Widget content, {required bool isWide}) {
-      return Stack(
+      return Shortcuts(
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+        },
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            DismissIntent: CallbackAction<DismissIntent>(
+              onInvoke: (_) {
+                if (isConnectPillOpen) {
+                  ref.read(connectSwitcherPillOpenProvider.notifier).close();
+                }
+                return null;
+              },
+            ),
+          },
+          child: Stack(
         children: [
           content,
           if (isConnectPillOpen)
@@ -185,6 +207,8 @@ class _MainShellState extends ConsumerState<MainShell> {
             ),
           ),
         ],
+      ),
+        ),
       );
     }
 
@@ -326,6 +350,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               currentIndex: idx,
               onTap: (i) => _onTap(context, i),
               onLongPress: (i) => _onLongPress(context, i),
+              onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
                   icon: Icons.home_outlined,

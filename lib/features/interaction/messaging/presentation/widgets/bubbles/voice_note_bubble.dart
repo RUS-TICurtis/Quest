@@ -12,12 +12,14 @@ class VoiceNoteBubble extends ConsumerStatefulWidget {
   final int durationSeconds;
   final bool isMe;
   final String? mediaUrl;
+  final int? fileSizeBytes;
 
   const VoiceNoteBubble({
     super.key,
     required this.durationSeconds,
     required this.isMe,
     this.mediaUrl,
+    this.fileSizeBytes,
   });
 
   @override
@@ -27,12 +29,12 @@ class VoiceNoteBubble extends ConsumerStatefulWidget {
 class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
   String? _localPath;
   bool _isDownloading = false;
-  bool _downloadFailed = false;
+  bool _cancelled = false;
 
   @override
   void initState() {
     super.initState();
-    _prepareAudio();
+    _checkLocalCache();
   }
 
   @override
@@ -40,32 +42,39 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.mediaUrl != widget.mediaUrl) {
       _localPath = null;
-      _downloadFailed = false;
-      _prepareAudio();
+      _isDownloading = false;
+      _cancelled = false;
+      _checkLocalCache();
     }
   }
 
-  Future<void> _prepareAudio() async {
+  static const int _autoDownloadLimitBytes = 1024 * 1024; // 1 MB
+
+  Future<void> _checkLocalCache() async {
     final url = widget.mediaUrl;
     if (url == null || url.isEmpty) return;
 
     final isRemote = url.startsWith('http://') || url.startsWith('https://');
-    if (!isRemote) {
+    if (!isRemote || kIsWeb || widget.isMe) {
+      // Sender's own voice note or local file: ready to play immediately.
       if (mounted) setState(() => _localPath = url);
       return;
     }
 
-    if (kIsWeb) {
-      if (mounted) setState(() => _localPath = url);
-      return;
+    // Receiver: auto-download in background if <= 1 MB (or size unknown).
+    final size = widget.fileSizeBytes;
+    if (size == null || size <= _autoDownloadLimitBytes) {
+      await _startDownload();
     }
+  }
 
-    if (_isDownloading) return;
+  Future<void> _startDownload() async {
+    final url = widget.mediaUrl;
+    if (url == null || url.isEmpty || _isDownloading) return;
+
+    _cancelled = false;
     if (mounted) {
-      setState(() {
-        _isDownloading = true;
-        _downloadFailed = false;
-      });
+      setState(() => _isDownloading = true);
     }
 
     try {
@@ -77,22 +86,31 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
         ownerId: 'vn_${url.hashCode.abs()}',
         preferredExtension: '.m4a',
       );
-      if (record != null) {
-        if (mounted) setState(() => _localPath = record.localPath);
-      } else {
-        if (mounted) setState(() => _downloadFailed = true);
+      if (_cancelled) return;
+      if (record != null && mounted) {
+        setState(() => _localPath = record.localPath);
       }
     } catch (e) {
-      debugPrint('[VoiceNoteBubble] Prepare error: $e');
-      if (mounted) setState(() => _downloadFailed = true);
+      debugPrint('[VoiceNoteBubble] Download error: $e');
     } finally {
-      if (mounted) setState(() => _isDownloading = false);
+      if (mounted) {
+        setState(() => _isDownloading = false);
+      }
     }
   }
 
+  void _cancelDownload() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _cancelled = true;
+      _isDownloading = false;
+    });
+  }
+
   String _formatDuration(int seconds) {
-    final m = (seconds ~/ 60).toString().padLeft(1, '0');
-    final s = (seconds % 60).toString().padLeft(2, '0');
+    final safe = seconds < 0 ? 0 : seconds;
+    final m = (safe ~/ 60).toString().padLeft(1, '0');
+    final s = (safe % 60).toString().padLeft(2, '0');
     return '$m:$s';
   }
 
@@ -123,33 +141,81 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
     }
 
     final fg = widget.isMe ? Colors.white : context.colors.textPrimary;
+    final accent = widget.isMe ? Colors.white : context.colors.questBlue;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (_isDownloading)
-          SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-          )
-        else
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              _prepareAudio();
-            },
-            child: Icon(
-              _downloadFailed || widget.mediaUrl != null
-                  ? LucideIcons.download
-                  : LucideIcons.play,
-              size: 18,
-              color: fg,
+        GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            if (_isDownloading) {
+              _cancelDownload();
+            } else {
+              _startDownload();
+            }
+          },
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: accent.withValues(alpha: widget.isMe ? 0.22 : 0.14),
+                  ),
+                ),
+                if (_isDownloading) ...[
+                  SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: accent,
+                    ),
+                  ),
+                  Icon(LucideIcons.x, size: 16, color: accent),
+                ] else ...[
+                  Icon(LucideIcons.play, size: 16, color: accent),
+                  Positioned(
+                    right: 2,
+                    bottom: 2,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: widget.isMe
+                            ? context.colors.questBlue
+                            : context.colors.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: accent, width: 1),
+                      ),
+                      child: Icon(
+                        LucideIcons.arrowDown,
+                        size: 8.5,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-        const SizedBox(width: 8),
+        ),
+        const SizedBox(width: 10),
         Text(
-          _isDownloading ? 'Downloading...' : _formatDuration(widget.durationSeconds),
-          style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600),
+          _isDownloading
+              ? 'Downloading...'
+              : _formatDuration(widget.durationSeconds),
+          style: TextStyle(
+            color: fg,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );

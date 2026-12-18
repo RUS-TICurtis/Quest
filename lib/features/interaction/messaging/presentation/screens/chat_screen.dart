@@ -104,6 +104,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Timer? _draftDebounce;
   bool _isTypingLocal = false;
   bool _draftHydrated = false;
+  bool _isScrolledUp = false;
+  int _unreadWhileScrolledUp = 0;
+  int _lastKnownMessageCount = 0;
+  bool _showAiSuggestions = false;
   late final ChatNotifier _chatNotifier;
 
   @override
@@ -124,7 +128,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _onScrollPagination() {
-    if (_isLoadingOlder || !_hasMoreOlder || !_scrollController.hasClients) return;
+    if (!_scrollController.hasClients) return;
+    final scrolledUp = _scrollController.position.pixels > 160;
+    if (scrolledUp != _isScrolledUp || (!scrolledUp && _unreadWhileScrolledUp > 0)) {
+      if (mounted) {
+        setState(() {
+          _isScrolledUp = scrolledUp;
+          if (!scrolledUp) _unreadWhileScrolledUp = 0;
+        });
+      }
+    }
+    if (_isLoadingOlder || !_hasMoreOlder) return;
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 80) {
       _loadOlderMessages();
@@ -992,22 +1006,167 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 thread.pinnedMessageText!.isNotEmpty)
               _buildPinnedHeaderBanner(thread.pinnedMessageText!),
 
-            // Messages list with Telegram bubble styling & grouping
+            // Messages list with Telegram bubble styling & grouping +
+            // WhatsApp/Telegram scroll-to-bottom chevron with unread badge
             Expanded(
-              child: _buildMessagesListView(thread),
-            ),
+              child: Builder(
+                builder: (context) {
+                  final count = thread.messages.length;
+                  if (_lastKnownMessageCount > 0 &&
+                      count > _lastKnownMessageCount &&
+                      _isScrolledUp) {
+                    final delta = count - _lastKnownMessageCount;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) {
+                        setState(() => _unreadWhileScrolledUp += delta);
+                      }
+                    });
+                  }
+                  _lastKnownMessageCount = count;
 
-            // AI Suggestion Chips (if available)
-            if (isAi && thread.aiSuggestions.isNotEmpty)
-              AiSuggestionsBar(
-                suggestions: thread.aiSuggestions,
-                onSuggestionSelected: (prompt) {
-                  ref
-                      .read(chatProvider.notifier)
-                      .sendMessage(threadId: _activeThreadId, text: prompt);
-                  _scrollToBottom();
+                  return Stack(
+                    children: [
+                      _buildMessagesListView(thread),
+                      if (_isScrolledUp)
+                        Positioned(
+                          right: 12,
+                          bottom: 12,
+                          child: GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _unreadWhileScrolledUp = 0);
+                              _scrollToBottom();
+                            },
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: context.colors.surface,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: context.colors.border,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.chevronDown,
+                                    size: 20,
+                                    color: context.colors.textPrimary,
+                                  ),
+                                ),
+                                if (_unreadWhileScrolledUp > 0)
+                                  Positioned(
+                                    top: -6,
+                                    right: -2,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.colors.questBlue,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        _unreadWhileScrolledUp > 99
+                                            ? '99+'
+                                            : '$_unreadWhileScrolledUp',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
                 },
               ),
+            ),
+
+            // AI Suggestion Chips: visible on fresh chat, collapsed behind a
+            // toggle arrow once the conversation is ongoing
+            if (isAi && thread.aiSuggestions.isNotEmpty) ...[
+              if (thread.messages.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12, bottom: 4),
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(
+                          () => _showAiSuggestions = !_showAiSuggestions,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.colors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: context.colors.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.sparkles,
+                              size: 12,
+                              color: context.colors.questBlue,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Suggestions',
+                              style: TextStyle(
+                                color: context.colors.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Icon(
+                              _showAiSuggestions
+                                  ? LucideIcons.chevronDown
+                                  : LucideIcons.chevronUp,
+                              size: 13,
+                              color: context.colors.textMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (thread.messages.isEmpty || _showAiSuggestions)
+                AiSuggestionsBar(
+                  suggestions: thread.aiSuggestions,
+                  onSuggestionSelected: (prompt) {
+                    ref
+                        .read(chatProvider.notifier)
+                        .sendMessage(threadId: _activeThreadId, text: prompt);
+                    _scrollToBottom();
+                  },
+                ),
+            ],
 
             // Active Reply Preview Banner
             if (_replyingMessage != null)
@@ -1078,11 +1237,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   );
                 },
               ),
-
-            if (isAi &&
-                (ref.watch(isPeerTypingProvider(_activeThreadId)).value ??
-                    false))
-              const CortexTypingBubble(),
 
             if (thread.isChannel && !thread.canSendMessages)
               ChannelReadOnlyFooter(
@@ -1362,6 +1516,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       itemCount: messages.length + (isPeerTyping ? 1 : 0),
       itemBuilder: (context, index) {
         if (isPeerTyping && index == 0) {
+          if (thread.isAiGuide) {
+            return const CortexTypingBubble();
+          }
           return Align(
             alignment: Alignment.centerLeft,
             child: Container(

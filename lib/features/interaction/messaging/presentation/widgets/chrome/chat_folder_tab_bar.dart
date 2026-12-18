@@ -8,8 +8,7 @@ enum ChatFolder {
   all('All'),
   direct('Direct'),
   groups('Groups'),
-  channels('Channels'),
-  bots('Bots');
+  channels('Channels');
 
   final String label;
   const ChatFolder(this.label);
@@ -25,8 +24,6 @@ enum ChatFolder {
         return t.isGroup;
       case ChatFolder.channels:
         return t.isChannel;
-      case ChatFolder.bots:
-        return t.isAiCoach;
     }
   }
 }
@@ -77,65 +74,79 @@ class ChatFolderTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: colors.background,
-        border: Border(
-          bottom: BorderSide(color: colors.border.withValues(alpha: 0.45)),
-        ),
-      ),
-      child: TabBar(
-        controller: controller,
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        dividerColor: Colors.transparent,
-        indicatorColor: colors.questBlue,
-        indicatorWeight: 2.5,
-        indicatorSize: TabBarIndicatorSize.label,
-        labelColor: colors.questBlue,
-        unselectedLabelColor: colors.textMuted,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 12),
-        labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        unselectedLabelStyle:
-            const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-        onTap: (_) => HapticFeedback.selectionClick(),
-        tabs: ChatFolder.values.map((folder) {
-          final stats = ChatFolderUnreadStats.compute(folder, threads);
-          return Tab(
-            height: 38,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(folder.label),
-                if (stats.unreadChats > 0) ...[
-                  const SizedBox(width: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5.5,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: stats.hasUnmutedUnread
-                          ? colors.questBlue
-                          : colors.textMuted.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      stats.unreadChats > 99 ? '99+' : '${stats.unreadChats}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: [FontFeature.tabularFigures()],
+    return Center(
+      child: IntrinsicWidth(
+        child: Container(
+          height: 38,
+          margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.border),
+          ),
+          child: TabBar(
+          controller: controller,
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
+          dividerColor: Colors.transparent,
+          indicatorSize: TabBarIndicatorSize.tab,
+          indicator: BoxDecoration(
+            color: colors.questBlue,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          labelColor: Colors.white,
+          unselectedLabelColor: colors.textMuted,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+          labelStyle: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+          onTap: (_) => HapticFeedback.selectionClick(),
+          tabs: ChatFolder.values.map((folder) {
+            final stats = ChatFolderUnreadStats.compute(folder, threads);
+            return Tab(
+              height: 32,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(folder.label),
+                  if (stats.unreadChats > 0) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: stats.hasUnmutedUnread
+                            ? colors.crimson
+                            : colors.textMuted.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        stats.unreadChats > 99
+                            ? '99+'
+                            : '${stats.unreadChats}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-          );
-        }).toList(),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
       ),
     );
   }

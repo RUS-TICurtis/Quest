@@ -27,6 +27,7 @@ class SingularityNavBar extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
   final ValueChanged<int>? onLongPress;
+  final void Function(int index, int delta)? onVerticalStep;
   final List<SingularityNavItem> items;
 
   const SingularityNavBar({
@@ -34,6 +35,7 @@ class SingularityNavBar extends StatefulWidget {
     required this.currentIndex,
     required this.onTap,
     this.onLongPress,
+    this.onVerticalStep,
     required this.items,
   });
 
@@ -44,6 +46,7 @@ class SingularityNavBar extends StatefulWidget {
 class _SingularityNavBarState extends State<SingularityNavBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseController;
+  double _verticalDragAccum = 0.0;
 
   @override
   void initState() {
@@ -102,6 +105,21 @@ class _SingularityNavBarState extends State<SingularityNavBar>
                   },
                   onLongPress: widget.onLongPress != null
                       ? () => widget.onLongPress!(index)
+                      : null,
+                  onVerticalDragStart: widget.onVerticalStep != null
+                      ? (_) => _verticalDragAccum = 0.0
+                      : null,
+                  onVerticalDragUpdate: widget.onVerticalStep != null
+                      ? (details) {
+                          _verticalDragAccum += details.delta.dy;
+                          if (_verticalDragAccum <= -22.0) {
+                            _verticalDragAccum = 0.0;
+                            widget.onVerticalStep!(index, 1);
+                          } else if (_verticalDragAccum >= 22.0) {
+                            _verticalDragAccum = 0.0;
+                            widget.onVerticalStep!(index, -1);
+                          }
+                        }
                       : null,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
