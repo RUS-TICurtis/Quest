@@ -484,10 +484,34 @@ async function handleMessageNew(
     room?.room_type === "group" ||
     room?.room_type === "channel";
 
-  const messagePreview = formatMessagePreview(
-    rec.text ?? rec.messagePreview,
-    rec.type ?? rec.messageType
-  );
+  const recMeta = isPlainObject(rec.metadata) ? rec.metadata : {};
+  if (recMeta.is_silent === true) {
+    return jsonResponse({
+      ok: true,
+      eventType: "MESSAGE_NEW",
+      skipped: true,
+      reason: "silent_message",
+    });
+  }
+
+  const msgTypeStr = optStr(rec.type ?? rec.messageType) ?? "text";
+  let messagePreview: string;
+  if (recMeta.is_view_once === true) {
+    messagePreview = msgTypeStr === "video" ? "🎥 View Once video" : "📷 View Once photo";
+  } else if (recMeta.is_spoiler === true) {
+    messagePreview = msgTypeStr === "video" ? "🎥 Spoiler video" : "📷 Spoiler photo";
+  } else if (msgTypeStr === "roundVideo") {
+    messagePreview = "🎥 Video message";
+  } else if (msgTypeStr === "location") {
+    messagePreview = "📍 Shared a location";
+  } else if (msgTypeStr === "profileCard") {
+    messagePreview = "👤 Shared a profile";
+  } else {
+    messagePreview = formatMessagePreview(
+      rec.text ?? rec.messagePreview,
+      msgTypeStr
+    );
+  }
   const title = isGroupOrChannel ? (optStr(room?.name) ?? senderName) : senderName;
   const body = isGroupOrChannel
     ? `${senderName}: ${messagePreview}`

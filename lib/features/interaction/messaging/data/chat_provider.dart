@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
@@ -15,6 +17,9 @@ enum MessageType {
   sticker,
   file,
   poll,
+  roundVideo,
+  location,
+  profileCard,
   system,
 }
 
@@ -40,6 +45,7 @@ class ChatMessage {
   final PollData? pollData;
   final bool isPinned;
   final String? senderName;
+  final ChatMessageMetadata metadata;
 
   ChatMessage({
     required this.id,
@@ -63,6 +69,7 @@ class ChatMessage {
     this.pollData,
     this.isPinned = false,
     this.senderName,
+    this.metadata = ChatMessageMetadata.empty,
   });
 
   String get message => text;
@@ -91,6 +98,7 @@ class ChatMessage {
     PollData? pollData,
     bool? isPinned,
     String? senderName,
+    ChatMessageMetadata? metadata,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -114,6 +122,7 @@ class ChatMessage {
       pollData: pollData ?? this.pollData,
       isPinned: isPinned ?? this.isPinned,
       senderName: senderName ?? this.senderName,
+      metadata: metadata ?? this.metadata,
     );
   }
 
@@ -393,6 +402,7 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     PollData? pollData,
     String? replyToSender,
     String? replyToText,
+    ChatMessageMetadata? metadata,
   }) async {
     await _repository.sendMessage(
       threadId: threadId,
@@ -409,6 +419,7 @@ class ChatNotifier extends StreamNotifier<ChatState> {
       fileName: fileName,
       fileSize: fileSize,
       pollData: pollData,
+      metadata: metadata,
     );
   }
 
@@ -454,8 +465,54 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     );
   }
 
-  Future<void> sendVoiceNote(String threadId, {int durationSeconds = 5, String? filePath}) async {
-    await _repository.sendVoiceNote(threadId, durationSeconds: durationSeconds, filePath: filePath);
+  Future<void> sendVoiceNote(
+    String threadId, {
+    int durationSeconds = 5,
+    String? filePath,
+    List<double>? waveform,
+  }) async {
+    await _repository.sendVoiceNote(
+      threadId,
+      durationSeconds: durationSeconds,
+      filePath: filePath,
+      waveform: waveform,
+    );
+  }
+
+  Future<void> sendLocationPin(
+    String threadId, {
+    required double lat,
+    required double lng,
+    required String label,
+  }) async {
+    await _repository.sendMessage(
+      threadId: threadId,
+      text: '📍 $label',
+      type: MessageType.location,
+      metadata: ChatMessageMetadata(
+        latitude: lat,
+        longitude: lng,
+        locationLabel: label,
+      ),
+    );
+  }
+
+  Future<void> sendProfileCard(
+    String threadId, {
+    required String userId,
+    required String name,
+    String? avatarUrl,
+  }) async {
+    await _repository.sendMessage(
+      threadId: threadId,
+      text: '👤 $name',
+      type: MessageType.profileCard,
+      metadata: ChatMessageMetadata(
+        sharedProfileId: userId,
+        sharedProfileName: name,
+        sharedProfileAvatar: avatarUrl,
+      ),
+    );
   }
 
   Future<void> markThreadRead(String threadId) async {
@@ -588,6 +645,17 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     await _repository.sendScheduledNow(scheduledId);
     ref.invalidate(scheduledMessagesProvider(threadId));
   }
+
+  List<CortexSessionSummary> getCortexSessions() =>
+      _repository.getCortexSessions();
+
+  Future<void> startNewCortexSession() => _repository.startNewCortexSession();
+
+  Future<void> resumeCortexSession(String sessionId) =>
+      _repository.resumeCortexSession(sessionId);
+
+  Future<void> deleteCortexSession(String sessionId) =>
+      _repository.deleteCortexSession(sessionId);
 }
 
 final chatProvider = StreamNotifierProvider<ChatNotifier, ChatState>(() {

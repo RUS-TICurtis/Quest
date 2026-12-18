@@ -5,29 +5,81 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/chat_screen.dart';
-import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/archived_chats_banner.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_folder_tab_bar.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/telegram_chat_list_tile.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/presentation/widgets/story_viewer_modal_v2.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
 
 class MessagesScreen extends ConsumerStatefulWidget {
   final int categoryIndex;
+  final bool showSearchBar;
 
-  const MessagesScreen({super.key, this.categoryIndex = 0});
+  const MessagesScreen({
+    super.key,
+    this.categoryIndex = 0,
+    this.showSearchBar = false,
+  });
 
   @override
   ConsumerState<MessagesScreen> createState() => _MessagesScreenState();
 }
 
-class _MessagesScreenState extends ConsumerState<MessagesScreen> {
+class _MessagesScreenState extends ConsumerState<MessagesScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _folderTabController;
+  late final PageController _folderPageController;
+  final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _selectedThreadId;
   String? _selectedRecipientName;
 
   @override
+  void initState() {
+    super.initState();
+    final initial = widget.categoryIndex.clamp(0, ChatFolder.values.length - 1);
+    _folderTabController = TabController(
+      length: ChatFolder.values.length,
+      vsync: this,
+      initialIndex: initial,
+    );
+    _folderPageController = PageController(initialPage: initial);
+    _folderTabController.addListener(() {
+      if (!_folderTabController.indexIsChanging &&
+          _folderPageController.hasClients &&
+          _folderPageController.page?.round() != _folderTabController.index) {
+        _folderPageController.animateToPage(
+          _folderTabController.index,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant MessagesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.showSearchBar && oldWidget.showSearchBar && _searchQuery.isNotEmpty) {
+      _searchController.clear();
+      setState(() => _searchQuery = '');
+    }
+  }
+
+  @override
+  void dispose() {
+    _folderTabController.dispose();
+    _folderPageController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final chatStateAsync = ref.watch(chatProvider);
     final chatState = chatStateAsync.value;
+    final allStories = ref.watch(storiesProvider).value ?? const <StoryItem>[];
 
     if (chatState == null) {
       return Scaffold(
@@ -41,103 +93,163 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final archivedThreads =
         chatState.threads.where((t) => t.isArchived).toList();
 
-    // Category filtering (archived threads live in ArchivedChatsBanner)
-    final categoryFiltered = chatState.threads.where((t) {
-      if (t.isArchived) return false;
-      switch (widget.categoryIndex) {
-        case 1: // Direct
-          return !t.isGroup && !t.isChannel && !t.isAiCoach;
-        case 2: // Groups
-          return t.isGroup;
-        case 3: // Channels
-          return t.isChannel;
-        case 4: // Bots
-          return t.isAiCoach;
-        case 0: // All
-        default:
-          return true;
+    // Map authorId/name -> their active stories for avatar ring tap-to-view
+    final storiesByAuthor = <String, List<StoryItem>>{};
+    for (final s in allStories) {
+      if (s.isMe) continue;
+      if (s.authorId != null && s.authorId!.isNotEmpty) {
+        storiesByAuthor.putIfAbsent(s.authorId!, () => []).add(s);
       }
-    }).toList();
-
-    // Search filtering
-    final filteredThreads = categoryFiltered.where((t) {
-      final q = _searchQuery.toLowerCase();
-      if (q.isEmpty) return true;
-      return t.name.toLowerCase().contains(q) ||
-          t.lastMessage.toLowerCase().contains(q);
-    }).toList();
-
-    // Sort: pinned first, then by time
-    filteredThreads.sort((a, b) {
-      if (a.isPinned && !b.isPinned) return -1;
-      if (!a.isPinned && b.isPinned) return 1;
-      return 0;
-    });
+      storiesByAuthor.putIfAbsent(s.authorName.toLowerCase(), () => []).add(s);
+    }
 
     final listPane = Column(
-        children: [
-          // Search Bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-            child: Container(
-              height: 42,
-              decoration: BoxDecoration(
-                color: context.colors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.colors.border),
-              ),
-              child: TextField(
-                textCapitalization: TextCapitalization.sentences,
-                style: TextStyle(color: context.colors.textPrimary, fontSize: 14),
-                cursorColor: context.colors.questBlue,
-                onChanged: (val) {
-                  setState(() {
-                    _searchQuery = val;
-                  });
-                },
-                decoration: InputDecoration(
-                  hintText: 'Search chats, channels and messages...',
-                  hintStyle: TextStyle(color: context.colors.textMuted, fontSize: 13),
-                  prefixIcon: Icon(
-                    LucideIcons.search,
-                    color: context.colors.textMuted,
-                    size: 20,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                ),
-              ),
-            ),
-          ),
-
-          // Archived Chats Banner + Chat List or Baseline Empty State
-          if (widget.categoryIndex == 0 &&
-              _searchQuery.isEmpty &&
-              archivedThreads.isNotEmpty)
-            ArchivedChatsBanner(
-              archivedThreads: archivedThreads,
-              onTap: () => context.push('/connect/archived'),
-            ),
-          Expanded(
-            child: filteredThreads.isEmpty &&
-                    (widget.categoryIndex != 0 || archivedThreads.isEmpty)
-                ? _buildEmptyState(context)
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    itemCount: filteredThreads.length,
-                    separatorBuilder: (_, _) => Divider(
-                      color: context.colors.border,
-                      height: 1,
-                      indent: 74,
+      children: [
+        // Collapsible Inline Search Bar (toggled from Connect AppBar)
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: widget.showSearchBar
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: context.colors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: context.colors.border),
                     ),
-                    itemBuilder: (context, i) {
-                      final thread = filteredThreads[i];
-                      return _chatTile(context, thread);
-                    },
+                    child: TextField(
+                      controller: _searchController,
+                      autofocus: true,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: TextStyle(
+                        color: context.colors.textPrimary,
+                        fontSize: 14,
+                      ),
+                      cursorColor: context.colors.questBlue,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        hintText: 'Search chats, channels and messages…',
+                        hintStyle: TextStyle(
+                          color: context.colors.textMuted,
+                          fontSize: 13,
+                        ),
+                        prefixIcon: Icon(
+                          LucideIcons.search,
+                          color: context.colors.textMuted,
+                          size: 18,
+                        ),
+                        border: InputBorder.none,
+                        contentPadding:
+                            const EdgeInsets.symmetric(vertical: 10),
+                      ),
+                    ),
                   ),
+                )
+              : const SizedBox.shrink(),
+        ),
+
+        // Telegram-style Pinned Folder TabBar with unread-chat pills
+        ChatFolderTabBar(
+          controller: _folderTabController,
+          threads: chatState.threads,
+        ),
+
+        // Synchronized Swipeable Folder PageView
+        Expanded(
+          child: PageView.builder(
+            controller: _folderPageController,
+            itemCount: ChatFolder.values.length,
+            onPageChanged: (idx) {
+              if (_folderTabController.index != idx) {
+                _folderTabController.animateTo(idx);
+              }
+            },
+            itemBuilder: (context, folderIdx) {
+              final folder = ChatFolder.values[folderIdx];
+              final folderThreads = chatState.threads.where((t) {
+                if (!folder.matches(t)) return false;
+                final q = _searchQuery.toLowerCase();
+                if (q.isEmpty) return true;
+                return t.name.toLowerCase().contains(q) ||
+                    t.lastMessage.toLowerCase().contains(q);
+              }).toList()
+                ..sort((a, b) {
+                  if (a.isPinned && !b.isPinned) return -1;
+                  if (!a.isPinned && b.isPinned) return 1;
+                  return 0;
+                });
+
+              final showArchiveBanner = folder == ChatFolder.all &&
+                  _searchQuery.isEmpty &&
+                  archivedThreads.isNotEmpty;
+
+              if (folderThreads.isEmpty && !showArchiveBanner) {
+                return _buildEmptyState(context);
+              }
+
+              return ListView.separated(
+                padding: const EdgeInsets.only(top: 2, bottom: 90),
+                itemCount:
+                    folderThreads.length + (showArchiveBanner ? 1 : 0),
+                separatorBuilder: (_, _) => Divider(
+                  color: context.colors.border.withValues(alpha: 0.45),
+                  height: 1,
+                  indent: 80,
+                ),
+                itemBuilder: (context, i) {
+                  if (showArchiveBanner && i == 0) {
+                    return ArchivedChatsBanner(
+                      archivedThreads: archivedThreads,
+                      onTap: () => context.push('/connect/archived'),
+                    );
+                  }
+                  final thread =
+                      folderThreads[i - (showArchiveBanner ? 1 : 0)];
+                  final contactStories = (thread.otherUserId != null
+                          ? storiesByAuthor[thread.otherUserId!]
+                          : null) ??
+                      storiesByAuthor[thread.name.toLowerCase()];
+                  final hasUnviewedStory = contactStories != null &&
+                      contactStories.any((s) => !s.isSeen);
+
+                  return TelegramChatListTile(
+                    thread: thread,
+                    isSelected: _selectedThreadId == thread.id,
+                    hasUnviewedStory: hasUnviewedStory,
+                    onAvatarStoryTap: contactStories != null
+                        ? () => StoryViewerModalV2.show(
+                              context,
+                              customStories: contactStories,
+                              initialIndex: 0,
+                            )
+                        : null,
+                    onTap: () {
+                      if (MediaQuery.of(context).size.width >= 860) {
+                        setState(() {
+                          _selectedThreadId = thread.id;
+                          _selectedRecipientName = thread.name;
+                        });
+                      } else {
+                        context.push('/connect/${thread.id}');
+                      }
+                    },
+                    onLongPress: () => _showThreadOptions(context, thread),
+                    onSwipeRightTogglePin: () => ref
+                        .read(chatProvider.notifier)
+                        .togglePinThread(thread.id),
+                    onSwipeLeftToggleMute: () => ref
+                        .read(chatProvider.notifier)
+                        .toggleMuteThread(thread.id),
+                  );
+                },
+              );
+            },
           ),
-        ],
-      );
+        ),
+      ],
+    );
 
     final listPaneWithFabs = Stack(
       children: [
@@ -304,244 +416,6 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     );
   }
 
-  Widget _chatTile(BuildContext context, ChatThread thread) {
-    final isUnread = thread.unreadCount > 0;
-    final isAi = thread.isAiGuide;
-    final avatarColor = isAi
-        ? context.colors.questBlue
-        : const Color(0xFF6C5CE7);
-
-    // Determine if last message was sent by me
-    final lastMsg = thread.messages.isNotEmpty ? thread.messages.last : null;
-    final isOutgoing = lastMsg?.isMe ?? false;
-
-    return InkWell(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        if (MediaQuery.of(context).size.width >= 860) { setState(() { _selectedThreadId = thread.id; _selectedRecipientName = thread.name; }); } else { context.push('/connect/${thread.id}'); }
-      },
-      onLongPress: () {
-        HapticFeedback.mediumImpact();
-        _showThreadOptions(context, thread);
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            // Circular Avatar with online pip
-            AppAvatar(
-              name: thread.name,
-              avatarUrl: thread.avatarUrl,
-              radius: 25,
-              backgroundColor: isAi ? avatarColor.withValues(alpha: 0.2) : null,
-              foregroundColor: isAi ? avatarColor : null,
-              isOnline: thread.isOnline || isAi,
-              showOnlineBadge: thread.isOnline || isAi,
-            ),
-
-            const SizedBox(width: 12),
-
-            // Content Column
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Row 1: Name + Status Badges + Timestamp
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          thread.name,
-                          style: TextStyle(
-                            color: context.colors.textPrimary,
-                            fontSize: 15.5,
-                            fontWeight: isUnread
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (!thread.isGroup &&
-                          !thread.isChannel &&
-                          !isAi &&
-                          thread.userHandle != null &&
-                          thread.userHandle!.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            '@${thread.userHandle!}',
-                            style: TextStyle(
-                              color: context.colors.textMuted,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      if (isAi || thread.isChannel) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          LucideIcons.badgeCheck,
-                          color: context.colors.questBlue,
-                          size: 14,
-                        ),
-                      ],
-                      if (thread.isMuted) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          LucideIcons.volumeX,
-                          color: context.colors.textMuted,
-                          size: 14,
-                        ),
-                      ],
-                      const Spacer(),
-                      Text(
-                        thread.time,
-                        style: TextStyle(
-                          color: isUnread
-                              ? context.colors.questBlue
-                              : context.colors.textMuted,
-                          fontSize: 12,
-                          fontWeight: isUnread
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  // Row 2: Draft preview OR Status Checkmarks + Message Snippet + Unread Badge / Pin Icon
-                  Row(
-                    children: [
-                      if (thread.draftText != null &&
-                          thread.draftText!.trim().isNotEmpty)
-                        Expanded(
-                          child: RichText(
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            text: TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: 'Draft: ',
-                                  style: TextStyle(
-                                    color: context.colors.crimson,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: thread.draftText!.trim(),
-                                  style: TextStyle(
-                                    color: context.colors.textMuted,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      else ...[
-                        if (isOutgoing) ...[
-                          _buildReceiptIcon(context, lastMsg?.status),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            thread.lastMessage,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: isUnread
-                                  ? context.colors.textPrimary
-                                  : context.colors.textMuted,
-                              fontSize: 13.5,
-                              fontWeight: isUnread
-                                  ? FontWeight.w500
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (isUnread) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: context.colors.questBlue,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '${thread.unreadCount}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ] else if (thread.isPinned) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          LucideIcons.pin,
-                          color: context.colors.textMuted,
-                          size: 16,
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReceiptIcon(BuildContext context, MessageStatus? status) {
-    switch (status) {
-      case MessageStatus.pending:
-        return Icon(
-          LucideIcons.clock,
-          color: context.colors.textMuted,
-          size: 14,
-        );
-      case MessageStatus.sent:
-        return Icon(
-          LucideIcons.check,
-          color: context.colors.textMuted,
-          size: 16,
-        );
-      case MessageStatus.delivered:
-        return Icon(
-          LucideIcons.checkCheck,
-          color: context.colors.textMuted,
-          size: 16,
-        );
-      case MessageStatus.error:
-        return Icon(
-          LucideIcons.circleAlert,
-          color: context.colors.crimson,
-          size: 15,
-        );
-      case MessageStatus.read:
-      case null:
-        return Icon(
-          LucideIcons.checkCheck,
-          color: context.colors.questBlue,
-          size: 16,
-        );
-    }
-  }
 
   void _showThreadOptions(BuildContext context, ChatThread thread) {
     showModalBottomSheet(

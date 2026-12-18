@@ -93,6 +93,28 @@ serve(async (req) => {
       })
       .eq('id', roomId);
 
+    // 3. Best-effort push notification dispatch (honors metadata.is_silent)
+    const isSilent = metadata && typeof metadata === 'object' && metadata.is_silent === true;
+    if (!isSilent) {
+      const supabaseUrl = Deno.env.get('SUPABASE_URL');
+      const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+      if (supabaseUrl && serviceKey) {
+        fetch(`${supabaseUrl}/functions/v1/dispatch-push-notification`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          body: JSON.stringify({
+            type: 'MESSAGE_NEW',
+            record: message,
+          }),
+        }).catch((pushErr) => {
+          console.warn('[send-message] push dispatch notice:', pushErr);
+        });
+      }
+    }
+
     return new Response(JSON.stringify({ success: true, message }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

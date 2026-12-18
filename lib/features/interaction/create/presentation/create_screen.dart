@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:camera/camera.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
@@ -15,6 +14,7 @@ import 'package:quest/features/interaction/create/data/models/create_submission_
 import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_toolbar.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_top_bar.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_viewfinder.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/create_media_picker_sheet.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/sheets/sound_picker_sheet.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/camera/text_experience_canvas.dart';
 
@@ -380,20 +380,16 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   }
 
   Future<void> _pickFromGallery() async {
-    final picker = ImagePicker();
-    final file = await picker.pickMedia();
-    if (file != null) {
+    final picked = await CreateMediaPickerSheet.show(context);
+    if (picked != null) {
       HapticFeedback.lightImpact();
       if (!mounted) return;
       _disposeCamera();
 
-      final isVideo = file.path.toLowerCase().endsWith('.mp4') ||
-          file.path.toLowerCase().endsWith('.mov') ||
-          file.path.toLowerCase().endsWith('.avi');
-
       final payload = CreateSubmissionPayload(
-        mediaType: isVideo ? CreateMediaType.video : CreateMediaType.image,
-        mediaPath: file.path,
+        mediaType:
+            picked.isVideo ? CreateMediaType.video : CreateMediaType.image,
+        mediaPath: picked.path,
         aspectRatio: _aspectRatios[_selectedAspectRatioIndex].ratio,
         aspectRatioLabel: _aspectRatios[_selectedAspectRatioIndex].label,
       );

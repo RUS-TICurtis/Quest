@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'package:quest/core/network/network_info.dart';
@@ -14,6 +15,7 @@ import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/features/intelligence/cortex/data/cortex_ai_service.dart';
+import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
 import 'chat_delta_handler.dart';
 import 'chat_provider.dart';
 import 'chat_repository_interface.dart';
@@ -269,6 +271,7 @@ class SupabaseChatRepository implements ChatRepository {
     final archivedSet = _localStorage.getArchivedThreadIds();
 
     for (var localRoom in _localDb.allChatRooms) {
+      if (localRoom.roomId.startsWith('ai_coach_hist_')) continue;
       final localMessages =
           _localDb.allChatMessages
               .where((m) => m.roomId == localRoom.roomId)
@@ -353,6 +356,8 @@ class SupabaseChatRepository implements ChatRepository {
           computedStatus = MessageStatus.sent;
         }
 
+        final parsedMeta = ChatMessageMetadata.fromMap(meta);
+
         return ChatMessage(
           id: m.messageId,
           text: m.text,
@@ -373,7 +378,9 @@ class SupabaseChatRepository implements ChatRepository {
           replyTo: replyTo,
           pollData: pollData,
           reactions: reactions,
+          waveform: parsedMeta.waveform,
           isPinned: meta['isPinned'] as bool? ?? false,
+          metadata: parsedMeta,
         );
       }).toList();
 
@@ -921,6 +928,7 @@ class SupabaseChatRepository implements ChatRepository {
     String? fileName,
     int? fileSize,
     PollData? pollData,
+    ChatMessageMetadata? metadata,
   }) async {
     final now = DateTime.now();
     final timeStr =
@@ -928,9 +936,17 @@ class SupabaseChatRepository implements ChatRepository {
     final userId = _supabase.auth.currentUser?.id ?? 'me';
 
     final tempId = 'msg_${now.millisecondsSinceEpoch}';
-    final Map<String, dynamic> metadata = {};
+    final Map<String, dynamic> mergedMetadata = {
+      if (metadata != null) ...metadata.toJson(),
+    };
+    if (waveform != null &&
+        waveform.isNotEmpty &&
+        !mergedMetadata.containsKey('waveform')) {
+      mergedMetadata['waveform'] =
+          waveform.map((v) => (v.clamp(0.0, 1.0) * 100).round()).toList();
+    }
     if (replyTo != null) {
-      metadata['replyTo'] = {
+      mergedMetadata['replyTo'] = {
         'originalMessageId': replyTo.originalMessageId,
         'senderId': replyTo.senderId,
         'senderName': replyTo.senderName,
@@ -938,7 +954,7 @@ class SupabaseChatRepository implements ChatRepository {
       };
     }
     if (pollData != null) {
-      metadata['pollData'] = {
+      mergedMetadata['pollData'] = {
         'question': pollData.question,
         'isMultipleAnswers': pollData.isMultipleAnswers,
         'options': pollData.options
@@ -952,7 +968,8 @@ class SupabaseChatRepository implements ChatRepository {
             .toList(),
       };
     }
-    final metadataStr = metadata.isNotEmpty ? jsonEncode(metadata) : null;
+    final metadataStr =
+        mergedMetadata.isNotEmpty ? jsonEncode(mergedMetadata) : null;
 
     final localMsg = LocalChatMessage(
       messageId: tempId,
@@ -1063,7 +1080,7 @@ class SupabaseChatRepository implements ChatRepository {
             linkTitle: linkTitle,
             linkSubtitle: linkSubtitle,
             linkTargetRoute: linkTargetRoute,
-            metadata: metadata,
+            metadata: mergedMetadata,
           );
 
           final resolvedId = serverId ?? tempId;
@@ -1115,7 +1132,11 @@ class SupabaseChatRepository implements ChatRepository {
     }
   }
 
-  Future<void> _handleCortexInteraction(String userPrompt, String userId) async {
+  Future<void> _handleCortexInteraction(
+    String userPrompt,
+    String userId, {
+    String? audioFilePath,
+  }) async {
     _typingController.add({'ai_coach': true});
     try {
       final history = _localDb.allChatMessages
@@ -1131,8 +1152,10 @@ class SupabaseChatRepository implements ChatRepository {
         history: history,
         userPrompt: userPrompt,
         coachingStyle: _localStorage.getCortexCoachingStyle(),
+        audioFilePath: audioFilePath,
         onStreamChunk: (partial) {
           if (partial.isEmpty) return;
+          _typingController.add({'ai_coach': false});
           _localDb.putChatMessage(LocalChatMessage(
               messageId: replyId,
               roomId: 'ai_coach',
@@ -1604,16 +1627,45 @@ class SupabaseChatRepository implements ChatRepository {
   }
 
   @override
-  @override
   Future<void> sendVoiceNote(
     String threadId, {
     int durationSeconds = 5,
     String? filePath,
+    List<double>? waveform,
   }) async {
     final safeSeconds = durationSeconds < 1 ? 1 : durationSeconds;
     final mins = safeSeconds ~/ 60;
     final secs = (safeSeconds % 60).toString().padLeft(2, '0');
     final formatted = '$mins:$secs';
+
+    // Cortex AI Coach: persist local voice note and send .m4a directly to Gemini multimodal
+    if (threadId == 'ai_coach') {
+      final now = DateTime.now();
+      final userId = _supabase.auth.currentUser?.id ?? 'me';
+      final msgId = 'vn_cortex_${now.millisecondsSinceEpoch}';
+      final metaJson = ChatMessageMetadata(waveform: waveform).toJsonString();
+      await _localDb.putChatMessage(
+        LocalChatMessage(
+          messageId: msgId,
+          roomId: 'ai_coach',
+          text: 'Voice note ($formatted)',
+          senderId: userId,
+          createdAt: now.toIso8601String(),
+          type: MessageType.voiceNote.name,
+          isPending: false,
+          mediaUrl: filePath,
+          localMediaPath: filePath,
+          metadataJson: metaJson,
+        ),
+      );
+      _notifyLocalChange(userId);
+      await _handleCortexInteraction(
+        'Voice note ($formatted)',
+        userId,
+        audioFilePath: filePath,
+      );
+      return;
+    }
 
     String? uploadedUrl;
     if (filePath != null && filePath.isNotEmpty && !kIsWeb) {
@@ -1668,6 +1720,7 @@ class SupabaseChatRepository implements ChatRepository {
       mediaUrl: uploadedUrl,
       voiceDurationSeconds: safeSeconds,
       audioDuration: formatted,
+      waveform: waveform,
     );
   }
 
@@ -2683,6 +2736,143 @@ class SupabaseChatRepository implements ChatRepository {
             .eq('sender_id', userId);
       } catch (_) {}
     }
+  }
+
+  @override
+  List<CortexSessionSummary> getCortexSessions() {
+    final histRooms = _localDb.allChatRooms
+        .where((r) => r.roomId.startsWith('ai_coach_hist_'))
+        .toList()
+      ..sort((a, b) => b.roomId.compareTo(a.roomId));
+
+    return histRooms.map((r) {
+      final msgs = _localDb.allChatMessages
+          .where((m) => m.roomId == r.roomId)
+          .toList();
+      return CortexSessionSummary(
+        sessionId: r.roomId,
+        title: r.name,
+        preview: r.lastMessageText,
+        timeLabel: r.lastMessageTime,
+        messageCount: msgs.length,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> startNewCortexSession() async {
+    final userId = _supabase.auth.currentUser?.id ?? 'me';
+    final currentMsgs = _localDb.allChatMessages
+        .where((m) => m.roomId == 'ai_coach' && m.messageId != 'cortex_welcome')
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    if (currentMsgs.isNotEmpty) {
+      final now = DateTime.now();
+      final archiveId = 'ai_coach_hist_${now.millisecondsSinceEpoch}';
+      final firstUser = currentMsgs.firstWhere(
+        (m) => m.senderId != 'cortex' && m.senderId != 'cortex_bot',
+        orElse: () => currentMsgs.first,
+      );
+      final title = firstUser.text.trim().length > 36
+          ? '${firstUser.text.trim().substring(0, 36)}…'
+          : (firstUser.text.trim().isNotEmpty
+              ? firstUser.text.trim()
+              : 'Cortex Session');
+      final last = currentMsgs.last;
+
+      await _localDb.putChatRoom(
+        LocalChatRoom(
+          roomId: archiveId,
+          name: title,
+          lastMessageText: last.text,
+          lastMessageTime: _formatMessageTime(last.createdAt),
+          unreadCount: 0,
+          isAiCoach: true,
+        ),
+      );
+      for (final m in currentMsgs) {
+        await _localDb.putChatMessage(
+          LocalChatMessage(
+            messageId: '${archiveId}_${m.messageId}',
+            roomId: archiveId,
+            text: m.text,
+            senderId: m.senderId,
+            createdAt: m.createdAt,
+            type: m.type,
+            isPending: false,
+            mediaUrl: m.mediaUrl,
+            localMediaPath: m.localMediaPath,
+            metadataJson: m.metadataJson,
+          ),
+        );
+      }
+    }
+
+    await clearHistory('ai_coach');
+    _notifyLocalChange(userId);
+  }
+
+  @override
+  Future<void> resumeCortexSession(String sessionId) async {
+    final userId = _supabase.auth.currentUser?.id ?? 'me';
+    final archivedMsgs = _localDb.allChatMessages
+        .where((m) => m.roomId == sessionId)
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    if (archivedMsgs.isEmpty) return;
+
+    // Archive current active Cortex session before swapping
+    await startNewCortexSession();
+
+    // Clear welcome & restore archived messages into active `ai_coach`
+    for (final existing in _localDb.allChatMessages
+        .where((e) => e.roomId == 'ai_coach')
+        .toList()) {
+      await _localDb.deleteChatMessage(existing.messageId);
+    }
+    for (final m in archivedMsgs) {
+      await _localDb.putChatMessage(
+        LocalChatMessage(
+          messageId: m.messageId.replaceFirst('${sessionId}_', ''),
+          roomId: 'ai_coach',
+          text: m.text,
+          senderId: m.senderId,
+          createdAt: m.createdAt,
+          type: m.type,
+          isPending: false,
+          mediaUrl: m.mediaUrl,
+          localMediaPath: m.localMediaPath,
+          metadataJson: m.metadataJson,
+        ),
+      );
+    }
+
+    final last = archivedMsgs.last;
+    await _localDb.putChatRoom(
+      LocalChatRoom(
+        roomId: 'ai_coach',
+        name: 'Cortex AI Guide',
+        lastMessageText: last.text,
+        lastMessageTime: _formatMessageTime(last.createdAt),
+        unreadCount: 0,
+        isAiCoach: true,
+      ),
+    );
+    await deleteCortexSession(sessionId);
+    _notifyLocalChange(userId);
+  }
+
+  @override
+  Future<void> deleteCortexSession(String sessionId) async {
+    final userId = _supabase.auth.currentUser?.id ?? 'me';
+    for (final existing in _localDb.allChatMessages
+        .where((e) => e.roomId == sessionId)
+        .toList()) {
+      await _localDb.deleteChatMessage(existing.messageId);
+    }
+    await _localDb.deleteChatRoom(sessionId);
+    _notifyLocalChange(userId);
   }
 
   @override

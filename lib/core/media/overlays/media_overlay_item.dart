@@ -1,7 +1,61 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 enum MediaOverlayType { caption, sticker }
+
+/// 5 curated WhatsApp-style caption font families powered by `google_fonts`.
+enum CaptionFontStyle {
+  sans('Sans'),
+  serif('Serif'),
+  script('Script'),
+  typewriter('Mono'),
+  display('Display');
+
+  final String label;
+  const CaptionFontStyle(this.label);
+
+  CaptionFontStyle get next {
+    final values = CaptionFontStyle.values;
+    return values[(index + 1) % values.length];
+  }
+
+  TextStyle applyTo(TextStyle base) {
+    switch (this) {
+      case CaptionFontStyle.sans:
+        return GoogleFonts.inter(textStyle: base);
+      case CaptionFontStyle.serif:
+        return GoogleFonts.playfairDisplay(textStyle: base);
+      case CaptionFontStyle.script:
+        return GoogleFonts.dancingScript(
+          textStyle: base.copyWith(fontSize: (base.fontSize ?? 18) + 4),
+        );
+      case CaptionFontStyle.typewriter:
+        return GoogleFonts.robotoMono(
+          textStyle: base.copyWith(
+            fontSize: (base.fontSize ?? 18) - 1.5,
+            letterSpacing: 0.6,
+          ),
+        );
+      case CaptionFontStyle.display:
+        return GoogleFonts.oswald(
+          textStyle: base.copyWith(
+            fontSize: (base.fontSize ?? 18) + 2,
+            letterSpacing: 1.0,
+          ),
+        );
+    }
+  }
+
+  static CaptionFontStyle fromDynamic(dynamic raw) {
+    if (raw is String && raw.isNotEmpty) {
+      for (final f in CaptionFontStyle.values) {
+        if (f.name == raw) return f;
+      }
+    }
+    return CaptionFontStyle.sans;
+  }
+}
 
 /// 6 WhatsApp/Snapchat-grade caption visual styles.
 enum CaptionStyleMode {
@@ -70,6 +124,12 @@ class MediaOverlayItem {
   /// Active visual style preset.
   final CaptionStyleMode styleMode;
 
+  /// Curated typeface family for caption overlays.
+  final CaptionFontStyle fontStyle;
+
+  /// Horizontal text alignment (`left`, `center`, `right`).
+  final TextAlign textAlign;
+
   const MediaOverlayItem({
     required this.id,
     required this.type,
@@ -80,6 +140,8 @@ class MediaOverlayItem {
     this.rotation = 0.0,
     this.color = Colors.black87,
     this.styleMode = CaptionStyleMode.solidPill,
+    this.fontStyle = CaptionFontStyle.sans,
+    this.textAlign = TextAlign.center,
   });
 
   /// Legacy compatibility getter.
@@ -95,6 +157,8 @@ class MediaOverlayItem {
     double? rotation,
     Color? color,
     CaptionStyleMode? styleMode,
+    CaptionFontStyle? fontStyle,
+    TextAlign? textAlign,
   }) {
     return MediaOverlayItem(
       id: id ?? this.id,
@@ -106,6 +170,8 @@ class MediaOverlayItem {
       rotation: rotation ?? this.rotation,
       color: color ?? this.color,
       styleMode: styleMode ?? this.styleMode,
+      fontStyle: fontStyle ?? this.fontStyle,
+      textAlign: textAlign ?? this.textAlign,
     );
   }
 
@@ -120,7 +186,26 @@ class MediaOverlayItem {
         'color': color.toARGB32(),
         'styleMode': styleMode.name,
         'styleIndex': styleMode.index,
+        'fontStyle': fontStyle.name,
+        'textAlign': textAlign.name,
       };
+
+  static TextAlign _parseTextAlign(dynamic raw) {
+    if (raw is String) {
+      switch (raw) {
+        case 'left':
+        case 'start':
+          return TextAlign.left;
+        case 'right':
+        case 'end':
+          return TextAlign.right;
+        case 'center':
+        default:
+          return TextAlign.center;
+      }
+    }
+    return TextAlign.center;
+  }
 
   factory MediaOverlayItem.fromJson(Map<String, dynamic> json) {
     final styleMode = CaptionStyleMode.fromDynamic(
@@ -141,6 +226,8 @@ class MediaOverlayItem {
         (json['color'] as num?)?.toInt() ?? Colors.black87.toARGB32(),
       ),
       styleMode: styleMode,
+      fontStyle: CaptionFontStyle.fromDynamic(json['fontStyle']),
+      textAlign: _parseTextAlign(json['textAlign']),
     );
   }
 

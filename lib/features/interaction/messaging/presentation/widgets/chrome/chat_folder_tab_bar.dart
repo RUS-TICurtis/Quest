@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+
+/// Standard Telegram-style chat folders rendered inside Connect -> Chats.
+enum ChatFolder {
+  all('All'),
+  direct('Direct'),
+  groups('Groups'),
+  channels('Channels'),
+  bots('Bots');
+
+  final String label;
+  const ChatFolder(this.label);
+
+  bool matches(ChatThread t) {
+    if (t.isArchived) return false;
+    switch (this) {
+      case ChatFolder.all:
+        return true;
+      case ChatFolder.direct:
+        return !t.isGroup && !t.isChannel && !t.isAiCoach;
+      case ChatFolder.groups:
+        return t.isGroup;
+      case ChatFolder.channels:
+        return t.isChannel;
+      case ChatFolder.bots:
+        return t.isAiCoach;
+    }
+  }
+}
+
+class ChatFolderUnreadStats {
+  final int unreadChats;
+  final bool hasUnmutedUnread;
+
+  const ChatFolderUnreadStats({
+    required this.unreadChats,
+    required this.hasUnmutedUnread,
+  });
+
+  static ChatFolderUnreadStats compute(
+    ChatFolder folder,
+    List<ChatThread> threads,
+  ) {
+    int unreadChats = 0;
+    bool hasUnmuted = false;
+    for (final t in threads) {
+      if (!folder.matches(t)) continue;
+      if (t.unreadCount > 0) {
+        unreadChats++;
+        if (!t.isMuted) hasUnmuted = true;
+      }
+    }
+    return ChatFolderUnreadStats(
+      unreadChats: unreadChats,
+      hasUnmutedUnread: hasUnmuted,
+    );
+  }
+}
+
+/// Telegram-style 40dp horizontally scrollable Folder TabBar with unread-chat
+/// counter pills (accent blue when unmuted unread exists; muted grey when all
+/// unread chats in that folder are muted).
+class ChatFolderTabBar extends StatelessWidget {
+  final TabController controller;
+  final List<ChatThread> threads;
+
+  const ChatFolderTabBar({
+    super.key,
+    required this.controller,
+    required this.threads,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border(
+          bottom: BorderSide(color: colors.border.withValues(alpha: 0.45)),
+        ),
+      ),
+      child: TabBar(
+        controller: controller,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        dividerColor: Colors.transparent,
+        indicatorColor: colors.questBlue,
+        indicatorWeight: 2.5,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelColor: colors.questBlue,
+        unselectedLabelColor: colors.textMuted,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+        labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        unselectedLabelStyle:
+            const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        onTap: (_) => HapticFeedback.selectionClick(),
+        tabs: ChatFolder.values.map((folder) {
+          final stats = ChatFolderUnreadStats.compute(folder, threads);
+          return Tab(
+            height: 38,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(folder.label),
+                if (stats.unreadChats > 0) ...[
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5.5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: stats.hasUnmutedUnread
+                          ? colors.questBlue
+                          : colors.textMuted.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      stats.unreadChats > 99 ? '99+' : '${stats.unreadChats}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}

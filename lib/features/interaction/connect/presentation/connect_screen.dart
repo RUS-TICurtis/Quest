@@ -1,14 +1,16 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/connect/data/connect_tab_provider.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/collapsible_stories_header.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/connect_connection_status.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/connect_pillar_switcher_pill.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/messages_screen.dart';
 import 'package:quest/features/society/communities/presentation/communities_screen.dart';
 import 'package:quest/features/society/events/presentation/events_screen.dart';
 import 'package:quest/features/world/radar/presentation/radar_screen.dart';
-import 'package:quest/features/interaction/home/presentation/widgets/stories_bar.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
   final String? initialTab;
@@ -22,53 +24,80 @@ class ConnectScreen extends ConsumerStatefulWidget {
 class _ConnectScreenState extends ConsumerState<ConnectScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  bool _storiesExpanded = false;
 
-  final List<_ConnectTabItem> _tabs = const [
-    _ConnectTabItem(title: 'Chats', icon: LucideIcons.messageCircle),
-    _ConnectTabItem(title: 'Guilds', icon: LucideIcons.users),
-    _ConnectTabItem(title: 'Events', icon: LucideIcons.calendar),
-    _ConnectTabItem(title: 'Radar', icon: LucideIcons.radar),
-  ];
+  /// Stories remain collapsed in the AppBar by default and expand on tap or
+  /// downward pull gesture.
+  bool _storiesExpanded = false;
+  bool _isSearchOpen = false;
+  double _appBarDragDeltaX = 0.0;
 
   @override
   void initState() {
     super.initState();
-    final initialIndex = _resolveInitialIndex(widget.initialTab);
+    final initialIndex = widget.initialTab != null
+        ? ConnectPillar.resolveRouteTab(widget.initialTab)
+        : ref.read(connectActiveTabProvider);
+
     _tabController = TabController(
-      length: _tabs.length,
+      length: ConnectPillar.values.length,
       vsync: this,
       initialIndex: initialIndex,
     );
-    _tabController.addListener(() {
-      if (mounted) setState(() {});
-    });
+
+    if (widget.initialTab != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(connectActiveTabProvider.notifier).select(initialIndex);
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant ConnectScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab && widget.initialTab != null) {
-      final newIndex = _resolveInitialIndex(widget.initialTab);
-      if (newIndex != _tabController.index) {
-        _tabController.animateTo(newIndex);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != null) {
+      final newIndex = ConnectPillar.resolveRouteTab(widget.initialTab);
+      ref.read(connectActiveTabProvider.notifier).select(newIndex);
+    }
+  }
+
+  void _syncControllerTo(int index) {
+    if (_tabController.index != index) {
+      _tabController.animateTo(index);
+    }
+    if (index != ConnectPillar.chats.index) {
+      if (_isSearchOpen || _storiesExpanded) {
+        setState(() {
+          _isSearchOpen = false;
+          _storiesExpanded = false;
+        });
       }
     }
   }
 
-  int _resolveInitialIndex(String? tabName) {
-    switch (tabName?.toLowerCase()) {
-      case 'communities':
-      case 'guilds':
-        return 1;
-      case 'events':
-        return 2;
-      case 'radar':
-        return 3;
-      case 'messages':
-      case 'chats':
-      default:
-        return 0;
+  void _handleAppBarHorizontalSwipeEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    int delta = 0;
+
+    // Swiping left (negative velocity/delta) moves to the next pillar;
+    // swiping right (positive) moves to the previous pillar.
+    if (velocity < -220 || _appBarDragDeltaX < -36) {
+      delta = 1;
+    } else if (velocity > 220 || _appBarDragDeltaX > 36) {
+      delta = -1;
+    }
+    _appBarDragDeltaX = 0.0;
+
+    if (delta == 0) return;
+
+    final current = ref.read(connectActiveTabProvider);
+    final next = (current + delta).clamp(0, ConnectPillar.values.length - 1);
+    if (next != current) {
+      HapticFeedback.selectionClick();
+      ref.read(connectSwitcherPillOpenProvider.notifier).close();
+      ref.read(connectActiveTabProvider.notifier).select(next);
     }
   }
 
@@ -80,130 +109,119 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
 
   @override
   Widget build(BuildContext context) {
-    final chatState = ref.watch(chatProvider).value;
-    final unreadMessages =
-        chatState?.threads.fold<int>(0, (sum, t) => sum + t.unreadCount) ?? 0;
+    final colors = context.colors;
+    final activeIndex = ref.watch(connectActiveTabProvider);
+    final syncStatus = ref.watch(connectSyncStatusProvider);
+
+    ref.listen<int>(connectActiveTabProvider, (_, next) {
+      _syncControllerTo(next);
+    });
+
+    final activePillar = ConnectPillar.fromIndex(activeIndex);
+    final isOnChats = activePillar == ConnectPillar.chats;
+    final showExpandedStories = isOnChats && _storiesExpanded;
 
     return Scaffold(
-      backgroundColor: context.colors.background,
-      appBar: AppBar(
-        toolbarHeight: 0,
-        backgroundColor: context.colors.background,
-        elevation: 0,
-      ),
+      backgroundColor: colors.background,
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isDesktop = constraints.maxWidth >= 860;
-            final showStories = isDesktop || _storiesExpanded;
-            return Column(
-              children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onVerticalDragEnd: (details) {
-                    if (isDesktop) return;
-                    final v = details.primaryVelocity ?? 0;
-                    if (v > 120 && !_storiesExpanded) {
-                      HapticFeedback.selectionClick();
-                      setState(() => _storiesExpanded = true);
-                    } else if (v < -120 && _storiesExpanded) {
-                      HapticFeedback.selectionClick();
-                      setState(() => _storiesExpanded = false);
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: StoriesBar(isCompact: !showStories),
-                  ),
-                ),
-            // Segmented Connect Hub Tabs
-            Container(
-              height: 42,
-              margin: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: context.colors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: context.colors.border),
-              ),
-              child: TabBar(
-                controller: _tabController,
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                indicator: BoxDecoration(
-                  color: context.colors.questBlue,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                labelColor: Colors.white,
-                unselectedLabelColor: context.colors.textMuted,
-                labelStyle: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-                unselectedLabelStyle: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                ),
-                onTap: (_) => HapticFeedback.selectionClick(),
-                tabs: List.generate(_tabs.length, (i) {
-                  final tab = _tabs[i];
-                  final hasUnread = i == 0 && unreadMessages > 0;
-                  return Tab(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(tab.icon, size: 14),
-                          const SizedBox(width: 3.5),
-                          Text(tab.title),
-                          if (hasUnread) ...[
-                            const SizedBox(width: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4.5,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: context.colors.crimson,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '$unreadMessages',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
+        child: Column(
+          children: [
+            // 1. Swipeable Pinned Top AppBar (50dp):
+            //    Horizontal swipe swaps Chats ↔ Guilds ↔ Events ↔ Radar.
+            //    Displays live connection title, 4-dot pillar indicator,
+            //    minimalist Stories avatar stack, and Chats search toggle.
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (_) => _appBarDragDeltaX = 0.0,
+              onHorizontalDragUpdate: (d) => _appBarDragDeltaX += d.delta.dx,
+              onHorizontalDragEnd: _handleAppBarHorizontalSwipeEnd,
+              child: SizedBox(
+                height: 50,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ConnectAppBarTitle(
+                              idleTitle: activePillar.title,
+                              status: syncStatus,
+                            ),
+                            const SizedBox(height: 3),
+                            ConnectPillarDots(
+                              activeIndex: activeIndex,
+                              count: ConnectPillar.values.length,
                             ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  );
-                }),
+                      const SizedBox(width: 12),
+                      CollapsedStoriesMiniStack(
+                        isExpanded: showExpandedStories,
+                        onTapToggle: () {
+                          if (!isOnChats) {
+                            ref
+                                .read(connectActiveTabProvider.notifier)
+                                .select(ConnectPillar.chats.index);
+                            setState(() => _storiesExpanded = true);
+                          } else {
+                            setState(
+                              () => _storiesExpanded = !_storiesExpanded,
+                            );
+                          }
+                        },
+                      ),
+                      const Spacer(),
+                      if (isOnChats)
+                        IconButton(
+                          tooltip: _isSearchOpen
+                              ? 'Close search'
+                              : 'Search chats',
+                          icon: Icon(
+                            _isSearchOpen ? LucideIcons.x : LucideIcons.search,
+                            color: colors.textPrimary,
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _isSearchOpen = !_isSearchOpen);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            // Hub Content View
+
+            // 2. Collapsible Stories Shelf (collapsed by default; expands on
+            //    AppBar avatar stack tap or pull-down gesture on Chats)
+            TelegramStoriesShelf(expanded: showExpandedStories),
+
+            // 3. Full-height Hub Content View (no inline 4-pillar TabBar!)
             Expanded(
               child: NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  if (isDesktop) return false;
+                  if (!isOnChats) return false;
+                  if (notification.metrics.axis != Axis.vertical) {
+                    return false;
+                  }
                   if (notification is OverscrollNotification &&
-                      notification.overscroll < -16 &&
+                      notification.overscroll < -14 &&
                       !_storiesExpanded) {
                     HapticFeedback.selectionClick();
                     setState(() => _storiesExpanded = true);
                   } else if (notification is ScrollUpdateNotification &&
-                      notification.metrics.pixels < -28 &&
+                      notification.metrics.pixels <= 0 &&
+                      (notification.scrollDelta ?? 0) < -10 &&
                       !_storiesExpanded) {
                     HapticFeedback.selectionClick();
                     setState(() => _storiesExpanded = true);
                   } else if (notification is ScrollUpdateNotification &&
-                      notification.metrics.pixels > 48 &&
+                      notification.metrics.pixels > 28 &&
                       _storiesExpanded) {
                     setState(() => _storiesExpanded = false);
                   }
@@ -211,27 +229,19 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
                 },
                 child: TabBarView(
                   controller: _tabController,
-                  physics: const NeverScrollableScrollPhysics(), // stable inner tabs
-                  children: const [
-                    MessagesScreen(),
-                    CommunitiesScreen(),
-                    EventsScreen(),
-                    RadarScreen(),
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    MessagesScreen(showSearchBar: _isSearchOpen),
+                    const CommunitiesScreen(),
+                    const EventsScreen(),
+                    const RadarScreen(),
                   ],
                 ),
               ),
             ),
           ],
-        );
-          },
         ),
       ),
     );
   }
-}
-
-class _ConnectTabItem {
-  final String title;
-  final IconData icon;
-  const _ConnectTabItem({required this.title, required this.icon});
 }

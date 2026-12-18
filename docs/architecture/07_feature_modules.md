@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-04_
+_Last Modified: 2026-12-18_
 
 # 7. Feature Modules
 
@@ -9,19 +9,20 @@ _Last Modified: 2026-12-04_
 | **Auth & OAuth 2.1** | `lib/features/identity/auth/` | Identity | ✅ Complete | Supabase Auth + Google Native + OAuth 2.1 Server |
 | **Profile / XP** | `lib/features/identity/profile/` | Identity | ✅ Complete | `profiles`, `daily_quests`, `community_members`, `event_rsvps`, `award_xp` RPC, `creatorVideosProvider` with inline metadata edit & visibility controls |
 | **Leaderboard** | `lib/features/identity/leaderboard/` | Identity | ✅ Complete | `leaderboard` & `communities` tables, weekly guild rankings |
-| **Home (Mission Control)** | `lib/features/interaction/home/` | Interaction | ✅ Complete | XP Bar, Quests, Gamification Cockpit, Stories Tray, Story Viewer Modal v2 |
+| **Home (Mission Control)** | `lib/features/interaction/home/` | Interaction | ✅ Complete | XP Bar, Quests, Gamification Cockpit, Stories Tray, Story Viewer Modal v2 (`StoryMediaType` classification, load-gated ≥7s image timer, zero-drift video clock sync, 3D Cube PageView, lifecycle/clean-view gestures, ≥25% seen-state) |
 | **Video Feed** | `lib/features/interaction/feed/` | Interaction | ✅ Complete | Live `videos` table fallback, `FeedVideoPool`, Quest Share Sheet, Guest Intercepts |
 | **Explore & Global Search** | `lib/features/interaction/explore/` | Interaction | 🟡 Partial | Multi-entity Supabase search; `ExploreScreen` uses static hero/fallback items |
-| **Connect Hub (4 Pillars)** | `lib/features/interaction/connect/` | Interaction | ✅ Complete | Messages, Communities, Events, Radar unified tabs with deep linking |
-| **Create & Share Experience** | `lib/features/interaction/create/` | Interaction | ✅ Complete | Front/rear camera switch, torch, vlog timer, tap-to-focus, pinch-to-zoom, typed payload, Snapchat-style `MediaEditPreviewScreen` (caption banners, audio mute, emoji stickers), `ShareMediaThumbnailCard`, quest linking, Mux/Cloudinary gateway, zero-refresh creator video reflection |
+| **Connect Hub (4 Pillars)** | `lib/features/interaction/connect/` | Interaction | ✅ Complete | Clean swipeable AppBar (`ConnectAppBarTitle` + `ConnectPillarDots` horizontal swipe across `Chats ↔ Guilds ↔ Events ↔ Radar`), default-collapsed minimalist `CollapsedStoriesMiniStack` expanding to thin solid-ring `TelegramStoriesShelf`, floating right-aligned `ConnectPillarSwitcherPill` triggered by re-tapping/long-pressing Connect in `SingularityNavBar` (`connectActiveTabProvider` / `connectSwitcherPillOpenProvider`), plus `ChatFolderTabBar` + `TelegramChatListTile` |
+| **Create & Share Experience** | `lib/features/interaction/create/` | Interaction | ✅ Complete | Front/rear camera switch, torch, vlog timer, tap-to-focus, pinch-to-zoom, typed payload, WhatsApp/Snapchat dual-layer `MediaEditPreviewScreen` (`PerLinePillText`, 5 `CaptionFontStyle` fonts, alignment toggle, `VerticalHueSlider`, live `InlineMarkdownEditingController` 1,024-char bottom caption bar, audio mute, emoji stickers), `ShareMediaThumbnailCard`, quest linking, Mux/Cloudinary gateway, zero-refresh creator video reflection |
 | **Notifications** | `lib/features/interaction/notifications/` | Interaction | ✅ Complete | `notifications` table, in-app alerts, interactive feed with dismiss & read toggles |
-| **Messaging / Chat** | `lib/features/interaction/messaging/` | Interaction | ✅ Complete | Supabase Realtime + Hive local outbox + Telegram wallpaper + edit/forward messages + `ForwardTargetSheet` (chats & Quest people) + thread pin/mute/unread + profile/room info header & 3-dots menu + media picker + poll creator + voice note duration timer + full emoji reaction picker + Cortex Gemini AI Guide (`cortex-ai` Edge Function) + Telegram/WhatsApp New Message Hub |
+| **Messaging / Chat** | `lib/features/interaction/messaging/` | Interaction | ✅ Complete | Supabase Realtime + Drift local outbox + WhatsApp×Telegram Hybrid Composer (`InlineMarkdownEditingController`, animated Camera, Send Silently/Schedule, `VoiceVideoRecorderBar` Mic↔Round Video hold/slide/lock) + `HybridAttachmentSheet` (multi-select gallery, HD/Spoiler/View Once, File/Location/Poll/Profile) + `SpoilerParticleOverlay`, `RoundVideoNoteBubble`, `LocationPinBubble`, `ProfileCardBubble` |
+| **Cortex AI Coach** | `lib/features/intelligence/cortex/` | Intelligence | ✅ Complete | `cortex-ai` Edge Function (`thinkingBudget: 0`, `maxOutputTokens: 2048`, free-tier model waterfall: `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-2.5-flash-lite` → `gemini-2.5-flash` → `gemini-flash-latest` → `gemma-4-31b-it` / `gemma-4-26b-it`), true SSE streaming via `Dio` (`_streamViaSse`), `CortexTypingBubble`, multi-session Drift history (`CortexHistorySheet`, `ai_coach_hist_*`), and native `.m4a` multimodal voice note understanding |
 | **Stage (Audio Rooms)** | `lib/features/interaction/stage/` | Interaction | ✅ Complete | Agora RTC (`agora_rtc_engine`) + official AccessToken2 `stage-token` Edge Function + `stage_rooms` |
 | **1:1 Voice & Video Calls** | `lib/features/interaction/calls/` | Interaction | ✅ Complete | Agora RTC (`channelProfileCommunication`) + `call_sessions` Supabase Realtime signaling + `/call/:id` |
 | **Communities / Guilds** | `lib/features/society/communities/` | Society | ✅ Complete | `communities`, `community_members`, `community_posts` (backend join/leave, posts & XP wired, live stage discovery) |
 | **Events** | `lib/features/society/events/` | Society | ✅ Complete | `events`, `event_rsvps`, Postgres creation & RSVP |
 | **Organization Portal** | `lib/features/society/organization/` | Society | 🟡 Scaffold | Host & guild management dashboards (static XP banner metric) |
-| **Radar & Beacons** | `lib/features/world/radar/` | World | 🟡 Partial | `beacons` + atomic `join_beacon` RPC; `getNearbyMembers()` uses hash-derived radial coordinates (no GPS/geofencing yet) |
+| **Radar & Beacons** | `lib/features/world/radar/` | World | ✅ Complete | `flutter_map` zero-API dark tile fallback chain (`RadarTileFallbackController`: OSM dark matrix → Esri Dark Gray → OSM DE) + PostGIS `user_locations` & `get_radar_viewport` RPC + privacy/ghost mode + `beacons` |
 
 ## Module Structure (per feature)
 

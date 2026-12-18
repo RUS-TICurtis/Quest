@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/composer/voice_record_bar.dart';
+import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/voice_video_recorder_bar.dart';
 
 class AttachmentConfig {
   final bool showCamera;
@@ -63,6 +64,14 @@ class WhatsAppTextField extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted; // Matches SharedMessageInput
   final void Function(int durationSeconds, String? filePath)? onVoiceNoteRecorded;
+  final void Function(
+    int durationSeconds,
+    String? filePath,
+    List<double> waveform,
+  )? onVoiceNoteRecordedWithWaveform;
+  final VoidCallback? onRoundVideoPressed;
+  final VoidCallback? onCameraPressed;
+  final VoidCallback? onSendSilently;
   final VoidCallback? onSchedulePressed;
   final AttachmentConfig? attachmentConfig;
 
@@ -75,6 +84,10 @@ class WhatsAppTextField extends StatefulWidget {
     this.onAttachmentPressed,
     this.onToggleEmoji,
     this.onVoiceNoteRecorded,
+    this.onVoiceNoteRecordedWithWaveform,
+    this.onRoundVideoPressed,
+    this.onCameraPressed,
+    this.onSendSilently,
     this.onSchedulePressed,
     this.showEmojiPicker = true,
     this.showEmogyIcon = true,
@@ -86,7 +99,7 @@ class WhatsAppTextField extends StatefulWidget {
     this.sendButtonIcon,
     this.emojiIcon,
     this.attachmentIcon,
-    this.maxLines = 5,
+    this.maxLines = 6,
     this.minLines = 1,
     this.attachmentIcons = const [],
     this.controller,
@@ -117,7 +130,7 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
     if (widget.controller != null) {
       _controller = widget.controller!;
     } else {
-      _controller = TextEditingController();
+      _controller = InlineMarkdownEditingController();
       _isOwnController = true;
     }
 
@@ -161,12 +174,59 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
     super.dispose();
   }
 
-  bool _isRecording = false;
+  RecordingPhase _recorderPhase = RecordingPhase.idle;
 
-  void _startVoiceRecording() {
-    if (widget.onVoiceNoteRecorded == null || _isRecording) return;
+  bool get _isRecorderExpanded => _recorderPhase != RecordingPhase.idle;
+
+  Future<void> _showSendOptionsMenu(BuildContext context) async {
+    if (widget.onSendSilently == null && widget.onSchedulePressed == null) {
+      return;
+    }
     HapticFeedback.mediumImpact();
-    setState(() => _isRecording = true);
+    final renderBox = context.findRenderObject() as RenderBox?;
+    final offset = renderBox?.localToGlobal(Offset.zero) ?? Offset.zero;
+    final size = renderBox?.size ?? const Size(48, 48);
+
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        offset.dx - 150,
+        offset.dy - 110,
+        offset.dx + size.width,
+        offset.dy,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      items: [
+        if (widget.onSendSilently != null)
+          const PopupMenuItem<String>(
+            value: 'silent',
+            child: Row(
+              children: [
+                Icon(LucideIcons.bellOff, size: 17),
+                SizedBox(width: 10),
+                Text('Send Without Sound'),
+              ],
+            ),
+          ),
+        if (widget.onSchedulePressed != null)
+          const PopupMenuItem<String>(
+            value: 'schedule',
+            child: Row(
+              children: [
+                Icon(LucideIcons.clock, size: 17),
+                SizedBox(width: 10),
+                Text('Schedule Message'),
+              ],
+            ),
+          ),
+      ],
+    );
+
+    if (choice == 'silent') {
+      widget.onSendSilently?.call();
+    } else if (choice == 'schedule') {
+      widget.onSchedulePressed?.call();
+    }
   }
 
   void _insertNewline() {
@@ -401,68 +461,59 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
     
     final IconData attachIconData = widget.attachmentIcon ?? LucideIcons.paperclip;
 
+    final hasVoiceHandler = widget.onVoiceNoteRecorded != null ||
+        widget.onVoiceNoteRecordedWithWaveform != null;
+
     return Container(
       padding: const EdgeInsets.only(left: 8, right: 8, top: 6, bottom: 16),
-      child: _isRecording
-          ? VoiceRecordBar(
-              sendColor: sendColor,
-              onCancel: () {
-                if (mounted) setState(() => _isRecording = false);
-              },
-              onSend: (durationSeconds, filePath) {
-                if (mounted) setState(() => _isRecording = false);
-                widget.onVoiceNoteRecorded?.call(durationSeconds, filePath);
-              },
-              onError: (msg) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(msg)),
-                  );
-                }
-              },
-            )
-          : Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // Input Field Box
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04),
-                  width: 0.8,
+          // Input Field Box (collapses cleanly when hold/locked voice deck is active)
+          if (!_isRecorderExpanded)
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.black.withValues(alpha: 0.04),
+                    width: 0.8,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color:
+                          Colors.black.withValues(alpha: isDark ? 0.15 : 0.04),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    )
+                  ],
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.04),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  )
-                ],
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Emoji Toggle Button
-                  if (widget.showEmogyIcon)
-                    IconButton(
-                      icon: Icon(emojIconData, size: 24),
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      onPressed: () {
-                        if (widget.onToggleEmoji != null) {
-                          widget.onToggleEmoji!();
-                        }
-                      },
-                      splashRadius: 20,
-                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                      padding: EdgeInsets.zero,
-                    ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Emoji Toggle Button
+                    if (widget.showEmogyIcon)
+                      IconButton(
+                        icon: Icon(emojIconData, size: 24),
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        onPressed: () {
+                          if (widget.onToggleEmoji != null) {
+                            widget.onToggleEmoji!();
+                          }
+                        },
+                        splashRadius: 20,
+                        constraints:
+                            const BoxConstraints(minWidth: 40, minHeight: 40),
+                        padding: EdgeInsets.zero,
+                      ),
 
-                  // Expanded Input Text Field
-                  Expanded(
+                    // Expanded Input Text Field
+                    Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                       child: Focus(
@@ -541,93 +592,153 @@ class _WhatsAppTextFieldState extends State<WhatsAppTextField> with SingleTicker
                     ),
                   ),
 
-                  // Attachment Button
-                  if (widget.showAttachmentIcon)
-                    IconButton(
-                      icon: widget.isBusy
+                    // Attachment Button
+                    if (widget.showAttachmentIcon)
+                      IconButton(
+                        icon: widget.isBusy
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color.fromARGB(255, 31, 106, 204),
+                                ),
+                              )
+                            : Transform.rotate(
+                                angle: -0.7, // Classic paperclip tilt
+                                child: Icon(attachIconData, size: 22),
+                              ),
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        onPressed: widget.isBusy
+                            ? null
+                            : () => _showAttachmentSheet(context),
+                        splashRadius: 20,
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 38),
+                        padding: EdgeInsets.zero,
+                      ),
+
+                    // Animated Camera Icon (slides/fades out smoothly when typing)
+                    if (widget.onCameraPressed != null)
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 150),
+                          opacity: _hasText ? 0.0 : 1.0,
+                          child: _hasText
+                              ? const SizedBox.shrink()
+                              : IconButton(
+                                  tooltip: 'Camera',
+                                  icon: const Icon(LucideIcons.camera, size: 21),
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                  onPressed: widget.isBusy
+                                      ? null
+                                      : widget.onCameraPressed,
+                                  splashRadius: 20,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 38,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+
+          if (!_isRecorderExpanded) const SizedBox(width: 8),
+
+          // Far-Right Action Slot: Send (non-empty) OR Dual Mic/Round-Video Recorder (empty)
+          if (!_hasText && hasVoiceHandler)
+            Flexible(
+              flex: _isRecorderExpanded ? 1 : 0,
+              child: VoiceVideoRecorderBar(
+                accentColor: sendColor,
+                onPhaseChanged: (phase, _) {
+                  if (mounted && _recorderPhase != phase) {
+                    setState(() => _recorderPhase = phase);
+                  }
+                },
+                onRequestRoundVideoCapture: widget.onRoundVideoPressed,
+                onSendAudio: (seconds, path, waveform) {
+                  if (widget.onVoiceNoteRecordedWithWaveform != null) {
+                    widget.onVoiceNoteRecordedWithWaveform!(
+                      seconds,
+                      path,
+                      waveform,
+                    );
+                  } else {
+                    widget.onVoiceNoteRecorded?.call(seconds, path);
+                  }
+                },
+                onError: (msg) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(msg)),
+                    );
+                  }
+                },
+              ),
+            )
+          else
+            Builder(
+              builder: (btnCtx) => GestureDetector(
+                onLongPress: _hasText
+                    ? () => _showSendOptionsMenu(btnCtx)
+                    : null,
+                onTap: _handleSend,
+                child: AnimatedScale(
+                  scale: _hasText ? 1.0 : 0.96,
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOutBack,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: _hasText
+                          ? sendColor
+                          : (isDark ? Colors.grey[800] : Colors.grey[200]),
+                      shape: BoxShape.circle,
+                      boxShadow: _hasText
+                          ? [
+                              BoxShadow(
+                                color: sendColor.withValues(alpha: 0.3),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              )
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: widget.isBusy && _hasText
                           ? const SizedBox(
-                              width: 18,
-                              height: 18,
+                              width: 20,
+                              height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Color.fromARGB(255, 31, 106, 204),
+                                color: Colors.white,
                               ),
                             )
-                          : Transform.rotate(
-                              angle: -0.7, // Classic paperclip tilt
-                              child: Icon(attachIconData, size: 24),
+                          : Icon(
+                              sendIconData,
+                              color: _hasText
+                                  ? Colors.white
+                                  : (isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600]),
+                              size: 22,
                             ),
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      onPressed: widget.isBusy ? null : () => _showAttachmentSheet(context),
-                      splashRadius: 20,
-                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                      padding: EdgeInsets.zero,
                     ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(width: 8),
-
-          // Detached Circular Send / Voice Note Button
-          GestureDetector(
-            onLongPress: (_hasText && widget.onSchedulePressed != null)
-                ? widget.onSchedulePressed
-                : null,
-            onTap: _hasText
-                ? _handleSend
-                : (widget.onVoiceNoteRecorded != null
-                    ? _startVoiceRecording
-                    : _handleSend),
-            child: AnimatedScale(
-              scale: _hasText ? 1.0 : 0.96,
-              duration: const Duration(milliseconds: 150),
-              curve: Curves.easeOutBack,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: (_hasText || widget.onVoiceNoteRecorded != null)
-                      ? sendColor
-                      : (isDark ? Colors.grey[800] : Colors.grey[200]),
-                  shape: BoxShape.circle,
-                  boxShadow: (_hasText || widget.onVoiceNoteRecorded != null)
-                      ? [
-                          BoxShadow(
-                            color: sendColor.withValues(alpha: 0.3),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          )
-                        ]
-                      : null,
-                ),
-                child: Center(
-                  child: widget.isBusy && _hasText
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Icon(
-                          (_hasText || _isRecording)
-                              ? sendIconData
-                              : (widget.onVoiceNoteRecorded != null
-                                  ? LucideIcons.mic
-                                  : sendIconData),
-                          color: (_hasText || _isRecording)
-                              ? Colors.white
-                              : (isDark ? Colors.grey[400] : Colors.grey[600]),
-                          size: 24,
-                        ),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

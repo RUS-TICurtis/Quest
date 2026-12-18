@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/widgets/media_overlay_content.dart';
+import 'package:quest/core/widgets/per_line_pill_painter.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/edit/caption_snap_guides.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/edit/draggable_media_overlay.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 
 void main() {
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
   group('MediaOverlayItem JSON round-trip & legacy compatibility', () {
     test('serializes and deserializes styleMode and coordinates cleanly', () {
       const item = MediaOverlayItem(
@@ -103,9 +109,19 @@ void main() {
           ),
         );
 
-        final textWidget = tester.widget<Text>(find.text('Mode ${mode.label}'));
-        if (mode == CaptionStyleMode.solidPill) {
-          expect(textWidget.style?.color, Colors.black);
+        if (mode == CaptionStyleMode.solidPill ||
+            mode == CaptionStyleMode.translucentPill) {
+          final pill = tester.widget<PerLinePillText>(
+            find.byType(PerLinePillText),
+          );
+          expect(pill.text, 'Mode ${mode.label}');
+          if (mode == CaptionStyleMode.solidPill) {
+            expect(pill.style.color, Colors.black);
+          }
+        } else {
+          final textWidget =
+              tester.widget<Text>(find.text('Mode ${mode.label}'));
+          expect(textWidget.data, 'Mode ${mode.label}');
         }
       }
     });

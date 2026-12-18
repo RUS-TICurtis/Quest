@@ -26,22 +26,31 @@ class SupabaseStoriesRepository implements StoriesRepository {
   @override
   List<StoryItem> getCachedStories() {
     final cached = _localDb.getValidStories();
-    return cached.map((c) => StoryItem(
-      id: c.storyId,
-      authorId: c.userId,
-      authorName: c.authorName,
-      communityName: c.communityName ?? 'Community',
-      caption: c.caption ?? '',
-      authorAvatar: c.authorAvatar,
-      isSeen: c.isSeen,
-      createdAt: c.createdAt,
-      content: c.mediaUrl,
-      videoUrl: c.mediaUrl,
-      muxPlaybackId: c.muxPlaybackId,
-      localMediaPath: c.localMediaPath,
-      isMe: _client.auth.currentUser?.id == c.userId,
-      overlayItems: MediaOverlayItem.listFromJson(c.overlayItemsJson),
-    )).toList();
+    return cached.map((c) {
+      final type = StoryItem.inferMediaType(
+        muxPlaybackId: c.muxPlaybackId,
+        videoUrl: c.mediaUrl,
+        content: c.mediaUrl,
+        localMediaPath: c.localMediaPath,
+      );
+      return StoryItem(
+        id: c.storyId,
+        authorId: c.userId,
+        authorName: c.authorName,
+        communityName: c.communityName ?? 'Community',
+        caption: c.caption ?? '',
+        authorAvatar: c.authorAvatar,
+        isSeen: c.isSeen,
+        createdAt: c.createdAt,
+        content: type == StoryMediaType.image ? c.mediaUrl : null,
+        videoUrl: type == StoryMediaType.video ? c.mediaUrl : null,
+        muxPlaybackId: c.muxPlaybackId,
+        localMediaPath: c.localMediaPath,
+        isMe: _client.auth.currentUser?.id == c.userId,
+        overlayItems: MediaOverlayItem.listFromJson(c.overlayItemsJson),
+        mediaType: type,
+      );
+    }).toList();
   }
 
   @override
@@ -68,19 +77,29 @@ class SupabaseStoriesRepository implements StoriesRepository {
         final videoCreatorId = row['user_id']?.toString();
         final isOwner = currentUserId != null && videoCreatorId == currentUserId;
 
+        final rawVideoUrl = row['video_url'] as String?;
+        final rawMuxId = row['mux_playback_id'] as String?;
+        final type = StoryItem.inferMediaType(
+          muxPlaybackId: rawMuxId,
+          videoUrl: rawVideoUrl,
+        );
+
         combined.add(StoryItem(
           id: row['id'].toString(),
           authorId: videoCreatorId,
           authorName: authorUsername.toString(),
           caption: (row['description'] ?? row['title'] ?? '').toString(),
-          videoUrl: row['video_url'] as String?,
-          muxPlaybackId: row['mux_playback_id'] as String?,
+          content: type == StoryMediaType.image ? rawVideoUrl : null,
+          videoUrl: type == StoryMediaType.video ? rawVideoUrl : null,
+          muxPlaybackId: rawMuxId,
           authorAvatar: authorAvatar,
           isMe: isOwner,
           createdAt: row['created_at'] != null
               ? DateTime.tryParse(row['created_at'].toString())
               : null,
           viewsCount: (row['view_count'] as num?)?.toInt() ?? 0,
+          overlayItems: MediaOverlayItem.listFromJson(row['overlay_items']),
+          mediaType: type,
         ));
       }
       fetchedFromServer = true;

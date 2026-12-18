@@ -26,12 +26,14 @@ class SingularityNavItem {
 class SingularityNavBar extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final ValueChanged<int>? onLongPress;
   final List<SingularityNavItem> items;
 
   const SingularityNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.onLongPress,
     required this.items,
   });
 
@@ -98,6 +100,9 @@ class _SingularityNavBarState extends State<SingularityNavBar>
                     }
                     widget.onTap(index);
                   },
+                  onLongPress: widget.onLongPress != null
+                      ? () => widget.onLongPress!(index)
+                      : null,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [

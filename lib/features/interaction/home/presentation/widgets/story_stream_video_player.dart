@@ -42,21 +42,23 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
   @override
   void initState() {
     super.initState();
-    widget.controller.pause();
+    widget.controller.setExternalClock(true);
+    widget.controller.setLoading(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_isInitialized && !_hasError) {
         _isAutoPaused = true;
-        widget.controller.pause();
+        widget.controller.setExternalClock(true);
+        widget.controller.setLoading(true);
       }
     });
     _playbackSub = widget.controller.playbackNotifier.listen((state) {
       final vc = _videoController;
       if (state == PlaybackState.pause) {
-        if (!_isAutoPaused) _userPaused = true;
+        _userPaused = true;
         if (vc != null && _isInitialized) vc.pause();
       } else if (state == PlaybackState.play) {
-        if (!_isAutoPaused) _userPaused = false;
-        if (vc != null && _isInitialized && !_isAutoPaused && !_userPaused) {
+        _userPaused = false;
+        if (vc != null && _isInitialized && !_isAutoPaused) {
           vc.play();
         }
       }
@@ -69,19 +71,26 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
     if (vc == null || !mounted || !_isInitialized) return;
     final value = vc.value;
 
-    if (value.isBuffering && !_isAutoPaused && !_userPaused) {
+    if (value.isBuffering && !_isAutoPaused) {
       _isAutoPaused = true;
-      widget.controller.pause();
+      widget.controller.setLoading(true);
     } else if (!value.isBuffering && _isAutoPaused) {
       _isAutoPaused = false;
-      if (!_userPaused) widget.controller.play();
+      widget.controller.setLoading(false);
+    }
+
+    if (value.duration > Duration.zero) {
+      final progress =
+          value.position.inMilliseconds / value.duration.inMilliseconds;
+      widget.controller.reportMediaProgress(progress);
     }
 
     if (!_completedNotified &&
         value.duration > Duration.zero &&
-        value.position >= value.duration &&
+        value.position >= value.duration - const Duration(milliseconds: 80) &&
         !value.isPlaying) {
       _completedNotified = true;
+      widget.controller.reportMediaProgress(1.0);
       widget.controller.next();
     }
   }
@@ -115,16 +124,17 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
       controller.addListener(_onVideoTick);
       _isInitialized = true;
       _isAutoPaused = false;
+      widget.controller.setLoading(false);
       if (!_userPaused) {
         await controller.play();
-        widget.controller.play();
       }
       if (mounted) setState(() {});
     } catch (e) {
       debugPrint('[StoryStreamVideoPlayer] Stream error: $e');
-      _isAutoPaused = false;
+      _isAutoPaused = true;
       if (mounted) {
-        widget.controller.play();
+        // Keep progress paused so Retry UI remains visible instead of flashing.
+        widget.controller.setLoading(true);
         setState(() => _hasError = true);
       }
     }
@@ -140,7 +150,7 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
       _completedNotified = false;
       _isAutoPaused = true;
     });
-    widget.controller.pause();
+    widget.controller.setLoading(true);
     _initPlayer();
   }
 

@@ -9,6 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'stories_repository.dart';
 import 'story_prefetch_service.dart';
 
+enum StoryMediaType { image, video, text, audio }
+
 class StoryItem {
   final String id;
   final String? authorId;
@@ -30,6 +32,67 @@ class StoryItem {
   final bool isMe;
   final int viewsCount;
   final List<MediaOverlayItem> overlayItems;
+  final StoryMediaType mediaType;
+  final Duration? explicitDuration;
+
+  static final RegExp _videoExtRe = RegExp(
+    r'\.(mp4|mov|m3u8|webm|mkv|avi|m4v|3gp)$',
+    caseSensitive: false,
+  );
+  static final RegExp _imageExtRe = RegExp(
+    r'\.(jpg|jpeg|png|webp|gif|heic|heif|avif|bmp)$',
+    caseSensitive: false,
+  );
+
+  static bool isVideoPathOrUrl(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return false;
+    final clean = raw.trim().split('?').first.split('#').first.toLowerCase();
+    if (_videoExtRe.hasMatch(clean)) return true;
+    if (clean.contains('/video/upload/') || clean.contains('stream.mux.com')) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool isImagePathOrUrl(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return false;
+    final clean = raw.trim().split('?').first.split('#').first.toLowerCase();
+    if (_imageExtRe.hasMatch(clean)) return true;
+    if (clean.contains('/image/upload/')) return true;
+    return false;
+  }
+
+  /// Infers the concrete [StoryMediaType] so image URLs stored in
+  /// `public.videos.video_url` are never misrouted to a video player.
+  static StoryMediaType inferMediaType({
+    String? muxPlaybackId,
+    String? videoUrl,
+    String? content,
+    String? localMediaPath,
+  }) {
+    if (muxPlaybackId != null && muxPlaybackId.trim().isNotEmpty) {
+      return StoryMediaType.video;
+    }
+    final candidates = [localMediaPath, videoUrl, content];
+    for (final c in candidates) {
+      if (isVideoPathOrUrl(c)) return StoryMediaType.video;
+    }
+    for (final c in candidates) {
+      if (isImagePathOrUrl(c)) return StoryMediaType.image;
+    }
+    for (final c in candidates) {
+      if (c != null && c.trim().isNotEmpty) {
+        final trimmed = c.trim();
+        if (trimmed.startsWith('http://') ||
+            trimmed.startsWith('https://') ||
+            trimmed.startsWith('/') ||
+            trimmed.contains(':\\')) {
+          return StoryMediaType.image;
+        }
+      }
+    }
+    return StoryMediaType.text;
+  }
 
   StoryItem({
     required this.id,
@@ -52,7 +115,41 @@ class StoryItem {
     this.isMe = false,
     this.viewsCount = 0,
     this.overlayItems = const [],
-  });
+    StoryMediaType? mediaType,
+    this.explicitDuration,
+  }) : mediaType = mediaType ??
+            inferMediaType(
+              muxPlaybackId: muxPlaybackId,
+              videoUrl: videoUrl,
+              content: content,
+              localMediaPath: localMediaPath,
+            );
+
+  /// Smart WhatsApp/Instagram-style playback duration:
+  /// - Images: >= 7.0s (extends up to 10.0s for captions > 120 chars)
+  /// - Text: 4.0s + 50ms/char clamped to [5.0s, 12.0s]
+  /// - Video/Audio: explicitDuration or 60s fallback (overridden by live media clock)
+  Duration get resolvedDuration {
+    if (explicitDuration != null && explicitDuration! > Duration.zero) {
+      return explicitDuration!;
+    }
+    switch (mediaType) {
+      case StoryMediaType.image:
+        final len = caption.trim().length;
+        if (len > 120) {
+          final ms = (7000 + ((len - 120) * 25)).clamp(7000, 10000);
+          return Duration(milliseconds: ms);
+        }
+        return const Duration(seconds: 7);
+      case StoryMediaType.text:
+        final len = caption.trim().length;
+        final ms = (4000 + (len * 50)).clamp(5000, 12000);
+        return Duration(milliseconds: ms);
+      case StoryMediaType.video:
+      case StoryMediaType.audio:
+        return const Duration(seconds: 60);
+    }
+  }
 
   StoryItem copyWith({
     String? id,
@@ -75,6 +172,8 @@ class StoryItem {
     bool? isMe,
     int? viewsCount,
     List<MediaOverlayItem>? overlayItems,
+    StoryMediaType? mediaType,
+    Duration? explicitDuration,
   }) {
     return StoryItem(
       id: id ?? this.id,
@@ -97,6 +196,8 @@ class StoryItem {
       isMe: isMe ?? this.isMe,
       viewsCount: viewsCount ?? this.viewsCount,
       overlayItems: overlayItems ?? this.overlayItems,
+      mediaType: mediaType ?? this.mediaType,
+      explicitDuration: explicitDuration ?? this.explicitDuration,
     );
   }
 

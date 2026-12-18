@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'chat_provider.dart';
@@ -21,6 +23,7 @@ abstract class ChatRepository {
     String? fileName,
     int? fileSize,
     PollData? pollData,
+    ChatMessageMetadata? metadata,
   });
   Future<String> getOrCreateRoomForUser(String otherUserId);
   Future<String> getOrCreateContextRoom({
@@ -39,7 +42,12 @@ abstract class ChatRepository {
     String? description,
     String? avatarUrl,
   });
-  Future<void> sendVoiceNote(String threadId, {int durationSeconds = 5, String? filePath});
+  Future<void> sendVoiceNote(
+    String threadId, {
+    int durationSeconds = 5,
+    String? filePath,
+    List<double>? waveform,
+  });
   Future<void> markThreadRead(String threadId);
   Future<void> markThreadUnread(String threadId);
   Future<void> togglePinThread(String threadId);
@@ -78,6 +86,10 @@ abstract class ChatRepository {
   });
   Future<void> openRoom(String roomId);
   Future<void> closeRoom(String roomId);
+  List<CortexSessionSummary> getCortexSessions();
+  Future<void> startNewCortexSession();
+  Future<void> resumeCortexSession(String sessionId);
+  Future<void> deleteCortexSession(String sessionId);
   Future<bool> loadOlderMessages(String roomId);
   Future<void> setTyping(String roomId, bool isTyping);
   Stream<bool> isPeerTypingStream(String roomId);

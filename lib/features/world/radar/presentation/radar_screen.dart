@@ -22,6 +22,7 @@ import 'package:quest/features/world/radar/presentation/widgets/drop_beacon_shee
 import 'package:quest/features/world/radar/presentation/widgets/radar_avatar_marker.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_bottom_sheet.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_privacy_sheet.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_tile_config.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class RadarScreen extends ConsumerStatefulWidget {
@@ -33,6 +34,8 @@ class RadarScreen extends ConsumerStatefulWidget {
 
 class _RadarScreenState extends ConsumerState<RadarScreen> {
   final MapController _mapController = MapController();
+  final RadarTileFallbackController _tileFallback =
+      RadarTileFallbackController();
   Timer? _viewportDebounce;
 
   LatLng _myPosition = const LatLng(5.6037, -0.1870); // Default Accra fallback
@@ -68,6 +71,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
   @override
   void dispose() {
     _viewportDebounce?.cancel();
+    _tileFallback.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -238,11 +242,32 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
               onPositionChanged: _onMapPositionChanged,
             ),
             children: [
-              TileLayer(
-                urlTemplate:
-                    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                subdomains: const ['a', 'b', 'c', 'd'],
-                userAgentPackageName: 'com.quest.quest',
+              ListenableBuilder(
+                listenable: _tileFallback,
+                builder: (context, _) {
+                  final source = _tileFallback.activeSource;
+                  return Stack(
+                    children: [
+                      TileLayer(
+                        key: ValueKey('radar_tile_${source.name}'),
+                        urlTemplate: source.urlTemplate,
+                        userAgentPackageName: 'com.quest.quest',
+                        tileBuilder: source.applyDarkMatrix
+                            ? questRadarDarkTileBuilder
+                            : null,
+                        errorTileCallback: (tile, error, stackTrace) {
+                          _tileFallback.recordTileError();
+                        },
+                      ),
+                      if (source.labelOverlayUrl != null)
+                        TileLayer(
+                          key: ValueKey('radar_labels_${source.name}'),
+                          urlTemplate: source.labelOverlayUrl!,
+                          userAgentPackageName: 'com.quest.quest',
+                        ),
+                    ],
+                  );
+                },
               ),
               MarkerClusterLayerWidget(
                 options: MarkerClusterLayerOptions(
@@ -362,6 +387,34 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                     },
                   ),
                 ],
+              ),
+            ),
+          ),
+
+          // Compact dynamic map attribution pill (OSM / Esri ToS)
+          Positioned(
+            right: 12,
+            top: MediaQuery.paddingOf(context).top + 62,
+            child: IgnorePointer(
+              child: ListenableBuilder(
+                listenable: _tileFallback,
+                builder: (context, _) => Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.48),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _tileFallback.activeSource.attribution,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 9.5,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

@@ -41,9 +41,24 @@ lib/generated_plugin_registrant.dart
 
 # Supabase / Env
 .env
+.env.*
+*.env
 .env.local
 .env.*.local
 supabase/.temp/
+
+# Firebase & Signing Secrets
+**/*firebase-adminsdk*.json
+**/service-account*.json
+**/android/app/google-services.json
+**/ios/Runner/GoogleService-Info.plist
+**/macos/Runner/GoogleService-Info.plist
+**/*.jks
+**/*.keystore
+**/key.properties
+**/*.p8
+**/*.p12
+**/*.mobileprovision
 
 # IDEs
 .idea/

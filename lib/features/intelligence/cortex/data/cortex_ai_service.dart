@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
 import 'package:quest/features/intelligence/cortex/domain/cortex_coaching_style.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -46,11 +49,12 @@ What's the exact task you've been putting off?"
     required String userPrompt,
     String? userName,
     String coachingStyle = 'direct',
+    String? audioFilePath,
     void Function(String partialReply)? onStreamChunk,
   }) async {
     final contents = <Map<String, dynamic>>[];
 
-    // Add recent context (up to 8 recent turns), skipping synthetic welcome
+    // Add recent context (up to 10 recent turns), skipping synthetic welcome
     // messages and ensuring Gemini's strict user -> model alternation rule.
     final recentHistory = history.length > 10
         ? history.sublist(history.length - 10)
@@ -63,7 +67,6 @@ What's the exact task you've been putting off?"
       final role = (msg.senderId == 'cortex' || msg.senderId == 'cortex_bot')
           ? 'model'
           : 'user';
-      // Gemini requires the conversation to begin with a 'user' turn.
       if (contents.isEmpty && role == 'model') continue;
 
       if (contents.isNotEmpty && contents.last['role'] == role) {
@@ -80,21 +83,47 @@ What's the exact task you've been putting off?"
       }
     }
 
-    final trimmedPrompt = userPrompt.trim();
-    if (trimmedPrompt.isNotEmpty) {
-      if (contents.isNotEmpty && contents.last['role'] == 'user') {
+    // Build optional multimodal audio part for .m4a voice notes
+    Map<String, dynamic>? audioPart;
+    if (!kIsWeb && audioFilePath != null && audioFilePath.isNotEmpty) {
+      try {
+        final file = File(audioFilePath);
+        if (await file.exists()) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isNotEmpty && bytes.length <= 4 * 1024 * 1024) {
+            audioPart = {
+              'inlineData': {
+                'mimeType': 'audio/mp4',
+                'data': base64Encode(bytes),
+              },
+            };
+          }
+        }
+      } catch (e) {
+        debugPrint('[CortexAiService] Audio read notice: $e');
+      }
+    }
+
+    final trimmedPrompt = audioPart != null
+        ? 'Listen to this voice note from the user and respond directly and concisely as Cortex.'
+        : userPrompt.trim();
+
+    if (trimmedPrompt.isNotEmpty || audioPart != null) {
+      final userParts = <Map<String, dynamic>>[
+        if (trimmedPrompt.isNotEmpty) {'text': trimmedPrompt},
+        ?audioPart,
+      ];
+      if (contents.isNotEmpty &&
+          contents.last['role'] == 'user' &&
+          audioPart == null) {
         final parts = contents.last['parts'] as List<dynamic>;
         final prevText = (parts.first as Map<String, dynamic>)['text'] as String;
         if (prevText != trimmedPrompt && !prevText.endsWith(trimmedPrompt)) {
-          (parts.first as Map<String, dynamic>)['text'] = '$prevText\n$trimmedPrompt';
+          (parts.first as Map<String, dynamic>)['text'] =
+              '$prevText\n$trimmedPrompt';
         }
       } else {
-        contents.add({
-          'role': 'user',
-          'parts': [
-            {'text': trimmedPrompt},
-          ],
-        });
+        contents.add({'role': 'user', 'parts': userParts});
       }
     }
 
@@ -107,6 +136,19 @@ What's the exact task you've been putting off?"
       final stylePreset = CortexCoachingStyle.fromId(coachingStyle);
       final effectiveSystemPrompt =
           '$_systemPrompt\nActive Coaching Preference:\n${stylePreset.promptDirective}\n';
+
+      // 1. Primary: True SSE token streaming via Dio
+      final streamedText = await _streamViaSse(
+        client: client,
+        systemPrompt: effectiveSystemPrompt,
+        contents: contents,
+        onStreamChunk: onStreamChunk,
+      );
+      if (streamedText != null && streamedText.trim().isNotEmpty) {
+        return _parseReplyAndSuggestions(streamedText);
+      }
+
+      // 2. Fallback: Non-streaming Edge Function invoke
       final res = await client.functions.invoke(
         'cortex-ai',
         body: {
@@ -137,6 +179,101 @@ What's the exact task you've been putting off?"
     }
 
     return _fallbackResponse(userPrompt);
+  }
+
+  Future<String?> _streamViaSse({
+    required SupabaseClient client,
+    required String systemPrompt,
+    required List<Map<String, dynamic>> contents,
+    void Function(String partialReply)? onStreamChunk,
+  }) async {
+    final baseUrl = dotenv.env['SUPABASE_URL']?.trim();
+    final anonKey = dotenv.env['SUPABASE_ANON_KEY']?.trim();
+    final accessToken = client.auth.currentSession?.accessToken;
+    if (baseUrl == null ||
+        baseUrl.isEmpty ||
+        accessToken == null ||
+        accessToken.isEmpty) {
+      return null;
+    }
+
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 45),
+      ),
+    );
+    try {
+      final response = await dio.post<ResponseBody>(
+        '$baseUrl/functions/v1/cortex-ai',
+        data: {
+          'systemPrompt': systemPrompt,
+          'contents': contents,
+          'stream': true,
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $accessToken',
+            if (anonKey != null && anonKey.isNotEmpty) 'apikey': anonKey,
+            'Accept': 'text/event-stream',
+          },
+        ),
+      );
+
+      final body = response.data;
+      if (body == null) return null;
+
+      final full = StringBuffer();
+      String lineBuffer = '';
+      var lastEmit = DateTime.fromMillisecondsSinceEpoch(0);
+
+      await for (final chunk in body.stream.cast<List<int>>().transform(utf8.decoder)) {
+        lineBuffer += chunk;
+        final lines = lineBuffer.split('\n');
+        lineBuffer = lines.removeLast();
+
+        for (final rawLine in lines) {
+          final line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          final payload = line.substring(5).trim();
+          if (payload.isEmpty || payload == '[DONE]') continue;
+          try {
+            final map = jsonDecode(payload);
+            if (map is Map && map['delta'] is String) {
+              full.write(map['delta'] as String);
+              final now = DateTime.now();
+              if (onStreamChunk != null &&
+                  now.difference(lastEmit).inMilliseconds >= 45) {
+                lastEmit = now;
+                final preview = _stripStreamingTag(full.toString());
+                if (preview.isNotEmpty) onStreamChunk(preview);
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      final result = full.toString().trim();
+      if (result.isNotEmpty && onStreamChunk != null) {
+        onStreamChunk(_stripStreamingTag(result));
+      }
+      return result.isEmpty ? null : result;
+    } catch (e) {
+      debugPrint('[CortexAiService] SSE stream fallback: $e');
+      return null;
+    } finally {
+      dio.close();
+    }
+  }
+
+  /// Strips trailing `[SUGGESTIONS: ...` while streaming so raw brackets never
+  /// flicker inside the live Cortex bubble.
+  String _stripStreamingTag(String raw) {
+    final idx = raw.toUpperCase().indexOf('[SUGGESTIONS');
+    final cut = idx == -1 ? raw : raw.substring(0, idx);
+    return cut.replaceAll('**', '').trim();
   }
 
   ({String reply, List<String> suggestions}) _parseReplyAndSuggestions(String rawText) {

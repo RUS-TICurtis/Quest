@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/widgets/quest_story_view.dart' as sv;
 import 'package:quest/core/widgets/quest_story_view.dart' hide StoryItem;
+import 'package:quest/core/widgets/story/story_cube_page_view.dart';
+import 'package:quest/core/widgets/story/story_gesture_wrapper.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart' as sp;
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -75,6 +77,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
   late final List<List<sv.StoryItem>> _storyItemsByGroup;
   int _currentUserIndex = 0;
   int _currentStoryIndex = 0;
+  bool _isChromeHidden = false;
 
   @override
   void initState() {
@@ -136,6 +139,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
   }
 
   List<sv.StoryItem> _buildStoryItems(_UserStoryGroup group, int groupIndex) {
+    final controller = _storyControllers[groupIndex];
     return group.stories.map((s) {
       final hasLocalCopy = s.localMediaPath != null &&
           s.localMediaPath!.isNotEmpty &&
@@ -143,62 +147,68 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
       final rawMedia = hasLocalCopy
           ? s.localMediaPath!
           : (s.videoUrl ?? s.content ?? '');
-      final hasPlaybackId = s.muxPlaybackId != null && s.muxPlaybackId!.isNotEmpty;
+      final hasPlaybackId =
+          s.muxPlaybackId != null && s.muxPlaybackId!.isNotEmpty;
       final isLocal = rawMedia.isNotEmpty &&
           (!rawMedia.startsWith('http://') && !rawMedia.startsWith('https://'));
 
-      // 1. Video story (Mux, Remote URL, or Local Video file)
-      if (hasPlaybackId || (s.videoUrl != null && s.videoUrl!.isNotEmpty)) {
-        if (isLocal) {
+      switch (s.mediaType) {
+        case sp.StoryMediaType.video:
+        case sp.StoryMediaType.audio:
+          if (isLocal) {
+            return sv.StoryItem(
+              _StoryLocalVideoPlayer(
+                key: ValueKey(s.id),
+                filePath: rawMedia,
+                controller: controller,
+              ),
+              duration: s.resolvedDuration,
+            );
+          }
+
+          final url = hasPlaybackId
+              ? 'https://stream.mux.com/${s.muxPlaybackId!}.m3u8'
+              : rawMedia;
+          final thumbnailUrl = MuxStreamUrlOptimizer.deriveThumbnailUrl(
+            muxPlaybackId: s.muxPlaybackId,
+            videoUrl: s.videoUrl ?? s.content,
+          );
+
           return sv.StoryItem(
-            _StoryLocalVideoPlayer(
+            StoryStreamVideoPlayer(
+              key: ValueKey(s.id),
+              streamUrl: url,
+              thumbnailUrl: thumbnailUrl,
+              controller: controller,
+            ),
+            duration: s.resolvedDuration,
+          );
+
+        case sp.StoryMediaType.image:
+          if (isLocal) {
+            return sv.StoryItem.localImage(
               key: ValueKey(s.id),
               filePath: rawMedia,
-              controller: _storyControllers[groupIndex],
-            ),
-            duration: const Duration(seconds: 60),
-          );
-        }
-
-        // Stream adaptive HLS directly without downloading full MP4s to disk
-        final url = hasPlaybackId
-            ? 'https://stream.mux.com/${s.muxPlaybackId!}.m3u8'
-            : s.videoUrl!;
-        final thumbnailUrl = MuxStreamUrlOptimizer.deriveThumbnailUrl(
-          muxPlaybackId: s.muxPlaybackId,
-          videoUrl: s.videoUrl ?? s.content,
-        );
-
-        return sv.StoryItem(
-          StoryStreamVideoPlayer(
+              controller: controller,
+              duration: s.resolvedDuration,
+            );
+          }
+          return sv.StoryItem.pageImage(
             key: ValueKey(s.id),
-            streamUrl: url,
-            thumbnailUrl: thumbnailUrl,
-            controller: _storyControllers[groupIndex],
-          ),
-          duration: const Duration(seconds: 60),
-        );
-      } else if (s.content != null && s.content!.isNotEmpty) {
-        if (isLocal) {
-          return sv.StoryItem.pageProviderImage(
-            FileImage(File(rawMedia)),
-            key: ValueKey(s.id),
-            imageFit: BoxFit.contain,
+            url: rawMedia,
+            controller: controller,
+            duration: s.resolvedDuration,
           );
-        }
-        return sv.StoryItem.pageImage(
-          url: s.content!,
-          controller: _storyControllers[groupIndex],
-          imageFit: BoxFit.contain,
-          key: ValueKey(s.id),
-        );
-      } else {
-        return sv.StoryItem.text(
-          title: s.caption.isNotEmpty ? s.caption : 'No content',
-          backgroundColor: (s.gradient != null && s.gradient!.isNotEmpty)
-              ? s.gradient!.first
-              : s.ringColor,
-        );
+
+        case sp.StoryMediaType.text:
+          return sv.StoryItem.text(
+            key: ValueKey(s.id),
+            title: s.caption.isNotEmpty ? s.caption : 'No content',
+            backgroundColor: (s.gradient != null && s.gradient!.isNotEmpty)
+                ? s.gradient!.first
+                : s.ringColor,
+            duration: s.resolvedDuration,
+          );
       }
     }).toList();
   }
@@ -209,12 +219,13 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: PageView.builder(
+      body: StoryCubePageView(
         controller: _pageController,
         onPageChanged: (index) {
           setState(() {
             _currentUserIndex = index;
             _currentStoryIndex = 0;
+            _isChromeHidden = false;
           });
           // Pause all other controllers
           for (int i = 0; i < _storyControllers.length; i++) {
@@ -229,69 +240,32 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
         itemBuilder: (context, index) {
           final group = _userGroups[index];
           final storyItems = _storyItemsByGroup[index];
-          
-          // If we are navigating to this page, and we need to start at a specific story offset
-          if (index == _currentUserIndex && _currentStoryIndex > 0) {
-             // story_view does not have an initialIndex, we have to slice the list.
-             // But we want progress bars for all of them. Since StoryView doesn't support starting
-             // at an arbitrary index easily while keeping the full progress bar, we might just play from start
-             // or slice it. We'll play from start for simplicity, or slice if strictly needed.
-             // We'll leave it as is to keep the full progress bar, but they will restart if sliced.
-          }
+          final controller = _storyControllers[index];
+          final currentAppStory = group.stories[
+              _currentStoryIndex < group.stories.length
+                  ? _currentStoryIndex
+                  : 0];
 
-          final currentAppStory = group.stories[_currentStoryIndex < group.stories.length ? _currentStoryIndex : 0];
-
-          return Stack(
-            children: [
-              StoryView(
-                storyItems: storyItems,
-                controller: _storyControllers[index],
-                onStoryShow: (s, pos) {
-                  final idx = storyItems.indexOf(s);
-                  if (idx != -1 && mounted) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (!mounted) return;
-                      if (_currentStoryIndex != idx) {
-                        setState(() {
-                          _currentStoryIndex = idx;
-                        });
-                      }
-                      if (idx < group.stories.length) {
-                        ref
-                            .read(sp.storiesProvider.notifier)
-                            .markAsSeen(group.stories[idx].id);
-                        // Sequential lookahead: prefetch next 2 slides of this
-                        // author + first slide of the next author into .Stories/
-                        // without triggering view receipts.
-                        final nextGroupStories = index + 1 < _userGroups.length
-                            ? _userGroups[index + 1].stories
-                            : const <sp.StoryItem>[];
-                        unawaited(
-                          ref
-                              .read(storyPrefetchServiceProvider)
-                              .prefetchLookahead(
-                                currentAuthorStories: group.stories,
-                                currentIndex: idx,
-                                nextAuthorStories: nextGroupStories,
-                              ),
-                        );
-                      }
-                    });
-                  }
-                },
-                onComplete: _onStoryComplete,
-                onVerticalSwipeComplete: (direction) {
-                  if (direction == Direction.down) {
-                    Navigator.pop(context);
-                  }
-                },
-              ),
-
-              if (currentAppStory.overlayItems.isNotEmpty)
-                Positioned.fill(
-                  child: MediaOverlayLayer(items: currentAppStory.overlayItems),
-                ),
-              
+          return StoryGestureWrapper(
+            onNext: controller.next,
+            onPrevious: controller.previous,
+            onPause: controller.pause,
+            onResume: controller.play,
+            onDismiss: () => Navigator.pop(context),
+            onChromeHiddenChanged: (hidden) {
+              if (_isChromeHidden != hidden && mounted) {
+                setState(() => _isChromeHidden = hidden);
+              }
+            },
+            onSwipeUpReply: () {
+              if (!currentAppStory.isMe) {
+                _showStoryReplySheet(context, group, currentAppStory);
+              } else {
+                controller.play();
+              }
+            },
+            overlayChrome: Stack(
+              children: [
               // Top Overlay
               SafeArea(
                 child: Padding(
@@ -527,7 +501,60 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                     ],
                   ),
                 ),
-            ],
+              ],
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                StoryView(
+                  storyItems: storyItems,
+                  controller: controller,
+                  handleGestures: false,
+                  hideChrome: _isChromeHidden,
+                  onStoryShow: (s, pos) {
+                    final idx = storyItems.indexOf(s);
+                    if (idx != -1 && mounted) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        if (_currentStoryIndex != idx) {
+                          setState(() {
+                            _currentStoryIndex = idx;
+                          });
+                        }
+                        if (idx < group.stories.length) {
+                          final nextGroupStories =
+                              index + 1 < _userGroups.length
+                                  ? _userGroups[index + 1].stories
+                                  : const <sp.StoryItem>[];
+                          unawaited(
+                            ref
+                                .read(storyPrefetchServiceProvider)
+                                .prefetchLookahead(
+                                  currentAuthorStories: group.stories,
+                                  currentIndex: idx,
+                                  nextAuthorStories: nextGroupStories,
+                                ),
+                          );
+                        }
+                      });
+                    }
+                  },
+                  onStorySeenThreshold: (s, idx) {
+                    if (idx >= 0 && idx < group.stories.length) {
+                      ref
+                          .read(sp.storiesProvider.notifier)
+                          .markAsSeen(group.stories[idx].id);
+                    }
+                  },
+                  onComplete: _onStoryComplete,
+                ),
+                if (currentAppStory.overlayItems.isNotEmpty)
+                  Positioned.fill(
+                    child:
+                        MediaOverlayLayer(items: currentAppStory.overlayItems),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -705,27 +732,25 @@ class _StoryLocalVideoPlayerState extends State<_StoryLocalVideoPlayer> {
   @override
   void initState() {
     super.initState();
-    widget.controller.pause();
+    widget.controller.setExternalClock(true);
+    widget.controller.setLoading(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_isInitialized) {
         _isAutoPaused = true;
-        widget.controller.pause();
+        widget.controller.setExternalClock(true);
+        widget.controller.setLoading(true);
       }
     });
     _playbackSub = widget.controller.playbackNotifier.listen((state) {
       final vc = _videoController;
       if (state == PlaybackState.pause) {
-        if (!_isAutoPaused) {
-          _userPaused = true;
-        }
+        _userPaused = true;
         if (vc != null && _isInitialized) {
           vc.pause();
         }
       } else if (state == PlaybackState.play) {
-        if (!_isAutoPaused) {
-          _userPaused = false;
-        }
-        if (vc != null && _isInitialized && !_isAutoPaused && !_userPaused) {
+        _userPaused = false;
+        if (vc != null && _isInitialized && !_isAutoPaused) {
           vc.play();
         }
       }
@@ -737,11 +762,17 @@ class _StoryLocalVideoPlayerState extends State<_StoryLocalVideoPlayer> {
     final vc = _videoController;
     if (vc == null || !mounted || !_isInitialized) return;
     final value = vc.value;
+    if (value.duration > Duration.zero) {
+      final progress =
+          value.position.inMilliseconds / value.duration.inMilliseconds;
+      widget.controller.reportMediaProgress(progress);
+    }
     if (!_completedNotified &&
         value.duration > Duration.zero &&
-        value.position >= value.duration &&
+        value.position >= value.duration - const Duration(milliseconds: 80) &&
         !value.isPlaying) {
       _completedNotified = true;
+      widget.controller.reportMediaProgress(1.0);
       widget.controller.next();
     }
   }
@@ -761,22 +792,22 @@ class _StoryLocalVideoPlayerState extends State<_StoryLocalVideoPlayer> {
         controller.addListener(_onVideoTick);
         _isInitialized = true;
         _isAutoPaused = false;
+        widget.controller.setLoading(false);
         if (!_userPaused) {
           await controller.play();
-          widget.controller.play();
         }
         if (mounted) {
           setState(() {});
         }
       } else {
-        _isAutoPaused = false;
-        widget.controller.play();
+        _isAutoPaused = true;
+        widget.controller.setLoading(true);
       }
     } catch (e) {
       debugPrint('[StoryViewer] Local video init error: $e');
-      _isAutoPaused = false;
+      _isAutoPaused = true;
       if (mounted) {
-        widget.controller.play();
+        widget.controller.setLoading(true);
       }
     }
   }

@@ -26,6 +26,8 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onClearHistoryPressed;
   final VoidCallback onDeleteChatPressed;
   final VoidCallback? onInfoPressed;
+  final VoidCallback? onCortexHistoryPressed;
+  final VoidCallback? onCortexNewChatPressed;
   final bool isPeerTyping;
   final bool embedded;
 
@@ -49,6 +51,8 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onClearHistoryPressed,
     required this.onDeleteChatPressed,
     this.onInfoPressed,
+    this.onCortexHistoryPressed,
+    this.onCortexNewChatPressed,
     this.isPeerTyping = false,
     this.embedded = false,
   });
@@ -332,22 +336,42 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
       ),
       actions: [
-        IconButton(
-          icon: Icon(LucideIcons.search, color: colors.textPrimary),
-          tooltip: 'Search in chat',
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            onSearchPressed();
-          },
-        ),
-        IconButton(
-          icon: Icon(LucideIcons.phone, color: colors.textPrimary),
-          tooltip: 'Audio Call',
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            onCallPressed();
-          },
-        ),
+        if (isAi && onCortexHistoryPressed != null)
+          IconButton(
+            icon: Icon(LucideIcons.history, color: colors.textPrimary, size: 20),
+            tooltip: 'Cortex history',
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onCortexHistoryPressed!();
+            },
+          ),
+        if (isAi && onCortexNewChatPressed != null)
+          IconButton(
+            icon: Icon(LucideIcons.squarePen, color: colors.textPrimary, size: 20),
+            tooltip: 'New Cortex chat',
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onCortexNewChatPressed!();
+            },
+          ),
+        if (!isAi)
+          IconButton(
+            icon: Icon(LucideIcons.search, color: colors.textPrimary),
+            tooltip: 'Search in chat',
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onSearchPressed();
+            },
+          ),
+        if (!isAi)
+          IconButton(
+            icon: Icon(LucideIcons.phone, color: colors.textPrimary),
+            tooltip: 'Audio Call',
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              onCallPressed();
+            },
+          ),
         PopupMenuButton<String>(
           icon: Icon(LucideIcons.ellipsisVertical, color: colors.textPrimary),
           color: colors.surface,
@@ -356,7 +380,11 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           ),
           onSelected: (val) {
             HapticFeedback.lightImpact();
-            if (val == 'Profile') {
+            if (val == 'NewChat') {
+              onCortexNewChatPressed?.call();
+            } else if (val == 'History') {
+              onCortexHistoryPressed?.call();
+            } else if (val == 'Profile') {
               _handleProfileOrInfoTap(context);
             } else if (val == 'Mute') {
               onMutePressed();
@@ -367,6 +395,22 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
             }
           },
           itemBuilder: (context) => [
+            if (isAi && onCortexNewChatPressed != null)
+              PopupMenuItem(
+                value: 'NewChat',
+                child: Text(
+                  'New chat',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ),
+            if (isAi && onCortexHistoryPressed != null)
+              PopupMenuItem(
+                value: 'History',
+                child: Text(
+                  'Chat history',
+                  style: TextStyle(color: colors.textPrimary),
+                ),
+              ),
             PopupMenuItem(
               value: 'Profile',
               child: Text(

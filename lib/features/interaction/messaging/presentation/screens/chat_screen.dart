@@ -19,6 +19,19 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_app_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/channel_read_only_footer.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
+import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
+import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_typing_bubble.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/location_and_profile_bubbles.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/round_video_note_bubble.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/spoiler_particle_overlay.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/round_video_capture_overlay.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/hybrid_attachment_sheet.dart';
+import 'package:quest/features/world/radar/data/radar_location_service.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/chat_attachment_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_banner_overlays.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/chat_message_context_menu.dart';
@@ -68,7 +81,8 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
-  final TextEditingController _textController = TextEditingController();
+  final InlineMarkdownEditingController _textController =
+      InlineMarkdownEditingController();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -270,9 +284,278 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _openAttachmentSheet() {
     ChatAttachmentSheet.show(
       context: context,
+      onOpenCamera: _captureFromCamera,
       onPickGallery: _showMediaPickerOptions,
+      onPickFile: _pickAndSendDocument,
+      onShareLocation: _shareCurrentLocation,
       onCreatePoll: _showCreatePollDialog,
+      onShareProfile: _shareProfileCard,
+      onSendMedia: _sendMediaBatch,
     );
+  }
+
+  Future<void> _captureFromCamera() async {
+    final picker = ImagePicker();
+    try {
+      final XFile? file = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 88,
+      );
+      if (file == null || !mounted) return;
+      await _sendMediaBatch(
+        HybridMediaSelectionPayload(
+          items: [SelectedChatMedia(path: file.path, isVideo: false)],
+          caption: '',
+          isHd: false,
+          isSpoiler: false,
+          isViewOnce: false,
+        ),
+      );
+    } catch (e) {
+      debugPrint('[ChatScreen] Camera capture error: $e');
+    }
+  }
+
+  Future<void> _sendMediaBatch(HybridMediaSelectionPayload payload) async {
+    if (payload.items.isEmpty) return;
+    setState(() => _isUploadingMedia = true);
+    int sentCount = 0;
+
+    try {
+      for (int i = 0; i < payload.items.length; i++) {
+        final item = payload.items[i];
+        String? uploadedUrl;
+        if (!item.isVideo) {
+          uploadedUrl = await MediaServiceGateway.uploadImage(
+            File(item.path),
+            MediaPurpose.chat,
+          );
+        } else {
+          final res = await MediaServiceGateway.uploadVideo(
+            File(item.path),
+            MediaPurpose.chat,
+          );
+          uploadedUrl = res?.url;
+        }
+        if (uploadedUrl == null || uploadedUrl.isEmpty) continue;
+
+        final captionText = (i == 0 && payload.caption.isNotEmpty)
+            ? payload.caption
+            : (item.isVideo ? '📹 Video' : '📷 Photo');
+
+        await ref.read(chatProvider.notifier).sendMessage(
+              threadId: _activeThreadId,
+              text: captionText,
+              type: item.isVideo ? MessageType.video : MessageType.image,
+              mediaUrl: uploadedUrl,
+              metadata: ChatMessageMetadata(
+                isHd: payload.isHd,
+                isSpoiler: payload.isSpoiler,
+                isViewOnce: payload.isViewOnce && payload.items.length == 1,
+              ),
+            );
+        sentCount++;
+      }
+
+      if (mounted) {
+        setState(() => _isUploadingMedia = false);
+        if (sentCount > 0) {
+          _scrollToBottom();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Media upload failed. Please try again.'),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('[ChatScreen] Batch media upload error: $e');
+      if (mounted) {
+        setState(() => _isUploadingMedia = false);
+      }
+    }
+  }
+
+  Future<void> _pickAndSendDocument() async {
+    try {
+      final pickedFiles = await FilePicker.pickFiles();
+      if (pickedFiles.isEmpty) return;
+      final picked = pickedFiles.first;
+      final path = picked.path;
+      if (path == null || path.isEmpty) return;
+
+      setState(() => _isUploadingMedia = true);
+      final file = File(path);
+      final userId = Supabase.instance.client.auth.currentUser?.id ?? 'anon';
+      final safeName = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final storagePath =
+          'documents/${userId}_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+
+      String? publicUrl;
+      for (final bucket in const ['chat-media', 'gallery']) {
+        try {
+          await Supabase.instance.client.storage.from(bucket).upload(
+                storagePath,
+                file,
+              );
+          publicUrl = Supabase.instance.client.storage
+              .from(bucket)
+              .getPublicUrl(storagePath);
+          break;
+        } catch (_) {}
+      }
+
+      if (publicUrl != null && mounted) {
+        final fileLength = await file.length();
+        if (!mounted) return;
+        await ref.read(chatProvider.notifier).sendMessage(
+              threadId: _activeThreadId,
+              text: picked.name,
+              type: MessageType.file,
+              mediaUrl: publicUrl,
+              fileName: picked.name,
+              fileSize: fileLength,
+            );
+        _scrollToBottom();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not upload document.')),
+        );
+      }
+    } catch (e) {
+      debugPrint('[ChatScreen] Document pick error: $e');
+    } finally {
+      if (mounted) setState(() => _isUploadingMedia = false);
+    }
+  }
+
+  Future<void> _shareCurrentLocation() async {
+    final pos = await ref
+        .read(radarLocationServiceProvider)
+        .getCurrentForegroundPosition();
+    if (!mounted) return;
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enable location permissions to share a pin.'),
+        ),
+      );
+      return;
+    }
+    await ref.read(chatProvider.notifier).sendLocationPin(
+          _activeThreadId,
+          lat: pos.latitude,
+          lng: pos.longitude,
+          label: 'Current Location',
+        );
+    _scrollToBottom();
+  }
+
+  Future<void> _shareProfileCard() async {
+    final threads = ref.read(chatProvider).value?.threads ?? const [];
+    final candidates = threads
+        .where((t) => !t.isGroup && !t.isChannel && !t.isAiCoach && t.otherUserId != null)
+        .toList();
+    if (!mounted) return;
+
+    if (candidates.isEmpty) {
+      final me = Supabase.instance.client.auth.currentUser;
+      if (me != null) {
+        await ref.read(chatProvider.notifier).sendProfileCard(
+              _activeThreadId,
+              userId: me.id,
+              name: me.email?.split('@').first ?? 'Explorer',
+            );
+        _scrollToBottom();
+      }
+      return;
+    }
+
+    final colors = context.colors;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ListView.builder(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          itemCount: candidates.length,
+          itemBuilder: (_, i) {
+            final t = candidates[i];
+            return ListTile(
+              leading: AppAvatar(
+                name: t.name,
+                avatarUrl: t.avatarUrl,
+                radius: 20,
+              ),
+              title: Text(t.name, style: TextStyle(color: colors.textPrimary)),
+              onTap: () {
+                Navigator.pop(ctx);
+                ref.read(chatProvider.notifier).sendProfileCard(
+                      _activeThreadId,
+                      userId: t.otherUserId!,
+                      name: t.name,
+                      avatarUrl: t.avatarUrl,
+                    );
+                _scrollToBottom();
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _recordAndSendRoundVideo() async {
+    final result = await RoundVideoCaptureOverlay.show(context);
+    if (result == null || !mounted) return;
+    setState(() => _isUploadingMedia = true);
+    try {
+      final uploaded = await MediaServiceGateway.uploadVideo(
+        File(result.filePath),
+        MediaPurpose.chat,
+      );
+      if (uploaded != null && uploaded.url.isNotEmpty) {
+        await ref.read(chatProvider.notifier).sendMessage(
+              threadId: _activeThreadId,
+              text: '🎥 Video note',
+              type: MessageType.roundVideo,
+              mediaUrl: uploaded.url,
+              voiceDurationSeconds: result.durationSeconds,
+              metadata: const ChatMessageMetadata(isRoundVideo: true),
+            );
+        _scrollToBottom();
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingMedia = false);
+    }
+  }
+
+  Future<void> _sendSilently() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty || _activeThreadId.isEmpty) return;
+    await ref.read(chatProvider.notifier).sendMessage(
+          threadId: _activeThreadId,
+          text: text,
+          replyTo: _replyingMessage != null
+              ? ReplyData(
+                  originalMessageId: _replyingMessage!.id,
+                  senderId: _replyingMessage!.isMe ? 'me' : 'other',
+                  senderName: _replyingMessage!.senderName ?? 'Explorer',
+                  previewText: _replyingMessage!.text,
+                )
+              : null,
+          metadata: const ChatMessageMetadata(isSilent: true),
+        );
+    _textController.clear();
+    if (mounted) {
+      setState(() => _replyingMessage = null);
+      _scrollToBottom();
+    }
   }
 
   void _showMediaPickerOptions() {
@@ -796,6 +1079,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 },
               ),
 
+            if (isAi &&
+                (ref.watch(isPeerTypingProvider(_activeThreadId)).value ??
+                    false))
+              const CortexTypingBubble(),
+
             if (thread.isChannel && !thread.canSendMessages)
               ChannelReadOnlyFooter(
                 isMuted: thread.isMuted,
@@ -840,6 +1128,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       isAi: isAi,
       isPeerTyping: isPeerTyping,
       embedded: widget.embedded,
+      onCortexHistoryPressed: isAi
+          ? () {
+              final sessions =
+                  ref.read(chatProvider.notifier).getCortexSessions();
+              CortexHistorySheet.show(
+                context: context,
+                sessions: sessions,
+                onStartNewChat: () async {
+                  await ref.read(chatProvider.notifier).startNewCortexSession();
+                },
+                onSelectSession: (sessionId) async {
+                  await ref
+                      .read(chatProvider.notifier)
+                      .resumeCortexSession(sessionId);
+                },
+                onDeleteSession: (sessionId) async {
+                  await ref
+                      .read(chatProvider.notifier)
+                      .deleteCortexSession(sessionId);
+                },
+              );
+            }
+          : null,
+      onCortexNewChatPressed: isAi
+          ? () async {
+              await ref.read(chatProvider.notifier).startNewCortexSession();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Started a fresh Cortex chat'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+            }
+          : null,
       isSearching: _isSearching,
       searchController: _searchController,
       searchQuery: _searchQuery,
@@ -1162,9 +1486,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ? context.colors.questBlue
         : context.colors.auroraPurple;
 
+    // 0. Round Video Note, Location Pin, Profile Card
+    if (msg.type == MessageType.roundVideo && msg.mediaUrl != null) {
+      return RoundVideoNoteBubble(
+        mediaUrl: msg.mediaUrl!,
+        isMe: isMe,
+        time: msg.time,
+      );
+    }
+
+    if (msg.type == MessageType.location &&
+        msg.metadata.latitude != null &&
+        msg.metadata.longitude != null) {
+      return LocationPinBubble(
+        latitude: msg.metadata.latitude!,
+        longitude: msg.metadata.longitude!,
+        label: msg.metadata.locationLabel ?? 'Shared Location',
+        isMe: isMe,
+        time: msg.time,
+        onTap: () => context.go('/connect'),
+      );
+    }
+
+    if (msg.type == MessageType.profileCard &&
+        msg.metadata.sharedProfileId != null) {
+      return ProfileCardBubble(
+        name: msg.metadata.sharedProfileName ?? 'Explorer',
+        avatarUrl: msg.metadata.sharedProfileAvatar,
+        isMe: isMe,
+        time: msg.time,
+        onTap: () => context.push('/profile/${msg.metadata.sharedProfileId}'),
+      );
+    }
+
     // 1. Image message
     if (msg.type == MessageType.image && msg.mediaUrl != null) {
-      return ImageMessageBubble(
+      if (msg.metadata.isViewOnce) {
+        return ViewOnceMediaPill(
+          isVideo: false,
+          isMe: isMe,
+          time: msg.time,
+          onOpenOnce: () => _openImageViewer(msg, imageUrl: msg.mediaUrl!),
+        );
+      }
+      Widget bubble = ImageMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
         time: msg.time,
@@ -1187,6 +1552,43 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           emoji: emoji,
         ),
       );
+      if (msg.metadata.isSpoiler) {
+        bubble = SpoilerParticleOverlay(enabled: true, child: bubble);
+      }
+      if (msg.metadata.isHd) {
+        bubble = Stack(
+          clipBehavior: Clip.none,
+          children: [
+            bubble,
+            Positioned(
+              top: 10,
+              right: isMe ? 20 : null,
+              left: isMe ? null : 20,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const Text(
+                    'HD',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+      return bubble;
     }
 
     // 1b. Sticker message (transparent background)
@@ -1310,7 +1712,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     // 5. Video message
     if (msg.type == MessageType.video && msg.mediaUrl != null) {
-      return VideoMessageBubble(
+      if (msg.metadata.isViewOnce) {
+        return ViewOnceMediaPill(
+          isVideo: true,
+          isMe: isMe,
+          time: msg.time,
+          onOpenOnce: () => _openVideoViewer(msg),
+        );
+      }
+      Widget videoBubble = VideoMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
         time: msg.time,
@@ -1333,6 +1743,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           emoji: emoji,
         ),
       );
+      if (msg.metadata.isSpoiler) {
+        videoBubble = SpoilerParticleOverlay(enabled: true, child: videoBubble);
+      }
+      return videoBubble;
     }
 
     // 6. Standard Text message
@@ -1417,18 +1831,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       focusNode: _focusNode,
       hintText: 'Message',
       onSend: _sendMessage,
+      onSendSilently: _activeThreadId == 'ai_coach' ? null : _sendSilently,
       onSchedulePressed:
           _activeThreadId == 'ai_coach' ? null : _scheduleCurrentMessage,
       onAttachmentPressed: _openAttachmentSheet,
+      onCameraPressed: _captureFromCamera,
       onToggleEmoji: _toggleEmojiPicker,
-      onVoiceNoteRecorded: (seconds, filePath) => ref.read(chatProvider.notifier).sendVoiceNote(
-        _activeThreadId,
-        durationSeconds: seconds,
-        filePath: filePath,
-      ),
+      onRoundVideoPressed:
+          _activeThreadId == 'ai_coach' ? null : _recordAndSendRoundVideo,
+      onVoiceNoteRecordedWithWaveform: (seconds, filePath, waveform) =>
+          ref.read(chatProvider.notifier).sendVoiceNote(
+                _activeThreadId,
+                durationSeconds: seconds,
+                filePath: filePath,
+                waveform: waveform,
+              ),
       emojiPickerVisible: _showEmojiPicker,
       isBusy: _isUploadingMedia,
-      maxLines: 5,
+      maxLines: 6,
       minLines: 1,
       onSubmitted: (_) => _sendMessage(),
     );

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
+import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
 import 'package:quest/features/interaction/create/data/media_burn_in_exporter.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
 import 'package:video_player/video_player.dart';
@@ -47,10 +48,12 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
   String _caption = '';
   Color _captionColor = Colors.black87;
   CaptionStyleMode _captionStyleMode = CaptionStyleMode.solidPill;
+  CaptionFontStyle _captionFontStyle = CaptionFontStyle.sans;
+  TextAlign _captionTextAlign = TextAlign.center;
   bool _isEditingCaption = false;
   String? _editingOverlayId;
   final List<MediaOverlayItem> _overlayItems = [];
-  late final TextEditingController _bottomCaptionController;
+  late final InlineMarkdownEditingController _bottomCaptionController;
 
   @override
   void initState() {
@@ -59,7 +62,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
     _captionColor = widget.payload.overlayColor ?? Colors.black87;
     _isMuted = widget.payload.isMuted;
     _lastBurnedTempPath = widget.payload.burnedMediaPath;
-    _bottomCaptionController = TextEditingController(
+    _bottomCaptionController = InlineMarkdownEditingController(
       text: widget.payload.bottomCaption ?? '',
     );
 
@@ -145,6 +148,8 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
       _caption = existing?.text ?? '';
       _captionColor = existing?.color ?? _captionColor;
       _captionStyleMode = existing?.styleMode ?? _captionStyleMode;
+      _captionFontStyle = existing?.fontStyle ?? _captionFontStyle;
+      _captionTextAlign = existing?.textAlign ?? _captionTextAlign;
       _isEditingCaption = true;
     });
   }
@@ -163,6 +168,8 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
               text: trimmed,
               color: _captionColor,
               styleMode: _captionStyleMode,
+              fontStyle: _captionFontStyle,
+              textAlign: _captionTextAlign,
               x: isClassic ? 0.5 : null,
               scale: isClassic ? 1.0 : null,
               rotation: isClassic ? 0.0 : null,
@@ -179,6 +186,8 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
             y: 0.68,
             color: _captionColor,
             styleMode: _captionStyleMode,
+            fontStyle: _captionFontStyle,
+            textAlign: _captionTextAlign,
           ),
         );
       }
@@ -475,9 +484,13 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
                 caption: _caption,
                 backgroundColor: _captionColor,
                 styleMode: _captionStyleMode,
+                fontStyle: _captionFontStyle,
+                textAlign: _captionTextAlign,
                 onCaptionChanged: (val) => _caption = val,
                 onColorChanged: (c) => setState(() => _captionColor = c),
                 onStyleChanged: (m) => setState(() => _captionStyleMode = m),
+                onFontChanged: (f) => setState(() => _captionFontStyle = f),
+                onAlignChanged: (a) => setState(() => _captionTextAlign = a),
                 onDismiss: _commitCaptionEdit,
               ),
             ),

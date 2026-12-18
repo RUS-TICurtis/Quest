@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:quest/core/widgets/story/story_image_slide.dart';
+import 'package:quest/core/widgets/story/story_segmented_progress_bar.dart';
 
 /// Playback state for [StoryController], replacing the `story_view` package.
 enum PlaybackState { pause, play, next, previous }
@@ -8,17 +10,50 @@ enum PlaybackState { pause, play, next, previous }
 /// Swipe direction for [StoryView.onVerticalSwipeComplete].
 enum Direction { up, down }
 
-/// Lightweight controller driving [StoryView] progress, pause/resume, and navigation.
+/// Lightweight controller driving [StoryView] progress, pause/resume,
+/// load-gating, external media-clock sync, and slide navigation.
 class StoryController {
   final StreamController<PlaybackState> _playbackController =
-      StreamController<PlaybackState>.broadcast();
+      StreamController<PlaybackState>.broadcast(sync: true);
+  final StreamController<bool> _loadingController =
+      StreamController<bool>.broadcast(sync: true);
+  final StreamController<bool> _externalClockController =
+      StreamController<bool>.broadcast(sync: true);
+  final StreamController<double> _mediaProgressController =
+      StreamController<double>.broadcast(sync: true);
 
   Stream<PlaybackState> get playbackNotifier => _playbackController.stream;
+  Stream<bool> get loadingNotifier => _loadingController.stream;
+  Stream<bool> get externalClockNotifier => _externalClockController.stream;
+  Stream<double> get mediaProgressNotifier => _mediaProgressController.stream;
 
   void pause() => _emit(PlaybackState.pause);
   void play() => _emit(PlaybackState.play);
   void next() => _emit(PlaybackState.next);
   void previous() => _emit(PlaybackState.previous);
+
+  /// Pauses or resumes the active slide timer while media downloads/buffers,
+  /// without clobbering an explicit user pause.
+  void setLoading(bool isLoading) {
+    if (!_loadingController.isClosed) {
+      _loadingController.add(isLoading);
+    }
+  }
+
+  /// Switches the active slide into external-clock mode (used by video/audio
+  /// players so the trackbar tracks native `position / duration` with zero drift).
+  void setExternalClock(bool enabled) {
+    if (!_externalClockController.isClosed) {
+      _externalClockController.add(enabled);
+    }
+  }
+
+  /// Reports normalized `[0.0, 1.0]` playback progress from a native media clock.
+  void reportMediaProgress(double progress) {
+    if (!_mediaProgressController.isClosed) {
+      _mediaProgressController.add(progress.clamp(0.0, 1.0));
+    }
+  }
 
   void _emit(PlaybackState state) {
     if (!_playbackController.isClosed) {
@@ -28,6 +63,9 @@ class StoryController {
 
   void dispose() {
     _playbackController.close();
+    _loadingController.close();
+    _externalClockController.close();
+    _mediaProgressController.close();
   }
 }
 
@@ -38,22 +76,22 @@ class StoryItem {
 
   const StoryItem(
     this.view, {
-    this.duration = const Duration(seconds: 5),
+    this.duration = const Duration(seconds: 7),
   });
 
   factory StoryItem.pageImage({
     Key? key,
     required String url,
     required StoryController controller,
-    BoxFit imageFit = BoxFit.contain,
-    Duration duration = const Duration(seconds: 5),
+    BoxFit? imageFit,
+    Duration duration = const Duration(seconds: 7),
   }) {
     return StoryItem(
-      _StoryImageSlide(
+      StoryImageSlide(
         key: key,
-        imageProvider: NetworkImage(url),
-        fit: imageFit,
-        controller: controller,
+        imageUrl: url,
+        explicitFit: imageFit,
+        onLoadingChanged: controller.setLoading,
       ),
       duration: duration,
     );
@@ -62,15 +100,34 @@ class StoryItem {
   factory StoryItem.pageProviderImage(
     ImageProvider imageProvider, {
     Key? key,
-    BoxFit imageFit = BoxFit.contain,
-    Duration duration = const Duration(seconds: 5),
+    StoryController? controller,
+    BoxFit? imageFit,
+    Duration duration = const Duration(seconds: 7),
   }) {
     return StoryItem(
-      Container(
+      StoryImageSlide(
         key: key,
-        color: Colors.black,
-        alignment: Alignment.center,
-        child: Image(image: imageProvider, fit: imageFit),
+        imageProvider: imageProvider,
+        explicitFit: imageFit,
+        onLoadingChanged: controller?.setLoading,
+      ),
+      duration: duration,
+    );
+  }
+
+  factory StoryItem.localImage({
+    Key? key,
+    required String filePath,
+    required StoryController controller,
+    BoxFit? imageFit,
+    Duration duration = const Duration(seconds: 7),
+  }) {
+    return StoryItem(
+      StoryImageSlide(
+        key: key,
+        localFilePath: filePath,
+        explicitFit: imageFit,
+        onLoadingChanged: controller.setLoading,
       ),
       duration: duration,
     );
@@ -80,7 +137,7 @@ class StoryItem {
     Key? key,
     required String title,
     required Color backgroundColor,
-    Duration duration = const Duration(seconds: 5),
+    Duration duration = const Duration(seconds: 7),
   }) {
     return StoryItem(
       Container(
@@ -104,69 +161,33 @@ class StoryItem {
   }
 }
 
-class _StoryImageSlide extends StatefulWidget {
-  final ImageProvider imageProvider;
-  final BoxFit fit;
-  final StoryController controller;
-
-  const _StoryImageSlide({
-    super.key,
-    required this.imageProvider,
-    required this.fit,
-    required this.controller,
-  });
-
-  @override
-  State<_StoryImageSlide> createState() => _StoryImageSlideState();
-}
-
-class _StoryImageSlideState extends State<_StoryImageSlide> {
-  bool _loaded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: Colors.black,
-      alignment: Alignment.center,
-      child: Image(
-        image: widget.imageProvider,
-        fit: widget.fit,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (frame != null && !_loaded) {
-            _loaded = true;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) widget.controller.play();
-            });
-          }
-          return frame != null
-              ? child
-              : const CircularProgressIndicator(color: Colors.white);
-        },
-        errorBuilder: (_, _, _) => const Icon(
-          Icons.broken_image_outlined,
-          color: Colors.white54,
-          size: 48,
-        ),
-      ),
-    );
-  }
-}
-
-/// Zero-dependency story viewer replacing `story_view`.
+/// Zero-dependency story viewer with load-gated image timers, zero-drift
+/// external video clock sync, and >= 25% seen-state threshold reporting.
 class StoryView extends StatefulWidget {
   final List<StoryItem> storyItems;
   final StoryController controller;
   final void Function(StoryItem item, int index)? onStoryShow;
+  final void Function(StoryItem item, int index)? onStorySeenThreshold;
   final VoidCallback? onComplete;
   final void Function(Direction? direction)? onVerticalSwipeComplete;
+
+  /// When `false`, gestures (tap/long-press/swipe) are delegated to an outer
+  /// [StoryGestureWrapper].
+  final bool handleGestures;
+
+  /// Fades the top segmented trackbar (e.g. during long-press clean view).
+  final bool hideChrome;
 
   const StoryView({
     super.key,
     required this.storyItems,
     required this.controller,
     this.onStoryShow,
+    this.onStorySeenThreshold,
     this.onComplete,
     this.onVerticalSwipeComplete,
+    this.handleGestures = true,
+    this.hideChrome = false,
   });
 
   @override
@@ -176,52 +197,129 @@ class StoryView extends StatefulWidget {
 class _StoryViewState extends State<StoryView>
     with SingleTickerProviderStateMixin {
   late AnimationController _progressController;
-  StreamSubscription<PlaybackState>? _sub;
+  final ValueNotifier<double> _progressNotifier = ValueNotifier<double>(0.0);
+
+  StreamSubscription<PlaybackState>? _playbackSub;
+  StreamSubscription<bool>? _loadingSub;
+  StreamSubscription<bool>? _externalClockSub;
+  StreamSubscription<double>? _mediaProgressSub;
+
   int _index = 0;
+  bool _userPaused = false;
+  bool _isLoading = false;
+  bool _useExternalClock = false;
+  bool _seenReportedForSlide = false;
 
   @override
   void initState() {
     super.initState();
     _progressController = AnimationController(vsync: this)
+      ..addListener(() {
+        if (_useExternalClock) return;
+        _updateProgress(_progressController.value);
+      })
       ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          _advance(1);
+        if (!_useExternalClock && status == AnimationStatus.completed) {
+          _advance(1, explicitUserTap: false);
         }
       });
 
-    _sub = widget.controller.playbackNotifier.listen((state) {
+    _playbackSub = widget.controller.playbackNotifier.listen((state) {
       if (!mounted) return;
       switch (state) {
         case PlaybackState.pause:
+          _userPaused = true;
           _progressController.stop();
         case PlaybackState.play:
-          if (!_progressController.isAnimating &&
-              _progressController.status != AnimationStatus.completed) {
-            _progressController.forward();
-          }
+          _userPaused = false;
+          _maybeResumeInternalClock();
         case PlaybackState.next:
-          _advance(1);
+          _advance(1, explicitUserTap: true);
         case PlaybackState.previous:
-          _advance(-1);
+          _advance(-1, explicitUserTap: false);
       }
+    });
+
+    _loadingSub = widget.controller.loadingNotifier.listen((loading) {
+      if (!mounted) return;
+      _isLoading = loading;
+      if (loading) {
+        _progressController.stop();
+      } else {
+        _maybeResumeInternalClock();
+      }
+    });
+
+    _externalClockSub = widget.controller.externalClockNotifier.listen((ext) {
+      if (!mounted) return;
+      _useExternalClock = ext;
+      if (ext) {
+        _progressController.stop();
+      } else {
+        _maybeResumeInternalClock();
+      }
+    });
+
+    _mediaProgressSub = widget.controller.mediaProgressNotifier.listen((value) {
+      if (!mounted) return;
+      _useExternalClock = true;
+      _progressController.stop();
+      _updateProgress(value);
     });
 
     _startSlide(0);
   }
 
+  void _maybeResumeInternalClock() {
+    if (_useExternalClock || _userPaused || _isLoading) return;
+    if (!_progressController.isAnimating &&
+        _progressController.status != AnimationStatus.completed) {
+      _progressController.forward();
+    }
+  }
+
+  void _updateProgress(double value) {
+    final clamped = value.clamp(0.0, 1.0);
+    _progressNotifier.value = clamped;
+    if (!_seenReportedForSlide &&
+        clamped >= 0.25 &&
+        _index >= 0 &&
+        _index < widget.storyItems.length) {
+      _seenReportedForSlide = true;
+      widget.onStorySeenThreshold?.call(widget.storyItems[_index], _index);
+    }
+  }
+
   void _startSlide(int index) {
     if (widget.storyItems.isEmpty) return;
-    setState(() => _index = index.clamp(0, widget.storyItems.length - 1));
+    final clampedIndex = index.clamp(0, widget.storyItems.length - 1);
+    setState(() => _index = clampedIndex);
     final item = widget.storyItems[_index];
+    _isLoading = false;
+    _useExternalClock = false;
+    _seenReportedForSlide = false;
+    _progressNotifier.value = 0.0;
     _progressController
       ..stop()
       ..duration = item.duration
-      ..value = 0.0
-      ..forward();
+      ..value = 0.0;
+
+    if (!_userPaused) {
+      _progressController.forward();
+    }
     widget.onStoryShow?.call(item, _index);
   }
 
-  void _advance(int delta) {
+  void _advance(int delta, {required bool explicitUserTap}) {
+    if (explicitUserTap &&
+        delta > 0 &&
+        !_seenReportedForSlide &&
+        _index >= 0 &&
+        _index < widget.storyItems.length) {
+      _seenReportedForSlide = true;
+      widget.onStorySeenThreshold?.call(widget.storyItems[_index], _index);
+    }
+
     final next = _index + delta;
     if (next < 0) {
       _startSlide(0);
@@ -236,22 +334,57 @@ class _StoryViewState extends State<StoryView>
 
   @override
   void dispose() {
-    _sub?.cancel();
+    _playbackSub?.cancel();
+    _loadingSub?.cancel();
+    _externalClockSub?.cancel();
+    _mediaProgressSub?.cancel();
     _progressController.dispose();
+    _progressNotifier.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.storyItems.isEmpty) return const SizedBox.shrink();
+
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.storyItems[_index].view,
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: widget.hideChrome ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 180),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                  child: StorySegmentedProgressBar(
+                    segmentCount: widget.storyItems.length,
+                    currentIndex: _index,
+                    activeProgress: _progressNotifier,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (!widget.handleGestures) {
+      return content;
+    }
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapUp: (details) {
         final width = MediaQuery.sizeOf(context).width;
-        if (details.localPosition.dx < width * 0.3) {
-          _advance(-1);
+        if (details.localPosition.dx < width * 0.28) {
+          _advance(-1, explicitUserTap: true);
         } else {
-          _advance(1);
+          _advance(1, explicitUserTap: true);
         }
       },
       onLongPressStart: (_) => widget.controller.pause(),
@@ -264,48 +397,7 @@ class _StoryViewState extends State<StoryView>
           widget.onVerticalSwipeComplete?.call(Direction.up);
         }
       },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.storyItems[_index].view,
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                child: Row(
-                  children: List.generate(widget.storyItems.length, (i) {
-                    return Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: AnimatedBuilder(
-                          animation: _progressController,
-                          builder: (_, _) {
-                            final value = i < _index
-                                ? 1.0
-                                : (i == _index ? _progressController.value : 0.0);
-                            return ClipRRect(
-                              borderRadius: BorderRadius.circular(2),
-                              child: LinearProgressIndicator(
-                                value: value,
-                                minHeight: 2.5,
-                                backgroundColor: Colors.white24,
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  Colors.white,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: content,
     );
   }
 }

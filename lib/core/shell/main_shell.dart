@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/services/push_device_service.dart';
@@ -10,6 +11,8 @@ import 'package:quest/core/shell/widgets/singularity_nav_bar.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/network/network_info.dart';
+import 'package:quest/features/interaction/connect/data/connect_tab_provider.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/connect_pillar_switcher_pill.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_notification_banner.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
@@ -87,9 +90,37 @@ class _MainShellState extends ConsumerState<MainShell> {
   ];
 
   void _onTap(BuildContext context, int index) {
-    if (index >= 0 && index < _tabRoutes.length) {
-      context.go(_tabRoutes[index]);
+    if (index < 0 || index >= _tabRoutes.length) return;
+    final currentIdx = _selectedIndex(context);
+
+    if (index == 3) {
+      if (currentIdx == 3) {
+        // Re-tapping Connect while already on Connect toggles the floating
+        // pillar switcher pill (Chats | Guilds | Events | Radar).
+        HapticFeedback.selectionClick();
+        ref.read(connectSwitcherPillOpenProvider.notifier).toggle();
+      } else {
+        // First tap opens Connect directly to Chats.
+        ref.read(connectSwitcherPillOpenProvider.notifier).close();
+        ref
+            .read(connectActiveTabProvider.notifier)
+            .select(ConnectPillar.chats.index);
+        context.go(_tabRoutes[index]);
+      }
+      return;
     }
+
+    ref.read(connectSwitcherPillOpenProvider.notifier).close();
+    context.go(_tabRoutes[index]);
+  }
+
+  void _onLongPress(BuildContext context, int index) {
+    if (index != 3) return;
+    HapticFeedback.mediumImpact();
+    if (_selectedIndex(context) != 3) {
+      context.go(_tabRoutes[3]);
+    }
+    ref.read(connectSwitcherPillOpenProvider.notifier).open();
   }
 
   @override
@@ -104,6 +135,58 @@ class _MainShellState extends ConsumerState<MainShell> {
     final chatState = chatStateAsync.value;
     final unreadCount =
         chatState?.threads.fold<int>(0, (sum, t) => sum + t.unreadCount) ?? 0;
+    final activeConnectTab = ref.watch(connectActiveTabProvider);
+    final isConnectPillOpen =
+        idx == 3 && ref.watch(connectSwitcherPillOpenProvider);
+
+    Widget wrapWithConnectPillOverlay(Widget content, {required bool isWide}) {
+      return Stack(
+        children: [
+          content,
+          if (isConnectPillOpen)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => ref
+                    .read(connectSwitcherPillOpenProvider.notifier)
+                    .close(),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          Positioned(
+            right: isWide ? null : 12,
+            left: isWide ? 88 : null,
+            bottom: 10,
+            child: IgnorePointer(
+              ignoring: !isConnectPillOpen,
+              child: AnimatedSlide(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                offset: isConnectPillOpen
+                    ? Offset.zero
+                    : const Offset(0, 0.35),
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: isConnectPillOpen ? 1.0 : 0.0,
+                  child: ConnectPillarSwitcherPill(
+                    activeIndex: activeConnectTab,
+                    unreadChatsCount: unreadCount,
+                    onSelect: (pillarIdx) {
+                      ref
+                          .read(connectActiveTabProvider.notifier)
+                          .select(pillarIdx);
+                      ref
+                          .read(connectSwitcherPillOpenProvider.notifier)
+                          .close();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     Widget bodyWithOfflineBanner(Widget content) {
       return Column(
@@ -142,8 +225,9 @@ class _MainShellState extends ConsumerState<MainShell> {
       // Desktop/tablet: side navigation rail
       return Scaffold(
         backgroundColor: context.colors.background,
-        body: bodyWithOfflineBanner(
-          Row(
+        body: wrapWithConnectPillOverlay(
+          bodyWithOfflineBanner(
+            Row(
             children: [
               NavigationRail(
                 backgroundColor: context.colors.surface,
@@ -223,6 +307,8 @@ class _MainShellState extends ConsumerState<MainShell> {
               Expanded(child: widget.child),
             ],
           ),
+          ),
+          isWide: true,
         ),
       );
     }
@@ -230,12 +316,16 @@ class _MainShellState extends ConsumerState<MainShell> {
     // Mobile: bottom navigation bar (hidden on Create screen for immersive camera)
     return Scaffold(
       backgroundColor: context.colors.background,
-      body: bodyWithOfflineBanner(widget.child),
+      body: wrapWithConnectPillOverlay(
+        bodyWithOfflineBanner(widget.child),
+        isWide: false,
+      ),
       bottomNavigationBar: idx == 2
           ? null
           : SingularityNavBar(
               currentIndex: idx,
               onTap: (i) => _onTap(context, i),
+              onLongPress: (i) => _onLongPress(context, i),
               items: [
                 const SingularityNavItem(
                   icon: Icons.home_outlined,
