@@ -876,6 +876,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  void _enterSelectionMode(ChatMessage msg) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _isSelectionMode = true;
+      _selectedMessageIds.add(msg.id);
+    });
+  }
+
   void _showMessageContextMenu(ChatMessage msg, {Rect? anchorRect}) {
     final storage = ref.read(localStorageServiceProvider);
     ChatMessageContextMenu.show(
@@ -1710,6 +1718,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: Builder(
                 builder: (bubbleCtx) => GestureDetector(
                   behavior: HitTestBehavior.translucent,
+                  onLongPress: () => _enterSelectionMode(msg),
                   onTap: () {
                     if (_isSelectionMode) {
                       _onBubbleTap(msg);
@@ -1891,7 +1900,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _openImageViewer(msg, imageUrl: msg.mediaUrl!);
           }
         },
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
           threadId: _activeThreadId,
           messageId: msg.id,
@@ -1960,7 +1969,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             );
           }
         },
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
           threadId: _activeThreadId,
           messageId: msg.id,
@@ -1994,7 +2003,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             );
           }
         },
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
           threadId: _activeThreadId,
           messageId: msg.id,
@@ -2009,7 +2018,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         isMe: isMe,
         position: groupPos,
         reactions: msg.reactions,
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: VoiceNoteBubble(
@@ -2043,7 +2052,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fileSize: msg.fileSize ?? 1024000,
         fileUrl: msg.mediaUrl ?? 'https://quest.app/files/file.pdf',
         reactions: msg.reactions,
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
       );
     }
 
@@ -2090,7 +2099,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _openVideoViewer(msg);
           }
         },
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         onReactionTap: (emoji) => ref.read(chatProvider.notifier).toggleReaction(
           threadId: _activeThreadId,
           messageId: msg.id,
@@ -2129,7 +2138,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 emoji: defaultEmoji,
               );
         },
-        onLongPress: () => _showMessageContextMenu(msg),
+        onLongPress: () => _enterSelectionMode(msg),
         onReactionTap: (emoji) {
           ReactionBurstOverlay.show(context, emoji: emoji);
           ref.read(chatProvider.notifier).toggleReaction(
@@ -2177,7 +2186,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               emoji: defaultEmoji,
             );
       },
-      onLongPress: () => _showMessageContextMenu(msg),
+      onLongPress: () => _enterSelectionMode(msg),
       onReactionTap: (emoji) {
         ReactionBurstOverlay.show(context, emoji: emoji);
         ref.read(chatProvider.notifier).toggleReaction(

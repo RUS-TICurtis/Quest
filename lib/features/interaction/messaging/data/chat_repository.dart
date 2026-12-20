@@ -1140,17 +1140,7 @@ class SupabaseChatRepository implements ChatRepository {
           name: resolvedName,
           avatarUrl: resolvedAvatar,
           userHandle: resolvedHandle,
-          lastMessageText: text.isNotEmpty
-              ? text
-              : (type == MessageType.image
-                  ? '📷 Photo'
-                  : type == MessageType.video
-                      ? '🎥 Video'
-                      : type == MessageType.gif
-                          ? '🎬 GIF'
-                          : type == MessageType.sticker
-                              ? '✨ Sticker'
-                              : 'Voice note'),
+          lastMessageText: _lastMessagePreview(type, text, linkTitle),
           lastMessageTime: timeStr,
           unreadCount: 0,
         ),
@@ -1168,7 +1158,7 @@ class SupabaseChatRepository implements ChatRepository {
       await _localDb.putChatRoom(LocalChatRoom(
           roomId: threadId,
           name: fallbackName,
-          lastMessageText: text,
+          lastMessageText: _lastMessagePreview(type, text, linkTitle),
           lastMessageTime: timeStr,
           unreadCount: 0,
           isAiCoach: false,
@@ -2141,6 +2131,28 @@ class SupabaseChatRepository implements ChatRepository {
     );
     final userId = _supabase.auth.currentUser?.id ?? 'me';
     _notifyLocalChange(userId);
+  }
+
+  String _lastMessagePreview(
+    MessageType type,
+    String text,
+    String? linkTitle,
+  ) {
+    if (text.isNotEmpty) return text;
+    switch (type) {
+      case MessageType.image:
+        return '📷 Photo';
+      case MessageType.video:
+        return '🎥 Video';
+      case MessageType.gif:
+        return '🎬 GIF';
+      case MessageType.sticker:
+        return '✨ Sticker';
+      case MessageType.linkPreview:
+        return '🔗 ${linkTitle?.isNotEmpty == true ? linkTitle : 'Shared post'}';
+      default:
+        return 'Voice note';
+    }
   }
 
   @override

@@ -228,8 +228,9 @@ class FeedRepository {
       debugPrint('[FeedRepository] like-video primary notice: $e');
     }
 
-    // 2. Fallback path: direct video_reactions write + interact-video counter
+    // 2. Fallback path: direct video_reactions write
     var wroteRemote = false;
+    var missingRemoteRecord = false;
     if (currentUserId != null && currentUserId.isNotEmpty) {
       try {
         if (liked) {
@@ -247,21 +248,19 @@ class FeedRepository {
         }
         wroteRemote = true;
       } catch (dbErr) {
+        final msg = dbErr.toString();
+        if (msg.contains('23503') || msg.contains('404')) {
+          // Video is local/seeded or not in feed_videos; keep local like state.
+          missingRemoteRecord = true;
+        }
         debugPrint('[FeedRepository] video_reactions fallback notice: $dbErr');
       }
     }
 
-    try {
-      await _supabase.functions.invoke(
-        'interact-video',
-        body: {'video_id': videoId, 'action': action},
-      );
-      wroteRemote = true;
-    } catch (e) {
-      debugPrint('[FeedRepository] interact-video fallback notice: $e');
-    }
-
-    if (!wroteRemote && currentUserId != null && currentUserId.isNotEmpty) {
+    if (!wroteRemote &&
+        !missingRemoteRecord &&
+        currentUserId != null &&
+        currentUserId.isNotEmpty) {
       // Revert local preference so UI & caller can roll back cleanly
       await _localStorage.setVideoLiked(videoId, !liked);
       throw Exception('Unable to update like right now');
