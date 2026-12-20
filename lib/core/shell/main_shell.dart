@@ -307,7 +307,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                 ),
                 destinations: [
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.house),
+                    icon: Icon(LucideIcons.clipboard),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
@@ -353,7 +353,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
-                  icon: Icons.home_outlined,
+                  icon: Icons.home,
                   activeIcon: Icons.home_rounded,
                   label: 'Home',
                 ),
@@ -368,8 +368,8 @@ class _MainShellState extends ConsumerState<MainShell> {
                   label: 'Create',
                 ),
                 SingularityNavItem(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  activeIcon: Icons.chat_bubble_rounded,
+                  icon: Icons.groups_outlined,
+                  activeIcon: Icons.groups_rounded,
                   label: 'Connect',
                   badgeCount: unreadCount,
                 ),

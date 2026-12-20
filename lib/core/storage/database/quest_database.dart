@@ -46,12 +46,12 @@ class QuestDatabase extends _$QuestDatabase {
         },
         onUpgrade: (Migrator m, int from, int to) async {
           if (from < 2) {
-            await m.addColumn(feedVideos, feedVideos.overlayItemsJson);
-            await m.addColumn(stories, stories.overlayItemsJson);
+            await _addColumnIfMissing(m, feedVideos, feedVideos.overlayItemsJson);
+            await _addColumnIfMissing(m, stories, stories.overlayItemsJson);
           }
           if (from < 3) {
-            await m.addColumn(chatMessages, chatMessages.clientId);
-            await m.addColumn(chatMessages, chatMessages.transferStatus);
+            await _addColumnIfMissing(m, chatMessages, chatMessages.clientId);
+            await _addColumnIfMissing(m, chatMessages, chatMessages.transferStatus);
           }
         },
         beforeOpen: (details) async {
@@ -62,6 +62,19 @@ class QuestDatabase extends _$QuestDatabase {
           }
         },
       );
+
+  Future<void> _addColumnIfMissing(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    final rows =
+        await customSelect('PRAGMA table_info("${table.actualTableName}")').get();
+    final exists = rows.any((r) => r.read<String>('name') == column.name);
+    if (!exists) {
+      await m.addColumn(table, column);
+    }
+  }
 
   Future<void> _createFts5Schema() async {
     await customStatement('''

@@ -32,38 +32,31 @@ void main() async {
 
   await Env.init();
 
-  // Non-blocking initialization for offline-first resilience
+  // Non-blocking initialization for offline-first resilience (4s cap)
   try {
     await Supabase.initialize(
       url: Env.supabaseUrl,
       publishableKey: Env.supabaseAnonKey,
-    );
+    ).timeout(const Duration(seconds: 4));
   } catch (e) {
-    debugPrint('Supabase offline initialization fallback: $e');
+    debugPrint('Supabase offline/timeout initialization fallback: $e');
   }
 
-  // Initialize device notification channels
-  await AppNotificationService().initialize();
-
-  // Guarded Firebase / FCM initialization (no-op when platform config is absent)
-  final firebaseReady = await PushDeviceService.ensureFirebaseInitialized();
-  if (firebaseReady) {
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-  }
-
-  final sharedPreferences = await SharedPreferences.getInstance();
-  final localStorageService = LocalStorageService(sharedPreferences);
-
-  // Bootstrap Quest's structured local directory tree (Android/media/com.quest.quest/Quest/)
+  // Run independent local & platform initializers in parallel
+  late final SharedPreferences sharedPreferences;
   final storageDirectories = QuestStorageDirectories();
-  await storageDirectories.ensureInitialized();
+  await Future.wait([
+    AppNotificationService().initialize(),
+    PushDeviceService.ensureFirebaseInitialized().then((ready) {
+      if (ready) {
+        FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      }
+    }),
+    SharedPreferences.getInstance().then((p) => sharedPreferences = p),
+    storageDirectories.ensureInitialized(),
+  ]);
 
-  // One-time migration of legacy sandbox media & cleanup of obsolete Hive files
-  final migrationService = StorageMigrationService(
-    directories: storageDirectories,
-    prefs: localStorageService,
-  );
-  await migrationService.runIfNeeded();
+  final localStorageService = LocalStorageService(sharedPreferences);
 
   // Unified Drift (SQLite WAL + FTS5) database
   final questDatabase = QuestDatabase();
@@ -90,9 +83,13 @@ void main() async {
     database: questDatabase,
   );
 
-  // Non-blocking post-startup maintenance (TTL GC + daily rolling backup)
+  // Non-blocking post-startup maintenance (legacy migration, TTL GC, daily backup)
   unawaited(
     Future<void>.delayed(const Duration(seconds: 3), () async {
+      await StorageMigrationService(
+        directories: storageDirectories,
+        prefs: localStorageService,
+      ).runIfNeeded();
       await garbageCollector.runMaintenance();
       await StoryStorageManager.sweepExpiredTempExports();
       await backupService.createBackup();
