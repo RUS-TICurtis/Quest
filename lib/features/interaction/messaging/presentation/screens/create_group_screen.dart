@@ -1,13 +1,22 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/core/widgets/flat_section.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/creation/contact_picker_step.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/creation/container_avatar_picker.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/creation/container_governance_section.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/creation/handle_availability_field.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/creation/private_invite_link_card.dart';
 
+/// 2-Step Group Creation Wizard (flat, edge-to-edge native messaging layout).
 class CreateGroupScreen extends ConsumerStatefulWidget {
   const CreateGroupScreen({super.key});
 
@@ -17,14 +26,29 @@ class CreateGroupScreen extends ConsumerStatefulWidget {
 
 class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _descController = TextEditingController();
+  final TextEditingController _handleController = TextEditingController();
+
+  int _currentStep = 0;
   final Set<String> _selectedUserIds = {};
   final List<Map<String, dynamic>> _selectedUsers = [];
-
   List<Map<String, dynamic>> _availableUsers = [];
   bool _isLoadingUsers = true;
   bool _isCreating = false;
-  String _searchQuery = '';
+
+  String? _avatarLocalPath;
+  bool _isPublic = false;
+  bool _isHandleAvailable = false;
+  bool _isCheckingHandle = false;
+  bool _handleEditedManually = false;
+  bool _isForumTopics = false;
+  bool _requireApproval = false;
+  bool _restrictSaving = false;
+  int? _autoDeleteSeconds;
+  int _defaultMemberPermissions = ChatPermission.defaultMemberMask;
+
+  late final String _previewInviteCode =
+      '+${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
 
   @override
   void initState() {
@@ -35,7 +59,8 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   @override
   void dispose() {
     _nameController.dispose();
-    _searchController.dispose();
+    _descController.dispose();
+    _handleController.dispose();
     super.dispose();
   }
 
@@ -49,7 +74,6 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
           .neq('id', currentUserId ?? '')
           .order('name', ascending: true)
           .limit(100);
-
       if (mounted) {
         setState(() {
           _availableUsers = List<Map<String, dynamic>>.from(res);
@@ -58,14 +82,11 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
       }
     } catch (e) {
       debugPrint('[CreateGroupScreen] Error loading users: $e');
-      if (mounted) {
-        setState(() => _isLoadingUsers = false);
-      }
+      if (mounted) setState(() => _isLoadingUsers = false);
     }
   }
 
   void _toggleUser(Map<String, dynamic> user) {
-    HapticFeedback.selectionClick();
     final id = user['id'] as String;
     setState(() {
       if (_selectedUserIds.contains(id)) {
@@ -78,38 +99,33 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
     });
   }
 
-  Future<void> _handleCreateGroup() async {
-    final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a group name'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
-    }
+  bool get _canCreate =>
+      _nameController.text.trim().isNotEmpty &&
+      (!_isPublic || (_isHandleAvailable && !_isCheckingHandle)) &&
+      !_isCreating;
 
-    if (_selectedUserIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select at least one member'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
-    }
-
+  Future<void> _handleCreate() async {
+    if (!_canCreate) return;
+    HapticFeedback.mediumImpact();
     setState(() => _isCreating = true);
     try {
-      final roomId = await ref.read(chatProvider.notifier).createGroupChat(
-            name: name,
-            memberUserIds: _selectedUserIds.toList(),
-          );
-
-      if (mounted) {
-        context.pushReplacement('/connect/$roomId');
-      }
+      final config = ContainerCreationConfig(
+        type: _isForumTopics ? ContainerType.forum : ContainerType.group,
+        title: _nameController.text.trim(),
+        description: _descController.text.trim(),
+        avatarLocalPath: _avatarLocalPath,
+        isPublic: _isPublic,
+        handle: _isPublic
+            ? ChatLinkConfig.normalizeHandle(_handleController.text)
+            : null,
+        defaultMemberPermissions: _defaultMemberPermissions,
+        autoDeleteSeconds: _autoDeleteSeconds,
+        requireAdminApproval: _requireApproval,
+        restrictSavingContent: _restrictSaving,
+        initialMemberIds: _selectedUserIds.toList(),
+      );
+      final roomId = await ref.read(chatProvider.notifier).createContainer(config);
+      if (mounted) context.pushReplacement('/connect/$roomId');
     } catch (e) {
       if (mounted) {
         setState(() => _isCreating = false);
@@ -127,28 +143,31 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    final filteredUsers = _availableUsers.where((u) {
-      final q = _searchQuery.toLowerCase();
-      if (q.isEmpty) return true;
-      final name = (u['name'] as String? ?? '').toLowerCase();
-      final username = (u['username'] as String? ?? '').toLowerCase();
-      return name.contains(q) || username.contains(q);
-    }).toList();
-
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.surface,
-        elevation: 0.5,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(0.5),
+          child: FlatHairlineDivider(),
+        ),
         leading: IconButton(
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
-          onPressed: () => context.pop(),
+          onPressed: () {
+            if (_currentStep == 1) {
+              setState(() => _currentStep = 0);
+            } else {
+              context.pop();
+            }
+          },
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'New Group',
+              _currentStep == 0 ? 'New Group' : 'Group Settings',
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 17,
@@ -157,253 +176,209 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
             ),
             Text(
               _selectedUserIds.isEmpty
-                  ? 'Add members'
-                  : '${_selectedUserIds.length} members selected',
-              style: TextStyle(
-                color: colors.textMuted,
-                fontSize: 12,
-              ),
+                  ? 'Add participants'
+                  : '${_selectedUserIds.length} selected',
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
             ),
           ],
         ),
-        actions: [
-          if (_isCreating)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            )
-          else
-            TextButton(
-              onPressed: _handleCreateGroup,
-              child: Text(
-                'Create',
-                style: TextStyle(
-                  color: colors.questBlue,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-        ],
       ),
-      body: Column(
-        children: [
-          // Group Details Section
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: colors.surface,
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: colors.questBlue.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
+      body: _currentStep == 0
+          ? ContactPickerStep(
+              users: _availableUsers,
+              selectedUserIds: _selectedUserIds,
+              selectedUsers: _selectedUsers,
+              isLoading: _isLoadingUsers,
+              onToggleUser: _toggleUser,
+            )
+          : _buildMetadataStep(context),
+      floatingActionButton: _currentStep == 0
+          ? (_selectedUserIds.isEmpty
+              ? null
+              : FloatingActionButton(
+                  elevation: 0,
+                  backgroundColor: colors.questBlue,
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    setState(() => _currentStep = 1);
+                  },
+                  child: const Icon(LucideIcons.arrowRight, color: Colors.white),
+                ))
+          : FloatingActionButton(
+              elevation: 0,
+              backgroundColor: _canCreate ? colors.questBlue : colors.border,
+              onPressed: _canCreate ? _handleCreate : null,
+              child: _isCreating
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(LucideIcons.check, color: Colors.white),
+            ),
+    );
+  }
+
+  Widget _buildMetadataStep(BuildContext context) {
+    final colors = context.colors;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 100),
+      children: [
+        // Identity block (full-bleed)
+        Container(
+          color: colors.surface,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  ContainerAvatarPicker(
+                    localImagePath: _avatarLocalPath,
+                    onImagePicked: (p) => setState(() => _avatarLocalPath = p),
                   ),
-                  child: Icon(
-                    LucideIcons.users,
-                    color: colors.questBlue,
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: TextField(
-                    textCapitalization: TextCapitalization.words,
-                    controller: _nameController,
-                    style: TextStyle(color: colors.textPrimary, fontSize: 16),
-                    cursorColor: colors.questBlue,
-                    decoration: InputDecoration(
-                      hintText: 'Enter group name...',
-                      hintStyle: TextStyle(color: colors.textMuted, fontSize: 15),
-                      border: InputBorder.none,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: TextField(
+                      controller: _nameController,
+                      textCapitalization: TextCapitalization.words,
+                      maxLength: 100,
+                      onChanged: (val) {
+                        if (!_handleEditedManually) {
+                          _handleController.text =
+                              ChatLinkConfig.slugifyHandle(val);
+                        }
+                        setState(() {});
+                      },
+                      style: TextStyle(color: colors.textPrimary, fontSize: 16),
+                      cursorColor: colors.questBlue,
+                      decoration: InputDecoration(
+                        hintText: 'Group name',
+                        hintStyle: TextStyle(color: colors.textMuted),
+                        counterStyle:
+                            TextStyle(color: colors.textMuted, fontSize: 11),
+                        border: InputBorder.none,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 1),
-
-          // Selected Members Horizontal Chips Bar
-          if (_selectedUsers.isNotEmpty)
-            Container(
-              height: 74,
-              color: colors.surface,
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                scrollDirection: Axis.horizontal,
-                itemCount: _selectedUsers.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, i) {
-                  final user = _selectedUsers[i];
-                  final name = user['name'] as String? ?? 'User';
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Stack(
-                        children: [
-                          AppAvatar(
-                            name: name,
-                            avatarUrl: user['avatar_url'] as String?,
-                            radius: 18,
-                          ),
-                          Positioned(
-                            right: -2,
-                            top: -2,
-                            child: GestureDetector(
-                              onTap: () => _toggleUser(user),
-                              child: Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: const BoxDecoration(
-                                  color: Colors.redAccent,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  LucideIcons.x,
-                                  size: 10,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      SizedBox(
-                        width: 48,
-                        child: Text(
-                          name.split(' ').first,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 10.5,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                ],
               ),
-            ),
-
-          // Search Field
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.border),
-              ),
-              child: TextField(
+              const FlatHairlineDivider(),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _descController,
                 textCapitalization: TextCapitalization.sentences,
-                controller: _searchController,
-                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                maxLines: 3,
+                minLines: 1,
+                style: TextStyle(color: colors.textPrimary, fontSize: 14.5),
                 cursorColor: colors.questBlue,
-                onChanged: (val) {
-                  setState(() => _searchQuery = val.trim());
-                },
                 decoration: InputDecoration(
-                  hintText: 'Search people...',
-                  hintStyle: TextStyle(color: colors.textMuted, fontSize: 13),
-                  prefixIcon: Icon(LucideIcons.search, color: colors.textMuted, size: 18),
+                  hintText: 'Description (optional)',
+                  hintStyle: TextStyle(color: colors.textMuted),
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
               ),
+            ],
+          ),
+        ),
+        const FlatSectionBand(),
+        // Visibility section (full-bleed)
+        FlatSection(
+          showDividers: true,
+          dividerIndent: 16,
+          children: [
+            SwitchListTile.adaptive(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              activeThumbColor: colors.questBlue,
+              secondary: Icon(LucideIcons.globe, color: colors.questBlue, size: 20),
+              title: Text(
+                'Public Group',
+                style: TextStyle(color: colors.textPrimary, fontSize: 15),
+              ),
+              subtitle: Text(
+                'Claim a permanent ${ChatLinkConfig.containerDomainPrefix} link',
+                style: TextStyle(color: colors.textMuted, fontSize: 12.5),
+              ),
+              value: _isPublic,
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                setState(() => _isPublic = v);
+              },
             ),
+            if (_isPublic)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: HandleAvailabilityField(
+                  controller: _handleController,
+                  suggestions: ChatLinkConfig.suggestHandles(_nameController.text),
+                  onUserEdited: () => _handleEditedManually = true,
+                  onCheckAvailability: (h) =>
+                      ref.read(chatProvider.notifier).checkHandleAvailability(h),
+                  onStatusChanged: ({required isAvailable, required isChecking}) {
+                    if (!mounted) return;
+                    setState(() {
+                      _isHandleAvailable = isAvailable;
+                      _isCheckingHandle = isChecking;
+                    });
+                  },
+                ),
+              )
+            else
+              PrivateInviteLinkCard(inviteCode: _previewInviteCode),
+          ],
+        ),
+        const FlatSectionBand(),
+        ContainerGovernanceSection(
+          showForumTopicsToggle: true,
+          isForumTopics: _isForumTopics,
+          onForumTopicsChanged: (v) => setState(() => _isForumTopics = v),
+          requireAdminApproval: _requireApproval,
+          onRequireApprovalChanged: (v) => setState(() => _requireApproval = v),
+          restrictSavingContent: _restrictSaving,
+          onRestrictSavingChanged: (v) => setState(() => _restrictSaving = v),
+          autoDeleteSeconds: _autoDeleteSeconds,
+          onAutoDeleteChanged: (v) => setState(() => _autoDeleteSeconds = v),
+          defaultMemberPermissions: _defaultMemberPermissions,
+          onPermissionsChanged: (m) =>
+              setState(() => _defaultMemberPermissions = m),
+        ),
+        const FlatSectionBand(),
+        FlatSectionHeader('Participants: ${_selectedUsers.length}'),
+        Container(
+          color: colors.surface,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 14,
+            children: _selectedUsers.map((u) {
+              final name = u['name'] as String? ?? 'User';
+              return SizedBox(
+                width: 58,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppAvatar(
+                      name: name,
+                      avatarUrl: u['avatar_url'] as String?,
+                      radius: 24,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      name.split(' ').first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.textSecondary, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
           ),
-
-          // User Checklist
-          Expanded(
-            child: _isLoadingUsers
-                ? Center(
-                    child: CircularProgressIndicator(color: colors.questBlue),
-                  )
-                : filteredUsers.isEmpty
-                    ? Center(
-                        child: Text(
-                          'No users found',
-                          style: TextStyle(color: colors.textMuted, fontSize: 14),
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: filteredUsers.length,
-                        separatorBuilder: (_, _) => Divider(
-                          color: colors.border.withValues(alpha: 0.5),
-                          height: 1,
-                          indent: 70,
-                        ),
-                        itemBuilder: (context, i) {
-                          final user = filteredUsers[i];
-                          final id = user['id'] as String;
-                          final isSelected = _selectedUserIds.contains(id);
-                          final name = user['name'] as String? ?? 'User';
-                          final username = user['username'] as String? ?? '';
-
-                          return ListTile(
-                            onTap: () => _toggleUser(user),
-                            leading: AppAvatar(
-                              name: name,
-                              avatarUrl: user['avatar_url'] as String?,
-                              radius: 20,
-                            ),
-                            title: Text(
-                              name,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '@$username',
-                              style: TextStyle(
-                                color: colors.textMuted,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            trailing: Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isSelected
-                                    ? colors.questBlue
-                                    : Colors.transparent,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? colors.questBlue
-                                      : colors.border,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: isSelected
-                                  ? const Icon(
-                                      LucideIcons.check,
-                                      size: 15,
-                                      color: Colors.white,
-                                    )
-                                  : null,
-                            ),
-                          );
-                        },
-                      ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

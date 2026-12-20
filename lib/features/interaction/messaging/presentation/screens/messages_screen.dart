@@ -9,17 +9,20 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/chrome
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_folder_tab_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/telegram_chat_list_tile.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/presentation/widgets/stories_list_view.dart';
 import 'package:quest/features/interaction/stories/presentation/widgets/story_viewer_modal_v2.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 class MessagesScreen extends ConsumerStatefulWidget {
   final int categoryIndex;
   final bool showSearchBar;
+  final Widget? desktopListHeader;
 
   const MessagesScreen({
     super.key,
-    this.categoryIndex = 0,
+    this.categoryIndex = 1,
     this.showSearchBar = false,
+    this.desktopListHeader,
   });
 
   @override
@@ -168,6 +171,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
             },
             itemBuilder: (context, folderIdx) {
               final folder = ChatFolder.values[folderIdx];
+              if (folder == ChatFolder.stories) {
+                return StoriesListView(
+                  allStories: allStories,
+                  searchQuery: _searchQuery,
+                  onOpenCreator: () => context.push('/create'),
+                );
+              }
               final folderThreads = chatState.threads.where((t) {
                 if (!folder.matches(t)) return false;
                 final q = _searchQuery.toLowerCase();
@@ -214,34 +224,42 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   final hasUnviewedStory = contactStories != null &&
                       contactStories.any((s) => !s.isSeen);
 
-                  return TelegramChatListTile(
-                    thread: thread,
-                    isSelected: _selectedThreadId == thread.id,
-                    hasUnviewedStory: hasUnviewedStory,
-                    onAvatarStoryTap: contactStories != null
-                        ? () => StoryViewerModalV2.show(
-                              context,
-                              customStories: contactStories,
-                              initialIndex: 0,
-                            )
-                        : null,
-                    onTap: () {
-                      if (MediaQuery.of(context).size.width >= 860) {
-                        setState(() {
-                          _selectedThreadId = thread.id;
-                          _selectedRecipientName = thread.name;
-                        });
-                      } else {
-                        context.push('/connect/${thread.id}');
-                      }
+                  return Consumer(
+                    builder: (context, tileRef, _) {
+                      final isTyping =
+                          tileRef.watch(isPeerTypingProvider(thread.id)).value ??
+                              false;
+                      return TelegramChatListTile(
+                        thread: thread,
+                        isSelected: _selectedThreadId == thread.id,
+                        isTyping: isTyping,
+                        hasUnviewedStory: hasUnviewedStory,
+                        onAvatarStoryTap: contactStories != null
+                            ? () => StoryViewerModalV2.show(
+                                  context,
+                                  customStories: contactStories,
+                                  initialIndex: 0,
+                                )
+                            : null,
+                        onTap: () {
+                          if (MediaQuery.of(context).size.width >= 860) {
+                            setState(() {
+                              _selectedThreadId = thread.id;
+                              _selectedRecipientName = thread.name;
+                            });
+                          } else {
+                            context.push('/connect/${thread.id}');
+                          }
+                        },
+                        onLongPress: () => _showThreadOptions(context, thread),
+                        onSwipeRightTogglePin: () => ref
+                            .read(chatProvider.notifier)
+                            .togglePinThread(thread.id),
+                        onSwipeLeftToggleMute: () => ref
+                            .read(chatProvider.notifier)
+                            .toggleMuteThread(thread.id),
+                      );
                     },
-                    onLongPress: () => _showThreadOptions(context, thread),
-                    onSwipeRightTogglePin: () => ref
-                        .read(chatProvider.notifier)
-                        .togglePinThread(thread.id),
-                    onSwipeLeftToggleMute: () => ref
-                        .read(chatProvider.notifier)
-                        .toggleMuteThread(thread.id),
                   );
                 },
               );
@@ -307,8 +325,20 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
       backgroundColor: context.colors.background,
       body: Row(
         children: [
-          SizedBox(width: 340, child: listPaneWithFabs),
-          VerticalDivider(width: 1, color: context.colors.border),
+          SizedBox(
+            width: 340,
+            child: Column(
+              children: [
+                if (widget.desktopListHeader != null) widget.desktopListHeader!,
+                Expanded(child: listPaneWithFabs),
+              ],
+            ),
+          ),
+          VerticalDivider(
+            width: 1,
+            thickness: 1,
+            color: context.colors.border,
+          ),
           Expanded(
             child: _selectedThreadId != null
                 ? ChatScreen(

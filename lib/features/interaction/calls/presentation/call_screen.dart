@@ -26,6 +26,46 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Timer? _durationTimer;
   int _elapsedSeconds = 0;
   bool _ratingSheetOpen = false;
+  VideoViewController? _localVideoController;
+  RtcEngine? _localControllerEngine;
+  VideoViewController? _remoteVideoController;
+  RtcEngine? _remoteControllerEngine;
+  int? _remoteControllerUid;
+  String? _remoteControllerChannelId;
+
+  VideoViewController _getOrCreateLocalController(RtcEngine engine) {
+    if (_localVideoController != null && _localControllerEngine == engine) {
+      return _localVideoController!;
+    }
+    _localControllerEngine = engine;
+    _localVideoController = VideoViewController(
+      rtcEngine: engine,
+      canvas: const VideoCanvas(uid: 0),
+    );
+    return _localVideoController!;
+  }
+
+  VideoViewController _getOrCreateRemoteController(
+    RtcEngine engine,
+    int remoteUid,
+    String channelId,
+  ) {
+    if (_remoteVideoController != null &&
+        _remoteControllerEngine == engine &&
+        _remoteControllerUid == remoteUid &&
+        _remoteControllerChannelId == channelId) {
+      return _remoteVideoController!;
+    }
+    _remoteControllerEngine = engine;
+    _remoteControllerUid = remoteUid;
+    _remoteControllerChannelId = channelId;
+    _remoteVideoController = VideoViewController.remote(
+      rtcEngine: engine,
+      canvas: VideoCanvas(uid: remoteUid),
+      connection: RtcConnection(channelId: channelId),
+    );
+    return _remoteVideoController!;
+  }
 
   @override
   void initState() {
@@ -111,6 +151,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     });
 
     final showRemoteVideo = isVideoCall &&
+        session != null &&
         state.engine != null &&
         state.remoteUid != null &&
         state.isRemoteVideoEnabled;
@@ -145,10 +186,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         children: [
           if (showRemoteVideo)
             AgoraVideoView(
-              controller: VideoViewController.remote(
-                rtcEngine: state.engine!,
-                canvas: VideoCanvas(uid: state.remoteUid),
-                connection: RtcConnection(channelId: session!.channelId),
+              controller: _getOrCreateRemoteController(
+                state.engine!,
+                state.remoteUid!,
+                session.channelId,
               ),
             )
           else
@@ -168,10 +209,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
                 child: AgoraVideoView(
-                  controller: VideoViewController(
-                    rtcEngine: state.engine!,
-                    canvas: const VideoCanvas(uid: 0),
-                  ),
+                  controller: _getOrCreateLocalController(state.engine!),
                 ),
               ),
             ),
@@ -221,6 +259,39 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   ),
                 ),
                 const Spacer(),
+                if (state.errorMessage != null &&
+                    state.errorMessage!.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.crimson.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.circleAlert,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            state.errorMessage!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Container(
                   margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),

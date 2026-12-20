@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/core/widgets/quest_story_view.dart' as sv;
 import 'package:quest/core/widgets/quest_story_view.dart' hide StoryItem;
 import 'package:quest/core/widgets/story/story_cube_page_view.dart';
@@ -258,19 +259,74 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
               }
             },
             onSwipeUpReply: () {
-              if (!currentAppStory.isMe) {
+              if (!_isStoryOwner(currentAppStory)) {
                 _showStoryReplySheet(context, group, currentAppStory);
               } else {
                 controller.play();
               }
             },
-            overlayChrome: Stack(
-              children: [
-              // Top Overlay
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 30.0, left: 16, right: 16),
-                  child: Row(
+            overlayChrome: Builder(
+              builder: (chromeCtx) {
+                final mediaPadding = MediaQuery.paddingOf(chromeCtx);
+                final isOwner = _isStoryOwner(currentAppStory);
+                return Stack(
+                  children: [
+                    // Soft top shadowy safe-area scrim (keeps system tray,
+                    // progress bar, and story app bar legible over any media)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: mediaPadding.top + 112,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.72),
+                                Colors.black.withValues(alpha: 0.34),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 0.58, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Soft bottom shadowy safe-area scrim (keeps reply bar,
+                    // views pill, and system navigation tray legible)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: mediaPadding.bottom + 132,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.74),
+                                Colors.black.withValues(alpha: 0.36),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 0.58, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Top Overlay
+                    SafeArea(
+                      bottom: false,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 30.0, left: 16, right: 16),
+                        child: Row(
                     children: [
                       GestureDetector(
                         onTap: () {
@@ -317,13 +373,13 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                         ),
                       ),
                       const Spacer(),
-                      if (currentAppStory.isMe)
+                      if (isOwner)
                         IconButton(
                           icon: const Icon(LucideIcons.trash2, color: Colors.redAccent),
                           tooltip: 'Delete story',
                           onPressed: () {
                             HapticFeedback.heavyImpact();
-                            _confirmDeleteStory(context, currentAppStory.id);
+                            _confirmDeleteStory(context, currentAppStory);
                           },
                         ),
                       IconButton(
@@ -354,7 +410,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                 Positioned(
                   left: 16,
                   right: 16,
-                  bottom: 84,
+                  bottom: mediaPadding.bottom + 84,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
@@ -373,9 +429,9 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                 ),
 
               // Bottom Interaction Bar (Views count for owner, Reactions & Reply for others)
-              if (currentAppStory.isMe)
+              if (isOwner)
                 Positioned(
-                  bottom: 24,
+                  bottom: mediaPadding.bottom + 20,
                   left: 16,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -410,7 +466,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                 )
               else
                 Positioned(
-                  bottom: 24,
+                  bottom: mediaPadding.bottom + 20,
                   left: 16,
                   right: 16,
                   child: Row(
@@ -501,7 +557,9 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                     ],
                   ),
                 ),
-              ],
+                  ],
+                );
+              },
             ),
             child: Stack(
               fit: StackFit.expand,
@@ -676,7 +734,19 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
     );
   }
 
-  void _confirmDeleteStory(BuildContext context, String storyId) {
+  bool _isStoryOwner(sp.StoryItem story) {
+    final currentUid = Supabase.instance.client.auth.currentUser?.id;
+    if (currentUid != null &&
+        currentUid.isNotEmpty &&
+        story.authorId != null &&
+        story.authorId!.isNotEmpty) {
+      return story.authorId == currentUid;
+    }
+    return story.isMe;
+  }
+
+  void _confirmDeleteStory(BuildContext context, sp.StoryItem story) {
+    if (!_isStoryOwner(story)) return;
     final colors = context.colors;
     showDialog(
       context: context,
@@ -696,7 +766,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
             style: ElevatedButton.styleFrom(backgroundColor: colors.crimson),
             onPressed: () {
               Navigator.pop(dialogCtx);
-              ref.read(sp.storiesProvider.notifier).deleteStory(storyId);
+              ref.read(sp.storiesProvider.notifier).deleteStory(story.id);
               Navigator.pop(context);
             },
             child: const Text('Delete', style: TextStyle(color: Colors.white)),

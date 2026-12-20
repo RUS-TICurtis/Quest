@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +6,33 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _AnonymousNote {
+  final String id;
+  final String text;
+  final DateTime sentAt;
+
+  const _AnonymousNote({
+    required this.id,
+    required this.text,
+    required this.sentAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'sentAt': sentAt.toIso8601String(),
+      };
+
+  factory _AnonymousNote.fromJson(Map<String, dynamic> json) => _AnonymousNote(
+        id: json['id']?.toString() ?? '',
+        text: json['text']?.toString() ?? '',
+        sentAt: DateTime.tryParse(json['sentAt']?.toString() ?? '') ??
+            DateTime.now(),
+      );
+}
 
 class AnonymousMessageScreen extends ConsumerStatefulWidget {
   const AnonymousMessageScreen({super.key});
@@ -19,9 +47,17 @@ class _AnonymousMessageScreenState
   static const _inboxEnabledKey = 'quest_anonymous_inbox_enabled';
 
   final TextEditingController _msgController = TextEditingController();
-  String? _selectedThreadId;
+  String? _selectedRecipientUserId;
   bool _showInbox = false;
   bool _inboxActive = true;
+  bool _isSending = false;
+  final List<_AnonymousNote> _inboxNotes = [];
+  RealtimeChannel? _inboxChannel;
+
+  String get _currentUid =>
+      Supabase.instance.client.auth.currentUser?.id ?? 'guest';
+
+  String get _notesStorageKey => 'quest_anon_inbox_notes_$_currentUid';
 
   @override
   void initState() {
@@ -30,10 +66,75 @@ class _AnonymousMessageScreenState
       _inboxActive =
           ref.read(localStorageServiceProvider).getBool(_inboxEnabledKey);
     } catch (_) {}
+    _loadSavedNotes();
+    _subscribeRealtimeInbox();
+  }
+
+  Future<void> _loadSavedNotes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getStringList(_notesStorageKey) ?? const [];
+      final loaded = raw
+          .map((s) {
+            try {
+              return _AnonymousNote.fromJson(
+                jsonDecode(s) as Map<String, dynamic>,
+              );
+            } catch (_) {
+              return null;
+            }
+          })
+          .whereType<_AnonymousNote>()
+          .toList();
+      if (mounted) {
+        setState(() {
+          _inboxNotes
+            ..clear()
+            ..addAll(loaded);
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistNotes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _notesStorageKey,
+        _inboxNotes.map((n) => jsonEncode(n.toJson())).toList(),
+      );
+    } catch (_) {}
+  }
+
+  void _subscribeRealtimeInbox() {
+    final uid = _currentUid;
+    if (uid == 'guest') return;
+
+    final ch = Supabase.instance.client.channel('quest_anon_inbox_$uid');
+    ch
+        .onBroadcast(
+          event: 'anon_note',
+          callback: (payload) {
+            if (!_inboxActive || !mounted) return;
+            final note = _AnonymousNote.fromJson(payload);
+            if (note.text.trim().isEmpty) return;
+            if (_inboxNotes.any((n) => n.id == note.id)) return;
+            HapticFeedback.lightImpact();
+            setState(() {
+              _inboxNotes.insert(0, note);
+            });
+            _persistNotes();
+          },
+        )
+        .subscribe();
+    _inboxChannel = ch;
   }
 
   @override
   void dispose() {
+    if (_inboxChannel != null) {
+      Supabase.instance.client.removeChannel(_inboxChannel!);
+    }
     _msgController.dispose();
     super.dispose();
   }
@@ -50,20 +151,50 @@ class _AnonymousMessageScreenState
 
   Future<void> _sendAnonymous() async {
     final text = _msgController.text.trim();
-    final threadId = _selectedThreadId;
-    if (threadId == null || text.isEmpty) return;
+    final targetUserId = _selectedRecipientUserId;
+    if (targetUserId == null || text.isEmpty || _isSending) return;
 
     HapticFeedback.mediumImpact();
-    await ref.read(chatProvider.notifier).sendMessage(
-          threadId: threadId,
-          text: '🕶️ **Anonymous Note:** $text',
-        );
+    setState(() => _isSending = true);
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Anonymous message sent!')),
+    try {
+      // Deliver strictly via anonymous Realtime Broadcast channel (zero sender
+      // identity, never inserted into DMs or chat_messages).
+      final note = _AnonymousNote(
+        id: 'anon_${DateTime.now().microsecondsSinceEpoch}',
+        text: text,
+        sentAt: DateTime.now().toUtc(),
       );
-      Navigator.of(context).pop();
+      final targetChannel =
+          Supabase.instance.client.channel('quest_anon_inbox_$targetUserId');
+      targetChannel.subscribe();
+      await targetChannel.sendBroadcastMessage(
+        event: 'anon_note',
+        payload: note.toJson(),
+      );
+      await Supabase.instance.client.removeChannel(targetChannel);
+
+      _msgController.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Anonymous note delivered — your identity is hidden!'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[AnonymousMessageScreen] Send error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not deliver anonymous note. Please try again.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSending = false);
     }
   }
 
@@ -71,14 +202,15 @@ class _AnonymousMessageScreenState
   Widget build(BuildContext context) {
     final colors = context.colors;
     final allThreads = ref.watch(chatProvider).value?.threads ?? [];
-    final recipientThreads =
-        allThreads.where((t) => !t.isAiCoach && !t.isChannel).toList();
-
-    // Routed anonymous inbox: collects incoming anonymous notes across chats
-    // without displaying sender identity.
-    final inboxMessages = allThreads
-        .expand((t) => t.messages)
-        .where((m) => !m.isMe && m.text.startsWith('🕶️'))
+    final recipientThreads = allThreads
+        .where(
+          (t) =>
+              !t.isAiCoach &&
+              !t.isChannel &&
+              !t.isGroup &&
+              t.otherUserId != null &&
+              t.otherUserId!.isNotEmpty,
+        )
         .toList();
 
     return Scaffold(
@@ -135,7 +267,7 @@ class _AnonymousMessageScreenState
                         ),
                         Text(
                           _inboxActive
-                              ? 'Friends can send you masked confessions & quests'
+                              ? 'Live real-time inbox — senders stay 100% hidden'
                               : 'Deactivated — no new anonymous messages',
                           style: TextStyle(
                             color: colors.textMuted,
@@ -170,7 +302,7 @@ class _AnonymousMessageScreenState
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: Text('My Inbox (${inboxMessages.length})'),
+                  label: Text('My Inbox (${_inboxNotes.length})'),
                   selected: _showInbox,
                   selectedColor: colors.questBlue,
                   labelStyle: TextStyle(
@@ -185,7 +317,7 @@ class _AnonymousMessageScreenState
 
             if (_showInbox)
               Expanded(
-                child: inboxMessages.isEmpty
+                child: _inboxNotes.isEmpty
                     ? Center(
                         child: Text(
                           'No anonymous messages yet.',
@@ -193,10 +325,10 @@ class _AnonymousMessageScreenState
                         ),
                       )
                     : ListView.separated(
-                        itemCount: inboxMessages.length,
+                        itemCount: _inboxNotes.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
-                          final msg = inboxMessages[i];
+                          final note = _inboxNotes[i];
                           return Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
@@ -207,18 +339,27 @@ class _AnonymousMessageScreenState
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'Anonymous Sender',
-                                  style: TextStyle(
-                                    color: colors.questBlue,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.venetianMask,
+                                      size: 13,
+                                      color: colors.questBlue,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'Anonymous Sender',
+                                      style: TextStyle(
+                                        color: colors.questBlue,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  msg.text
-                                      .replaceFirst('🕶️ **Anonymous Note:** ', ''),
+                                  note.text,
                                   style: TextStyle(
                                     color: colors.textPrimary,
                                     fontSize: 14,
@@ -271,7 +412,8 @@ class _AnonymousMessageScreenState
                   spacing: 8,
                   runSpacing: 8,
                   children: recipientThreads.take(10).map((t) {
-                    final isSelected = _selectedThreadId == t.id;
+                    final targetUid = t.otherUserId!;
+                    final isSelected = _selectedRecipientUserId == targetUid;
                     return ChoiceChip(
                       label: Text(t.name),
                       selected: isSelected,
@@ -281,7 +423,7 @@ class _AnonymousMessageScreenState
                         fontWeight: FontWeight.w600,
                       ),
                       onSelected: (_) =>
-                          setState(() => _selectedThreadId = t.id),
+                          setState(() => _selectedRecipientUserId = targetUid),
                     );
                   }).toList(),
                 ),
@@ -297,14 +439,18 @@ class _AnonymousMessageScreenState
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  onPressed: _selectedThreadId != null &&
+                  onPressed: !_isSending &&
+                          _selectedRecipientUserId != null &&
                           _msgController.text.trim().isNotEmpty
                       ? _sendAnonymous
                       : null,
                   icon: const Icon(LucideIcons.send, size: 18),
-                  label: const Text(
-                    'Send Anonymously',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  label: Text(
+                    _isSending ? 'Sending...' : 'Send Anonymously',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
               ),

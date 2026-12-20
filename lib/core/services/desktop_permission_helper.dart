@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/desktop_permission_dialog.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'desktop_permission_helper_stub.dart'
     if (dart.library.io) 'desktop_permission_helper_io.dart';
@@ -10,113 +10,102 @@ export 'desktop_permission_helper_stub.dart'
     if (dart.library.io) 'desktop_permission_helper_io.dart'
     show DesktopPermissionType;
 
-/// Prompts desktop users with clear permission dialogs and direct links
-/// to OS privacy settings (Windows Settings / macOS System Settings).
+/// Universal desktop permission prompt & persistence layer.
+///
+/// Works identically whether Quest is installed (e.g. MSIX / Store package)
+/// or running standalone/unpackaged on Windows, macOS, or Linux.
 class DesktopPermissionHelper {
   static bool get isDesktop => isDesktopPlatform;
 
-  static Future<void> showPermissionDialog(
+  static String _prefKey(DesktopPermissionType type) =>
+      'quest_desktop_perm_${type.name}';
+
+  /// Returns `true` if the user has already granted [type] on desktop
+  /// (or always `true` on non-desktop platforms).
+  static Future<bool> hasPermission(DesktopPermissionType type) async {
+    if (!isDesktop) return true;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_prefKey(type)) ?? false;
+  }
+
+  /// Persists the desktop permission decision for [type].
+  static Future<void> setPermission(
+    DesktopPermissionType type, {
+    required bool granted,
+  }) async {
+    if (!isDesktop) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefKey(type), granted);
+  }
+
+  /// Prompts the user on desktop to allow or deny [type], persisting their
+  /// choice so it applies whether or not the app was installed.
+  ///
+  /// Returns `true` if granted, `false` otherwise.
+  static Future<bool> requestPermission(
     BuildContext context, {
     required DesktopPermissionType type,
     String? title,
     String? message,
     String? fallbackLabel,
     VoidCallback? onFallbackAction,
+    bool forcePrompt = false,
   }) async {
-    if (!context.mounted) return;
+    if (!isDesktop) return true;
+
+    if (!forcePrompt && await hasPermission(type)) {
+      return true;
+    }
+
+    if (!context.mounted) return false;
     HapticFeedback.selectionClick();
 
-    final colors = context.colors;
-    final defaultTitle = switch (type) {
-      DesktopPermissionType.camera => 'Camera Access on Desktop',
-      DesktopPermissionType.microphone => 'Microphone Access on Desktop',
-      DesktopPermissionType.location => 'Location Access on Desktop',
-      DesktopPermissionType.notifications => 'Notification Access on Desktop',
-    };
-    final defaultMessage = switch (type) {
-      DesktopPermissionType.camera =>
-        'Quest needs camera permission in your system settings to capture photos or video here. You can open System Settings to grant access, or pick a file from your computer instead.',
-      DesktopPermissionType.microphone =>
-        'Quest needs microphone access in your system settings to record voice notes or join calls.',
-      DesktopPermissionType.location =>
-        'Quest needs location access in your system settings to show nearby events and people on Radar.',
-      DesktopPermissionType.notifications =>
-        'Enable desktop notifications in your system settings so Quest can alert you when new messages arrive.',
-    };
-    final icon = switch (type) {
-      DesktopPermissionType.camera => LucideIcons.cameraOff,
-      DesktopPermissionType.microphone => LucideIcons.micOff,
-      DesktopPermissionType.location => LucideIcons.mapPinOff,
-      DesktopPermissionType.notifications => LucideIcons.bellOff,
-    };
-
-    await showDialog<void>(
+    final result = await showDialog<DesktopPermissionPromptResult>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(icon, color: colors.questBlue, size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title ?? defaultTitle,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          message ?? defaultMessage,
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 13.5,
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(
-              'Cancel',
-              style: TextStyle(color: colors.textMuted),
-            ),
-          ),
-          if (fallbackLabel != null && onFallbackAction != null)
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogCtx).pop();
-                onFallbackAction();
-              },
-              child: Text(
-                fallbackLabel,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: colors.questBlue,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              openDesktopPrivacySettings(type);
-            },
-            child: const Text('Open Settings'),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (_) => DesktopPermissionDialog(
+        type: type,
+        title: title,
+        message: message,
+        fallbackLabel: fallbackLabel,
+        showAllowAction: true,
       ),
+    );
+
+    switch (result) {
+      case DesktopPermissionPromptResult.allow:
+        await setPermission(type, granted: true);
+        return true;
+      case DesktopPermissionPromptResult.openSettings:
+        await openDesktopPrivacySettings(type);
+        return false;
+      case DesktopPermissionPromptResult.fallback:
+        onFallbackAction?.call();
+        return false;
+      case DesktopPermissionPromptResult.deny:
+      case null:
+        await setPermission(type, granted: false);
+        return false;
+    }
+  }
+
+  /// Shows the desktop permission prompt dialog (convenience wrapper).
+  static Future<bool> showPermissionDialog(
+    BuildContext context, {
+    required DesktopPermissionType type,
+    String? title,
+    String? message,
+    String? fallbackLabel,
+    VoidCallback? onFallbackAction,
+  }) {
+    return requestPermission(
+      context,
+      type: type,
+      title: title,
+      message: message,
+      fallbackLabel: fallbackLabel,
+      onFallbackAction: onFallbackAction,
+      forcePrompt: true,
     );
   }
 }

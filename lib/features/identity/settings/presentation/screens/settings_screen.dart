@@ -132,7 +132,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: Text('Change Password',
                     style: TextStyle(
                         color: colors.textPrimary, fontWeight: FontWeight.w600)),
-                subtitle: Text('Update your Supabase credentials',
+                subtitle: Text('Update your password',
                     style: TextStyle(color: colors.textMuted, fontSize: 12)),
                 trailing: Icon(LucideIcons.chevronRight, color: colors.textMuted),
                 onTap: () {
@@ -364,7 +364,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SettingsDivider(),
               ListTile(
                 leading: Icon(LucideIcons.eraser, color: colors.questBlue),
-                title: Text('Clear Media Cache',
+                title: Text('Clear Downloaded Media',
                     style: TextStyle(
                         color: colors.textPrimary, fontWeight: FontWeight.w600)),
                 subtitle: Text('Free up temporary image and video storage',
@@ -383,7 +383,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: const Text('Media cache cleared successfully!'),
+                        content: const Text('Downloaded media cleared'),
                         backgroundColor: colors.emerald,
                       ),
                     );
@@ -420,7 +420,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: Text('Sign Out',
                     style: TextStyle(
                         color: colors.crimson, fontWeight: FontWeight.bold)),
-                subtitle: Text('Safely log out of your Supabase account',
+                subtitle: Text('Sign out of your account',
                     style: TextStyle(color: colors.textMuted, fontSize: 12)),
                 onTap: () {
                   HapticFeedback.lightImpact();

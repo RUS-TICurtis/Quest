@@ -36,7 +36,7 @@ class QuestDatabase extends _$QuestDatabase {
       : super(executor ?? openQuestDatabaseConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -48,6 +48,10 @@ class QuestDatabase extends _$QuestDatabase {
           if (from < 2) {
             await m.addColumn(feedVideos, feedVideos.overlayItemsJson);
             await m.addColumn(stories, stories.overlayItemsJson);
+          }
+          if (from < 3) {
+            await m.addColumn(chatMessages, chatMessages.clientId);
+            await m.addColumn(chatMessages, chatMessages.transferStatus);
           }
         },
         beforeOpen: (details) async {

@@ -1,10 +1,13 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/theme/app_theme.dart';
+import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 
 /// Telegram-style greeting card shown in empty 1:1 chats before the first message.
-class FirstTimeChatWelcome extends StatelessWidget {
+/// Fetches a greeting sticker from Klipy (`KlipyService`) with an emoji fallback.
+class FirstTimeChatWelcome extends StatefulWidget {
   final String peerName;
   final bool isAiGuide;
   final ValueChanged<String> onSendGreeting;
@@ -16,11 +19,68 @@ class FirstTimeChatWelcome extends StatelessWidget {
     required this.onSendGreeting,
   });
 
+  @override
+  State<FirstTimeChatWelcome> createState() => _FirstTimeChatWelcomeState();
+}
+
+class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
   static const _quickGreetings = ['👋', '🙌', '✨', '🔥'];
+  static String? _cachedStickerUrl;
+  String? _stickerUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _stickerUrl = _cachedStickerUrl;
+    if (_stickerUrl == null) {
+      _loadGreetingSticker();
+    }
+  }
+
+  Future<void> _loadGreetingSticker() async {
+    try {
+      final service = KlipyService();
+      var items = await service.search('wave hi', stickers: true, limit: 6);
+      if (items.isEmpty) {
+        items = await service.getTrending(stickers: true, limit: 6);
+      }
+      final url = items
+          .map((e) => e.previewUrl.isNotEmpty ? e.previewUrl : e.mediaUrl)
+          .firstWhere((u) => u.isNotEmpty, orElse: () => '');
+      if (url.isNotEmpty) {
+        _cachedStickerUrl = url;
+        if (mounted) setState(() => _stickerUrl = url);
+      }
+    } catch (e) {
+      debugPrint('[FirstTimeChatWelcome] Klipy sticker fallback: $e');
+    }
+  }
+
+  Widget _emojiFallback(AppColorsExtension colors) {
+    return Container(
+      width: 68,
+      height: 68,
+      decoration: BoxDecoration(
+        color: colors.questBlue.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: const Text(
+        '👋',
+        style: TextStyle(
+          fontSize: 34,
+          fontFamilyFallback: AppTheme.emojiFontFallback,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final peerName = widget.peerName;
+    final isAiGuide = widget.isAiGuide;
+
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
@@ -35,21 +95,16 @@ class FirstTimeChatWelcome extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 68,
-                height: 68,
-                decoration: BoxDecoration(
-                  color: colors.questBlue.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  '👋',
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontFamilyFallback: AppTheme.emojiFontFallback,
-                  ),
-                ),
+              SizedBox(
+                width: 96,
+                height: 96,
+                child: _stickerUrl != null
+                    ? CachedNetworkImage(
+                        imageUrl: _stickerUrl!,
+                        fit: BoxFit.contain,
+                        errorWidget: (_, _, _) => _emojiFallback(colors),
+                      )
+                    : Center(child: _emojiFallback(colors)),
               ),
               const SizedBox(height: 14),
               Text(
@@ -77,7 +132,7 @@ class FirstTimeChatWelcome extends StatelessWidget {
               FilledButton.icon(
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  onSendGreeting('Hi $peerName! 👋');
+                  widget.onSendGreeting('Hi $peerName! 👋');
                 },
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.questBlue,
@@ -112,7 +167,7 @@ class FirstTimeChatWelcome extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        onSendGreeting(emoji);
+                        widget.onSendGreeting(emoji);
                       },
                       child: Container(
                         width: 40,

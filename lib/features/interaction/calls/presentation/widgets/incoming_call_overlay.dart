@@ -127,7 +127,6 @@ class _IncomingCallOverlayState extends ConsumerState<IncomingCallOverlay> {
                 ),
               ),
               IconButton(
-                tooltip: 'Decline',
                 style: IconButton.styleFrom(
                   backgroundColor: colors.crimson.withValues(alpha: 0.16),
                 ),
@@ -141,7 +140,6 @@ class _IncomingCallOverlayState extends ConsumerState<IncomingCallOverlay> {
               ),
               const SizedBox(width: 8),
               IconButton(
-                tooltip: 'Accept',
                 style: IconButton.styleFrom(
                   backgroundColor: colors.emerald,
                 ),

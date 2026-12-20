@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:record/record.dart';
@@ -172,7 +173,17 @@ class _VoiceVideoRecorderBarState extends State<VoiceVideoRecorderBar> {
 
   Future<bool> _startNativeAudioRecorder() async {
     try {
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      if (DesktopPermissionHelper.isDesktop) {
+        if (!mounted) return false;
+        final granted = await DesktopPermissionHelper.requestPermission(
+          context,
+          type: DesktopPermissionType.microphone,
+        );
+        if (!granted) {
+          widget.onError?.call('Microphone permission is required');
+          return false;
+        }
+      } else if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         final status = await Permission.microphone.request();
         if (!status.isGranted) {
           widget.onError?.call('Microphone permission is required');
@@ -296,9 +307,25 @@ class _VoiceVideoRecorderBarState extends State<VoiceVideoRecorderBar> {
 
     if (cancelled) {
       widget.onCancelRecording?.call();
-    } else {
-      widget.onSendAudio?.call(durationSec, finalPath, waveformSnapshot);
+      return;
     }
+
+    if (widget.enablePlatformRecorder && !kIsWeb) {
+      final hasValidFile = finalPath != null &&
+          finalPath.isNotEmpty &&
+          await File(finalPath).exists() &&
+          await File(finalPath).length() > 0;
+      if (!hasValidFile) {
+        debugPrint(
+          '[VoiceVideoRecorderBar] Recorded audio file missing or empty: $finalPath',
+        );
+        widget.onError?.call('Voice recording failed (empty audio file).');
+        widget.onCancelRecording?.call();
+        return;
+      }
+    }
+
+    widget.onSendAudio?.call(durationSec, finalPath, waveformSnapshot);
   }
 
   String _formatDuration(Duration d) {

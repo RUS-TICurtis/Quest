@@ -255,7 +255,7 @@ if ($CreateMsi) {
     }
 }
 
-Publish-IterativeBuild -SourcePaths $iterativeArtifacts
+Publish-IterativeBuild -SourcePaths $iterativeArtifacts -CleanupPatterns @("Quest-windows-*.zip")
 
 Write-Host "`n=======================================================" -ForegroundColor Green
 Write-Host "WINDOWS BUILD & PACKAGING COMPLETE! (Build #$buildNum)" -ForegroundColor Green

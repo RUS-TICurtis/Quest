@@ -45,6 +45,7 @@ abstract final class QuestDriftMappers {
 
   static LocalChatMessage messageFromRow(ChatMessage m) => LocalChatMessage(
         messageId: m.messageId,
+        clientId: m.clientId,
         roomId: m.roomId,
         text: m.textContent,
         senderId: m.senderId,
@@ -54,6 +55,7 @@ abstract final class QuestDriftMappers {
         mediaUrl: m.mediaUrl,
         localMediaPath: m.localMediaPath,
         mediaSha256: m.mediaSha256,
+        transferStatus: m.transferStatus,
         fileName: m.fileName,
         fileSize: m.fileSize,
         linkTitle: m.linkTitle,
@@ -66,6 +68,7 @@ abstract final class QuestDriftMappers {
   static ChatMessagesCompanion messageToCompanion(LocalChatMessage m) =>
       ChatMessagesCompanion(
         messageId: Value(m.messageId),
+        clientId: Value(m.clientId),
         roomId: Value(m.roomId),
         textContent: Value(m.text),
         senderId: Value(m.senderId),
@@ -75,6 +78,7 @@ abstract final class QuestDriftMappers {
         mediaUrl: Value(m.mediaUrl),
         localMediaPath: Value(m.localMediaPath),
         mediaSha256: Value(m.mediaSha256),
+        transferStatus: Value(m.transferStatus),
         fileName: Value(m.fileName),
         fileSize: Value(m.fileSize),
         linkTitle: Value(m.linkTitle),

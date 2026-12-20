@@ -5,6 +5,7 @@ import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 /// Standard Telegram-style chat folders rendered inside Connect -> Chats.
 enum ChatFolder {
+  stories('Stories'),
   all('All'),
   direct('Direct'),
   groups('Groups'),
@@ -16,6 +17,8 @@ enum ChatFolder {
   bool matches(ChatThread t) {
     if (t.isArchived) return false;
     switch (this) {
+      case ChatFolder.stories:
+        return false;
       case ChatFolder.all:
         return true;
       case ChatFolder.direct:

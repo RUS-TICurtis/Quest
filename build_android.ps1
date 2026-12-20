@@ -40,11 +40,11 @@ $isRelease = ($targetChoice -notin @("5", "6"))
 $exportDir = "C:\Users\Curtis\Desktop\_iterative_development"
 $buildType = if ($isRelease) { "release" } else { "debug" }
 $existingApks = if (Test-Path $exportDir) {
-    Get-ChildItem -Path $exportDir -Filter "Quest_${buildType}_*.apk" -ErrorAction SilentlyContinue
+    Get-ChildItem -Path $exportDir -Filter "Quest_*.apk" -ErrorAction SilentlyContinue
 } else { @() }
 $maxNum = 0
 foreach ($file in $existingApks) {
-    if ($file.Name -match "Quest_${buildType}_(?:[^_]+_)?(\d+)\.apk$") {
+    if ($file.Name -match "Quest_(?:release|debug|profile)_(?:[^_]+_)?(\d+)") {
         $num = [int]$Matches[1]
         if ($num -gt $maxNum) { $maxNum = $num }
     }

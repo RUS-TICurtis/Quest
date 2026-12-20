@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:record/record.dart';
@@ -61,7 +62,18 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
 
   Future<void> _beginRecording() async {
     try {
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      if (DesktopPermissionHelper.isDesktop) {
+        if (!mounted) return;
+        final granted = await DesktopPermissionHelper.requestPermission(
+          context,
+          type: DesktopPermissionType.microphone,
+        );
+        if (!granted) {
+          widget.onError?.call('Microphone permission is required for voice notes');
+          widget.onCancel();
+          return;
+        }
+      } else if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         final mic = await Permission.microphone.request();
         if (!mic.isGranted) {
           widget.onError?.call('Microphone permission is required for voice notes');

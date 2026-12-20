@@ -1,5 +1,5 @@
 # 11. Database Schema Reference
-_Last Modified: 2026-12-17_
+_Last Modified: 2026-12-20_
 
 ## The Schema Rule
 When interacting with the database from Dart or Edge Functions, **only use what has already been created in the Supabase schema migrations**. Supabase accepts what is defined in its tables. Our schemas feature a mix of `camelCase` (e.g. `createdAt`) and `snake_case` (e.g. `avatar_url`). Do not attempt to enforce a single naming convention in Dart; use the exact column names as defined in the DB.
@@ -78,7 +78,7 @@ _Last Modified: 2026-10-17_
 
 ---
 ## Audit Remediation Migration (`20261202000000_audit_remediation.sql`)
-_Last Modified: 2026-12-17_
+_Last Modified: 2026-12-20_
 
 - Standardized all video pipelines (`get_edge_feed`, `like-video`, `mux-webhook`, `sync-mux-status`, `admin-moderate-video`, `update-creator-video`, `story-cleanup`, `CreatorVideosNotifier`) on `public.videos`.
 - Added missing columns (`profiles.updated_at`, `videos.visibility`, `daily_quests.category`, `communities."bannerUrl"`, `events."muxPlaybackId"`/`"videoUrl"`, `chat_rooms.room_type`/`handle`/`description`, `chat_messages` rich media/link/metadata columns) and FK `community_posts_author_profile_fkey`.
@@ -86,10 +86,24 @@ _Last Modified: 2026-12-17_
 
 ---
 ## Events Staging Pipeline Migration (`20261202010000_events_staging_columns.sql`)
-_Last Modified: 2026-12-17_
+_Last Modified: 2026-12-20_
 
 - Added `source`, `external_url`, `ghana_region`, `latitude`, `longitude`, and `starts_at` to `public.events` with `UNIQUE (source, external_url)` (`events_source_external_url_key`) for idempotent publishing from `Quest_backend` (Option A).
   - `Authenticated users can update attendee lists`: `UPDATE` allowed for joining active beacons
   - `Creators can delete their own beacons`: `DELETE` allowed with `auth.uid() = creator_id`
 - **Automation**: `pg_cron` hourly scheduled job (`cleanup_expired_beacons`) deletes beacons past their `expires_at` timestamp.
 
+
+
+## Chat RBAC, Governance, Topics, Invite Links & Join Requests (2026-12-20)
+Migration: `supabase/migrations/20261220000000_chat_rbac_and_governance.sql`
+- Extends `public.chat_rooms` with `owner_id`, `is_public`, `default_member_permissions` (`BIGINT` bitmask, default `63`), `slow_mode_seconds`, `auto_delete_seconds`, `history_visible_to_new_members`, `require_admin_approval`, `restrict_saving_content`, and `member_count`.
+- Extends `public.chat_participants` with `role` check (`'creator' | 'admin' | 'member' | 'banned'`), `custom_admin_title`, `allow_permissions`, `deny_permissions`, and `is_muted`.
+- Adds `public.chat_topics` (plus optional `chat_messages.topic_id`), `public.chat_invite_links`, and `public.chat_join_requests` with RLS enabled.
+- Adds RPCs: `get_effective_permissions(room_id, user_id)`, `is_chat_handle_available(handle)`, and atomic `create_chat_container(...)`.
+
+
+## In-Room Atomic RPCs (2026-12-20)
+Migration: `supabase/migrations/20261220010000_chat_in_room_rpcs.sql`
+- Upgrades `get_user_chat_threads()` to include `is_public`, `owner_id`, `default_member_permissions`, `slow_mode_seconds`, `auto_delete_seconds`, `require_admin_approval`, and `restrict_saving_content`.
+- Adds `join_chat_via_link(invite_code)`, `review_join_request(request_id, approve)`, and `update_member_role(room_id, target_user_id, role, custom_title, allow, deny)`.

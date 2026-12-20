@@ -9,6 +9,7 @@ import 'package:quest/core/storage/quest_media_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/floating_pip_video_overlay.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_media_reply_bar.dart';
 import 'package:video_player/video_player.dart';
 
 /// Fullscreen video player with scrubber, skip ±10s, mute, playback speed,
@@ -19,6 +20,7 @@ class FullscreenVideoPlayer extends ConsumerStatefulWidget {
   final String? roomId;
   final VideoPlayerController? existingController;
   final VoidCallback? onShare;
+  final Future<void> Function(String replyText)? onReply;
 
   const FullscreenVideoPlayer({
     super.key,
@@ -27,6 +29,7 @@ class FullscreenVideoPlayer extends ConsumerStatefulWidget {
     this.roomId,
     this.existingController,
     this.onShare,
+    this.onReply,
   });
 
   static Future<void> open(
@@ -36,6 +39,7 @@ class FullscreenVideoPlayer extends ConsumerStatefulWidget {
     String? roomId,
     VideoPlayerController? existingController,
     VoidCallback? onShare,
+    Future<void> Function(String replyText)? onReply,
   }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -46,6 +50,7 @@ class FullscreenVideoPlayer extends ConsumerStatefulWidget {
           roomId: roomId,
           existingController: existingController,
           onShare: onShare,
+          onReply: onReply,
         ),
       ),
     );
@@ -95,7 +100,7 @@ class _FullscreenVideoPlayerState extends ConsumerState<FullscreenVideoPlayer> {
           : VideoPlayerController.file(File(widget.videoUrl));
 
       await _controller.initialize();
-      await _controller.setLooping(true);
+      await _controller.setLooping(false);
       await _controller.play();
       if (mounted) setState(() => _isLoading = false);
     } catch (e) {
@@ -129,6 +134,10 @@ class _FullscreenVideoPlayerState extends ConsumerState<FullscreenVideoPlayer> {
     if (_controller.value.isPlaying) {
       _controller.pause();
     } else {
+      final dur = _controller.value.duration;
+      if (dur > Duration.zero && _controller.value.position >= dur) {
+        _controller.seekTo(Duration.zero);
+      }
       _controller.play();
     }
     setState(() {
@@ -523,10 +532,17 @@ class _FullscreenVideoPlayerState extends ConsumerState<FullscreenVideoPlayer> {
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ],
-                        );
+                                ],
+                              ),
+                              if (widget.onReply != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: FullscreenMediaReplyBar(
+                                    onSendReply: widget.onReply!,
+                                  ),
+                                ),
+                            ],
+                          );
                       },
                     ),
                   ),

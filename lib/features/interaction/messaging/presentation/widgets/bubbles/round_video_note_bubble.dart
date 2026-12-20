@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
 import 'package:video_player/video_player.dart';
 
 /// Telegram-style circular `ClipOval` looping Round Video Note bubble:
@@ -15,12 +17,14 @@ class RoundVideoNoteBubble extends StatefulWidget {
   final String mediaUrl;
   final bool isMe;
   final String time;
+  final MessageStatus? status;
 
   const RoundVideoNoteBubble({
     super.key,
     required this.mediaUrl,
     required this.isMe,
     required this.time,
+    this.status,
   });
 
   @override
@@ -52,7 +56,7 @@ class _RoundVideoNoteBubbleState extends State<RoundVideoNoteBubble> {
         await ctrl.dispose();
         return;
       }
-      await ctrl.setLooping(true);
+      await ctrl.setLooping(false);
       await ctrl.setVolume(0.0);
       ctrl.addListener(_onTick);
       await ctrl.play();
@@ -66,24 +70,36 @@ class _RoundVideoNoteBubbleState extends State<RoundVideoNoteBubble> {
     final ctrl = _controller;
     if (ctrl == null || !mounted || !_initialized) return;
     final dur = ctrl.value.duration.inMilliseconds;
-    if (dur > 0) {
-      final next = (ctrl.value.position.inMilliseconds / dur).clamp(0.0, 1.0);
-      if ((next - _progress).abs() > 0.01) {
-        setState(() => _progress = next);
-      }
+    final pos = ctrl.value.position.inMilliseconds;
+    final next = dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
+    final ended = dur > 0 && pos >= dur && !ctrl.value.isPlaying;
+    if ((next - _progress).abs() > 0.01 || ended) {
+      setState(() => _progress = next);
     }
   }
 
-  void _toggleMuteAndRestart() {
+  void _togglePlayPause() {
+    final ctrl = _controller;
+    if (ctrl == null || !_initialized) return;
+    HapticFeedback.selectionClick();
+    if (ctrl.value.isPlaying) {
+      ctrl.pause();
+    } else {
+      final dur = ctrl.value.duration;
+      if (dur > Duration.zero && ctrl.value.position >= dur) {
+        ctrl.seekTo(Duration.zero);
+      }
+      ctrl.play();
+    }
+    setState(() {});
+  }
+
+  void _toggleMute() {
     final ctrl = _controller;
     if (ctrl == null || !_initialized) return;
     HapticFeedback.selectionClick();
     setState(() => _isMuted = !_isMuted);
     ctrl.setVolume(_isMuted ? 0.0 : 1.0);
-    if (!_isMuted) {
-      ctrl.seekTo(Duration.zero);
-      ctrl.play();
-    }
   }
 
   @override
@@ -106,7 +122,7 @@ class _RoundVideoNoteBubbleState extends State<RoundVideoNoteBubble> {
               widget.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
             GestureDetector(
-              onTap: _toggleMuteAndRestart,
+              onTap: _togglePlayPause,
               child: SizedBox(
                 width: 210,
                 height: 210,
@@ -154,10 +170,34 @@ class _RoundVideoNoteBubbleState extends State<RoundVideoNoteBubble> {
                               ),
                       ),
                     ),
+                    if (_initialized &&
+                        _controller != null &&
+                        !_controller!.value.isPlaying)
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.56),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Icon(
+                          _progress >= 0.99
+                              ? LucideIcons.rotateCcw
+                              : LucideIcons.play,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
                     Positioned(
                       right: 10,
                       bottom: 10,
-                      child: Container(
+                      child: GestureDetector(
+                        onTap: _toggleMute,
+                        child: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.65),
@@ -169,15 +209,18 @@ class _RoundVideoNoteBubbleState extends State<RoundVideoNoteBubble> {
                           size: 14,
                         ),
                       ),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              widget.time,
-              style: TextStyle(color: colors.textMuted, fontSize: 11),
+            BubbleMetaRow(
+              time: widget.time,
+              status: widget.status ??
+                  (widget.isMe ? MessageStatus.sent : MessageStatus.read),
+              isMe: widget.isMe,
             ),
           ],
         ),

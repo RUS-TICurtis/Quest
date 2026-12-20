@@ -91,7 +91,6 @@ class ActiveCallBanner extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: callState.isMuted ? 'Unmute' : 'Mute',
                   visualDensity: VisualDensity.compact,
                   icon: Icon(
                     callState.isMuted ? LucideIcons.micOff : LucideIcons.mic,
@@ -104,7 +103,6 @@ class ActiveCallBanner extends ConsumerWidget {
                   },
                 ),
                 IconButton(
-                  tooltip: 'End call',
                   visualDensity: VisualDensity.compact,
                   style: IconButton.styleFrom(
                     backgroundColor: colors.crimson,

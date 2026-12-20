@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/wave_typing_indicator.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
@@ -131,7 +132,7 @@ class TelegramChatListTile extends StatelessWidget {
     final avatar = AppAvatar(
       name: thread.name,
       avatarUrl: thread.avatarUrl,
-      radius: 25,
+      radius: 40,
     );
 
     return GestureDetector(
@@ -218,19 +219,15 @@ class TelegramChatListTile extends StatelessWidget {
   Widget _buildSubtitleRow(AppColorsExtension colors, ChatMessage? lastMsg) {
     // Priority 1: Live typing activity
     if (isTyping) {
-      return Row(
-        children: [
-          _TypingMicroDots(color: colors.questBlue),
-          const SizedBox(width: 5),
-          Text(
-            'typing…',
-            style: TextStyle(
-              color: colors.questBlue,
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+      return WaveTypingIndicator(
+        label: thread.isAiGuide ? 'thinking' : 'typing',
+        dotColor: colors.questBlue,
+        dotSize: 3.5,
+        style: TextStyle(
+          color: colors.questBlue,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
       );
     }
 

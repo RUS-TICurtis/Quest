@@ -63,6 +63,7 @@ class LocalStorageService {
   // ── Chat Interaction keys ────────────────────────────────────────────────
   static const String keyPinnedThreadIds = 'pinned_chat_thread_ids';
   static const String keyMutedThreadIds = 'muted_chat_thread_ids';
+  static const String keyHiddenMessageIds = 'hidden_chat_message_ids';
   static const String keyMarkedUnreadThreadIds = 'marked_unread_chat_thread_ids';
   static const String keyArchivedThreadIds = 'archived_chat_thread_ids';
   static const String keyCortexCoachingStyle = 'cortex_coaching_style';
@@ -148,6 +149,18 @@ class LocalStorageService {
       set.remove(threadId);
     }
     await _prefs.setStringList(keyMutedThreadIds, set.toList());
+  }
+
+  Set<String> getHiddenMessageIds() {
+    final list = _prefs.getStringList(keyHiddenMessageIds) ?? [];
+    return list.toSet();
+  }
+
+  Future<void> addHiddenMessageId(String messageId) async {
+    final set = getHiddenMessageIds();
+    if (set.add(messageId)) {
+      await _prefs.setStringList(keyHiddenMessageIds, set.toList());
+    }
   }
 
   Set<String> getMarkedUnreadThreadIds() {

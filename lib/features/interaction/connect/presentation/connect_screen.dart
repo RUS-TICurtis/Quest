@@ -123,7 +123,177 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
     final activePillar = ConnectPillar.fromIndex(activeIndex);
     final isOnChats = activePillar == ConnectPillar.chats;
     final showExpandedStories = isOnChats && _storiesExpanded;
-    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isDesktop = screenWidth >= 768;
+    final isDesktopSplitChats = isOnChats && screenWidth >= 860;
+
+    final connectHeader = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Swipeable Pinned Top AppBar (54dp):
+        //    Title + Stories (compressed & expanded) beside Chats +
+        //    Search icon pinned on the extreme right.
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _appBarDragDeltaX = 0.0,
+          onHorizontalDragUpdate: (d) => _appBarDragDeltaX += d.delta.dx,
+          onHorizontalDragEnd: _handleAppBarHorizontalSwipeEnd,
+          onVerticalDragStart: isOnChats
+              ? (_) => _headerDragDeltaY = 0.0
+              : null,
+          onVerticalDragUpdate: isOnChats
+              ? (d) {
+                  _headerDragDeltaY += d.delta.dy;
+                  if (_headerDragDeltaY >= 18 && !_storiesExpanded) {
+                    _headerDragDeltaY = 0.0;
+                    HapticFeedback.selectionClick();
+                    setState(() => _storiesExpanded = true);
+                  } else if (_headerDragDeltaY <= -18 && _storiesExpanded) {
+                    _headerDragDeltaY = 0.0;
+                    HapticFeedback.selectionClick();
+                    setState(() => _storiesExpanded = false);
+                  }
+                }
+              : null,
+          child: SizedBox(
+            height: 54,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _titlePillOpen = !_titlePillOpen);
+                    },
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConnectAppBarTitle(
+                          idleTitle: activePillar.title,
+                          status: syncStatus,
+                        ),
+                        const SizedBox(height: 3),
+                        ConnectPillarDots(
+                          activeIndex: activeIndex,
+                          count: ConnectPillar.values.length,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isDesktop) ...[
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Previous pillar',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      icon: Icon(
+                        LucideIcons.chevronLeft,
+                        size: 16,
+                        color: activeIndex > 0
+                            ? colors.textSecondary
+                            : colors.textMuted.withValues(alpha: 0.35),
+                      ),
+                      onPressed: activeIndex > 0
+                          ? () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(connectActiveTabProvider.notifier)
+                                  .step(-1);
+                            }
+                          : null,
+                    ),
+                    IconButton(
+                      tooltip: 'Next pillar',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      icon: Icon(
+                        LucideIcons.chevronRight,
+                        size: 16,
+                        color: activeIndex < ConnectPillar.values.length - 1
+                            ? colors.textSecondary
+                            : colors.textMuted.withValues(alpha: 0.35),
+                      ),
+                      onPressed: activeIndex < ConnectPillar.values.length - 1
+                          ? () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(connectActiveTabProvider.notifier)
+                                  .step(1);
+                            }
+                          : null,
+                    ),
+                  ],
+                  if (isOnChats) ...[
+                    const SizedBox(width: 10),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      child: !showExpandedStories
+                          ? CollapsedStoriesMiniStack(
+                              key: const ValueKey('stories_mini_stack'),
+                              onTapToggle: () {
+                                setState(() => _storiesExpanded = true);
+                              },
+                            )
+                          : const SizedBox.shrink(
+                              key: ValueKey('stories_mini_hidden'),
+                            ),
+                    ),
+                  ],
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Search Quest',
+                    icon: Icon(
+                      LucideIcons.search,
+                      color: colors.textPrimary,
+                      size: 20,
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      context.push('/explore/search');
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // 2. Expanded Stories Shelf (moves directly underneath Chats;
+        //    starts with My Story + followed by other users at 50px;
+        //    pull up on the shelf to collapse)
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragStart: (_) => _headerDragDeltaY = 0.0,
+          onVerticalDragUpdate: (d) {
+            _headerDragDeltaY += d.delta.dy;
+            if (_headerDragDeltaY <= -18 && _storiesExpanded) {
+              _headerDragDeltaY = 0.0;
+              HapticFeedback.selectionClick();
+              setState(() => _storiesExpanded = false);
+            }
+          },
+          child: TelegramStoriesShelf(expanded: showExpandedStories),
+        ),
+        if (isDesktopSplitChats)
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colors.border.withValues(alpha: 0.45),
+          ),
+      ],
+    );
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -132,172 +302,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
           children: [
             Column(
               children: [
-                // 1. Swipeable Pinned Top AppBar (54dp):
-                //    Title + Stories (compressed & expanded) beside Chats +
-                //    Search icon pinned on the extreme right.
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onHorizontalDragStart: (_) => _appBarDragDeltaX = 0.0,
-                  onHorizontalDragUpdate: (d) => _appBarDragDeltaX += d.delta.dx,
-                  onHorizontalDragEnd: _handleAppBarHorizontalSwipeEnd,
-                  onVerticalDragStart: isOnChats
-                      ? (_) => _headerDragDeltaY = 0.0
-                      : null,
-                  onVerticalDragUpdate: isOnChats
-                      ? (d) {
-                          _headerDragDeltaY += d.delta.dy;
-                          if (_headerDragDeltaY >= 18 && !_storiesExpanded) {
-                            _headerDragDeltaY = 0.0;
-                            HapticFeedback.selectionClick();
-                            setState(() => _storiesExpanded = true);
-                          } else if (_headerDragDeltaY <= -18 &&
-                              _storiesExpanded) {
-                            _headerDragDeltaY = 0.0;
-                            HapticFeedback.selectionClick();
-                            setState(() => _storiesExpanded = false);
-                          }
-                        }
-                      : null,
-                  child: SizedBox(
-                    height: 54,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Row(
-                        children: [
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(() => _titlePillOpen = !_titlePillOpen);
-                            },
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ConnectAppBarTitle(
-                                  idleTitle: activePillar.title,
-                                  status: syncStatus,
-                                ),
-                                const SizedBox(height: 3),
-                                ConnectPillarDots(
-                                  activeIndex: activeIndex,
-                                  count: ConnectPillar.values.length,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (isDesktop) ...[
-                            const SizedBox(width: 6),
-                            IconButton(
-                              tooltip: 'Previous pillar',
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 28,
-                                minHeight: 28,
-                              ),
-                              icon: Icon(
-                                LucideIcons.chevronLeft,
-                                size: 16,
-                                color: activeIndex > 0
-                                    ? colors.textSecondary
-                                    : colors.textMuted.withValues(alpha: 0.35),
-                              ),
-                              onPressed: activeIndex > 0
-                                  ? () {
-                                      HapticFeedback.selectionClick();
-                                      ref
-                                          .read(
-                                            connectActiveTabProvider.notifier,
-                                          )
-                                          .step(-1);
-                                    }
-                                  : null,
-                            ),
-                            IconButton(
-                              tooltip: 'Next pillar',
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 28,
-                                minHeight: 28,
-                              ),
-                              icon: Icon(
-                                LucideIcons.chevronRight,
-                                size: 16,
-                                color:
-                                    activeIndex < ConnectPillar.values.length - 1
-                                    ? colors.textSecondary
-                                    : colors.textMuted.withValues(alpha: 0.35),
-                              ),
-                              onPressed:
-                                  activeIndex < ConnectPillar.values.length - 1
-                                  ? () {
-                                      HapticFeedback.selectionClick();
-                                      ref
-                                          .read(
-                                            connectActiveTabProvider.notifier,
-                                          )
-                                          .step(1);
-                                    }
-                                  : null,
-                            ),
-                          ],
-                          if (isOnChats) ...[
-                            const SizedBox(width: 10),
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 180),
-                              child: !showExpandedStories
-                                  ? CollapsedStoriesMiniStack(
-                                      key: const ValueKey('stories_mini_stack'),
-                                      onTapToggle: () {
-                                        setState(() => _storiesExpanded = true);
-                                      },
-                                    )
-                                  : const SizedBox.shrink(
-                                      key: ValueKey('stories_mini_hidden'),
-                                    ),
-                            ),
-                          ],
-                          const Spacer(),
-                          IconButton(
-                            tooltip: 'Search Quest',
-                            icon: Icon(
-                              LucideIcons.search,
-                              color: colors.textPrimary,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              context.push('/explore/search');
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                if (!isDesktopSplitChats) connectHeader,
 
-                // 2. Expanded Stories Shelf (moves directly underneath Chats;
-                //    starts with My Story + followed by other users at 50px;
-                //    pull up on the shelf to collapse)
-                GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onVerticalDragStart: (_) => _headerDragDeltaY = 0.0,
-                  onVerticalDragUpdate: (d) {
-                    _headerDragDeltaY += d.delta.dy;
-                    if (_headerDragDeltaY <= -18 && _storiesExpanded) {
-                      _headerDragDeltaY = 0.0;
-                      HapticFeedback.selectionClick();
-                      setState(() => _storiesExpanded = false);
-                    }
-                  },
-                  child: TelegramStoriesShelf(expanded: showExpandedStories),
-                ),
-
-            // 3. Full-height Hub Content View (no inline 4-pillar TabBar!)
-            Expanded(
+                // 3. Full-height Hub Content View (no inline 4-pillar TabBar!)
+                Expanded(
               child: NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
                   if (!isOnChats) return false;
@@ -326,7 +334,12 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
                   controller: _tabController,
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
-                    MessagesScreen(showSearchBar: _isSearchOpen),
+                    MessagesScreen(
+                      showSearchBar: _isSearchOpen,
+                      desktopListHeader: isDesktopSplitChats
+                          ? connectHeader
+                          : null,
+                    ),
                     const CommunitiesScreen(),
                     const EventsScreen(),
                     const RadarScreen(),

@@ -47,13 +47,18 @@ class ChatDeltaHandler {
 
     final existingRoom = localDb.getChatRoom(roomId);
     final clientId = m['client_id']?.toString();
+    LocalChatMessage? existingLocal;
     if (clientId != null && clientId.isNotEmpty) {
-      await localDb.deleteChatMessage(clientId);
+      existingLocal = localDb.getChatMessage(clientId);
     }
+    existingLocal ??= localDb.getChatMessage(serverId);
 
     final meta = m['metadata'];
     final localMsg = LocalChatMessage(
       messageId: serverId,
+      clientId: (clientId != null && clientId.isNotEmpty)
+          ? clientId
+          : existingLocal?.clientId,
       roomId: roomId,
       text: (m['text'] ?? '') as String,
       senderId: (m['senderId'] ?? '') as String,
@@ -62,6 +67,9 @@ class ChatDeltaHandler {
       isPending: false,
       isFailed: false,
       mediaUrl: m['media_url'] as String?,
+      localMediaPath: existingLocal?.localMediaPath,
+      mediaSha256: existingLocal?.mediaSha256,
+      transferStatus: existingLocal?.transferStatus ?? 0,
       fileName: m['file_name'] as String?,
       fileSize: (m['file_size'] as num?)?.toInt(),
       linkTitle: m['linkTitle'] as String?,
@@ -70,7 +78,14 @@ class ChatDeltaHandler {
       metadataJson:
           meta is Map ? jsonEncode(meta) : (meta is String ? meta : null),
     );
-    await localDb.putChatMessage(localMsg);
+    if (clientId != null && clientId.isNotEmpty && clientId != serverId) {
+      await localDb.replaceChatMessage(
+        oldMessageId: clientId,
+        newMessage: localMsg,
+      );
+    } else {
+      await localDb.putChatMessage(localMsg);
+    }
 
     if (payload.eventType == PostgresChangeEvent.insert) {
       onIncomingMessageNotification(m, currentUserId: currentUserId);

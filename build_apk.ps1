@@ -36,7 +36,7 @@ if (Test-Path $originalApk) {
     $newApkPath = "$targetDir\$newApkName"
 
     Copy-Item -Path $originalApk -Destination $newApkPath -Force
-    Publish-IterativeBuild -SourcePaths @($newApkPath)
+    Publish-IterativeBuild -SourcePaths @($newApkPath) -CleanupPatterns @("Quest-*.apk", "Quest_*.apk")
 
     Write-Host "`n=======================================================" -ForegroundColor Green
     Write-Host "SUCCESS: APK renamed and ready! (Build #$buildNum)" -ForegroundColor Green

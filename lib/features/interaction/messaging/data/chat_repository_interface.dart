@@ -4,6 +4,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
 import 'chat_provider.dart';
 
 abstract class ChatRepository {
@@ -20,6 +21,7 @@ abstract class ChatRepository {
     String? linkTargetRoute,
     ReplyData? replyTo,
     String? mediaUrl,
+    String? localMediaPath,
     String? fileName,
     int? fileSize,
     PollData? pollData,
@@ -42,6 +44,9 @@ abstract class ChatRepository {
     String? description,
     String? avatarUrl,
   });
+  Future<bool> checkHandleAvailability(String handle);
+  Future<String?> uploadContainerAvatar(String localPath);
+  Future<String> createContainer(ContainerCreationConfig config);
   Future<void> sendVoiceNote(
     String threadId, {
     int durationSeconds = 5,
@@ -83,6 +88,7 @@ abstract class ChatRepository {
   Future<void> deleteMessage({
     required String threadId,
     required String messageId,
+    bool forEveryone = false,
   });
   Future<void> openRoom(String roomId);
   Future<void> closeRoom(String roomId);

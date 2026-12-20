@@ -20,6 +20,9 @@ import 'package:quest/features/interaction/messaging/presentation/screens/new_me
 import 'package:quest/features/interaction/messaging/presentation/screens/create_group_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/create_channel_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/room_info_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/screens/room_permissions_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/screens/room_invite_links_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/screens/room_join_requests_screen.dart';
 import 'package:quest/features/society/organization/presentation/organization_dashboard_screen.dart';
 import 'package:quest/features/identity/profile/presentation/profile_screen.dart';
 import 'package:quest/features/identity/profile/presentation/manage_videos_screen.dart';
@@ -31,6 +34,8 @@ import 'package:quest/features/interaction/stage/presentation/stage_screen.dart'
 import 'package:quest/features/interaction/calls/presentation/call_screen.dart';
 import 'package:quest/features/identity/leaderboard/presentation/leaderboard_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/explore_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/user_search_screen.dart';
 import 'package:quest/features/interaction/feed/presentation/feed_screen.dart';
 import 'package:quest/features/interaction/create/presentation/create_screen.dart';
@@ -246,6 +251,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => UserSearchScreen(),
               ),
+              GoRoute(
+                path: 'games/tictactoe',
+                name: 'game_tictactoe',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => TicTacToeScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  localMark: state.uri.queryParameters['role'] == 'O' ? 'O' : 'X',
+                  opponentName: state.uri.queryParameters['peer'],
+                ),
+              ),
+              GoRoute(
+                path: 'games/truth-or-dare',
+                name: 'game_truth_or_dare',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => TruthOrDareScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerUserId: state.uri.queryParameters['peerUid'],
+                  peerName: state.uri.queryParameters['peer'],
+                ),
+              ),
             ],
           ),
           GoRoute(
@@ -320,6 +345,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 name: 'room_info',
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => RoomInfoScreen(
+                  roomId: state.pathParameters['id'] ?? '',
+                ),
+              ),
+              GoRoute(
+                path: 'room/:id/permissions',
+                name: 'room_permissions',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => RoomPermissionsScreen(
+                  roomId: state.pathParameters['id'] ?? '',
+                ),
+              ),
+              GoRoute(
+                path: 'room/:id/invite-links',
+                name: 'room_invite_links',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => RoomInviteLinksScreen(
+                  roomId: state.pathParameters['id'] ?? '',
+                ),
+              ),
+              GoRoute(
+                path: 'room/:id/join-requests',
+                name: 'room_join_requests',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => RoomJoinRequestsScreen(
                   roomId: state.pathParameters['id'] ?? '',
                 ),
               ),

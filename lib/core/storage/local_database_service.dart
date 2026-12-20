@@ -134,6 +134,30 @@ class LocalDatabaseService {
     _chatMessagesChanged.add(null);
   }
 
+  /// Atomically replaces [oldMessageId] (e.g. optimistic client temp ID) with
+  /// [newMessage] (e.g. server-confirmed row) inside one cache update and one
+  /// Drift transaction, emitting only a single change notification.
+  Future<void> replaceChatMessage({
+    required String oldMessageId,
+    required LocalChatMessage newMessage,
+  }) async {
+    if (oldMessageId != newMessage.messageId) {
+      _chatMessagesCache.remove(oldMessageId);
+    }
+    _chatMessagesCache[newMessage.messageId] = newMessage;
+    await db.transaction(() async {
+      if (oldMessageId != newMessage.messageId) {
+        await (db.delete(db.chatMessages)
+              ..where((t) => t.messageId.equals(oldMessageId)))
+            .go();
+      }
+      await db
+          .into(db.chatMessages)
+          .insertOnConflictUpdate(QuestDriftMappers.messageToCompanion(newMessage));
+    });
+    _chatMessagesChanged.add(null);
+  }
+
   Future<void> deleteChatMessage(String messageId) async {
     _chatMessagesCache.remove(messageId);
     await (db.delete(db.chatMessages)

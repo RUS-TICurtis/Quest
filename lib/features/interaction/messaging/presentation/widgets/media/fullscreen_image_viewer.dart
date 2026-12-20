@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/quest_media_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_media_reply_bar.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 /// Fullscreen interactive viewer for chat images, GIFs, and stickers.
@@ -21,6 +22,7 @@ class FullscreenImageViewer extends ConsumerStatefulWidget {
   final String? roomId;
   final QuestMediaCategory category;
   final VoidCallback? onShare;
+  final Future<void> Function(String replyText)? onReply;
 
   const FullscreenImageViewer({
     super.key,
@@ -30,6 +32,7 @@ class FullscreenImageViewer extends ConsumerStatefulWidget {
     this.roomId,
     this.category = QuestMediaCategory.images,
     this.onShare,
+    this.onReply,
   });
 
   static Future<void> open(
@@ -40,6 +43,7 @@ class FullscreenImageViewer extends ConsumerStatefulWidget {
     String? roomId,
     QuestMediaCategory category = QuestMediaCategory.images,
     VoidCallback? onShare,
+    Future<void> Function(String replyText)? onReply,
   }) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -52,6 +56,7 @@ class FullscreenImageViewer extends ConsumerStatefulWidget {
           roomId: roomId,
           category: category,
           onShare: onShare,
+          onReply: onReply,
         ),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
@@ -270,32 +275,50 @@ class _FullscreenImageViewerState extends ConsumerState<FullscreenImageViewer>
               ),
             ),
 
-          // Caption overlay
+          // Bottom Caption + Reply Bar
           if (_showChrome &&
-              widget.caption != null &&
-              widget.caption!.isNotEmpty)
+              ((widget.caption != null && widget.caption!.isNotEmpty) ||
+                  widget.onReply != null))
             Positioned(
               bottom: 0,
               left: 0,
               right: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 48, 20, 28),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [Colors.black87, Colors.transparent],
-                  ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Text(
-                    widget.caption!,
-                    style: const TextStyle(color: Colors.white, fontSize: 15),
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.caption != null && widget.caption!.isNotEmpty)
+                    Container(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        48,
+                        20,
+                        widget.onReply != null ? 8 : 28,
+                      ),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [Colors.black87, Colors.transparent],
+                        ),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        bottom: widget.onReply == null,
+                        child: Text(
+                          widget.caption!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                          ),
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  if (widget.onReply != null)
+                    FullscreenMediaReplyBar(onSendReply: widget.onReply!),
+                ],
               ),
             ),
         ],

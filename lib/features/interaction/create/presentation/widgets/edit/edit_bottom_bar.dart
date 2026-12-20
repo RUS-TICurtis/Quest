@@ -15,6 +15,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 class EditBottomBar extends StatefulWidget {
   final TextEditingController captionController;
   final VoidCallback onNext;
+  final VoidCallback? onQuickStory;
 
   static const int maxCaptionLength = 1024;
   static const int counterThreshold = 924;
@@ -23,6 +24,7 @@ class EditBottomBar extends StatefulWidget {
     super.key,
     required this.captionController,
     required this.onNext,
+    this.onQuickStory,
   });
 
   @override
@@ -144,7 +146,55 @@ class _EditBottomBarState extends State<EditBottomBar> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              if (widget.onQuickStory != null) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: 'Add to My Story',
+                  child: Material(
+                    color: const Color(0xFF1F2C34).withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(24),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        FocusScope.of(context).unfocus();
+                        widget.onQuickStory!();
+                      },
+                      child: Container(
+                        height: 46,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 1,
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.circlePlus,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Story',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
 
               // "Send To" / Next Pill
               ElevatedButton(

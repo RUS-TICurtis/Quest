@@ -57,7 +57,7 @@ if ($generatedApks.Count -gt 0) {
         }
     }
 
-    Publish-IterativeBuild -SourcePaths $renamedApks
+    Publish-IterativeBuild -SourcePaths $renamedApks -CleanupPatterns @("Quest-*.apk", "Quest_*.apk")
     Write-Host "=======================================================" -ForegroundColor Green
 } else {
     Write-Host "Could not find any APKs. Make sure the build succeeded." -ForegroundColor Red

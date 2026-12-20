@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
@@ -118,6 +119,17 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
     );
   }
 
+  bool _isImageOrGifUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final lower = url.toLowerCase().split('?').first;
+    return lower.contains('/image/upload/') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif');
+  }
+
   void _showShareSheet(CreatorVideo video) {
     final resolvedThumb = MuxStreamUrlOptimizer.deriveThumbnailUrl(
       explicitThumbnail: video.thumbnailUrl,
@@ -205,11 +217,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                     initialIndex:
                         widget.initialIndex.clamp(0, videos.length - 1),
                     urlBuilder: (video) {
+                      final rawUrl = video.videoUrl;
+                      if (_isImageOrGifUrl(rawUrl)) {
+                        return null;
+                      }
                       if (video.muxPlaybackId != null &&
                           video.muxPlaybackId!.isNotEmpty) {
                         return 'https://stream.mux.com/${video.muxPlaybackId!}.m3u8';
                       }
-                      return video.videoUrl;
+                      return rawUrl;
                     },
                     thumbnailBuilder: (video) =>
                         MuxStreamUrlOptimizer.deriveThumbnailUrl(
@@ -229,6 +245,37 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                     },
                     isLoadingMore: isLoadingMore,
                     fallbackBuilder: (context, video, index) {
+                      final imageUrl = _isImageOrGifUrl(video.videoUrl)
+                          ? video.videoUrl
+                          : (_isImageOrGifUrl(video.thumbnailUrl)
+                              ? video.thumbnailUrl
+                              : null);
+                      if (imageUrl != null && imageUrl.isNotEmpty) {
+                        return Container(
+                          color: Colors.black,
+                          child: Center(
+                            child: CachedNetworkImage(
+                              imageUrl: imageUrl,
+                              fit: BoxFit.contain,
+                              width: double.infinity,
+                              height: double.infinity,
+                              placeholder: (_, _) => const Center(
+                                child: CircularProgressIndicator(
+                                  color: Colors.white54,
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              errorWidget: (_, _, _) => const Center(
+                                child: Icon(
+                                  LucideIcons.imageOff,
+                                  color: Colors.white54,
+                                  size: 40,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
                       return Container(
                         color: Colors.black,
                         child: Center(

@@ -1,446 +1,193 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_cropper/image_cropper.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/core/widgets/flat_section.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_hero_header.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_link_modal.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_metadata_section.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_quick_actions.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_shared_tabs.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/media_visibility_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Dedicated room details screen for group chats and channels.
-class RoomInfoScreen extends ConsumerWidget {
+/// Telegram-style flat, edge-to-edge Group & Channel Info Screen.
+class RoomInfoScreen extends ConsumerStatefulWidget {
   final String roomId;
 
   const RoomInfoScreen({super.key, required this.roomId});
 
-  Future<void> _confirmClearLocalHistory(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
+  @override
+  ConsumerState<RoomInfoScreen> createState() => _RoomInfoScreenState();
+}
+
+class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
+  RoomSharedContent _shared = const RoomSharedContent();
+  bool _isUpdatingPhoto = false;
+  String? _overrideAvatarUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHybridSharedContent();
+  }
+
+  Future<void> _loadHybridSharedContent() async {
+    final localDb = ref.read(localDatabaseProvider);
+    // Immediate local cache render
+    final cached = localDb.getMessagesForRoom(widget.roomId);
+    if (mounted) {
+      setState(() => _shared = RoomSharedContent.categorize(cached));
+    }
+    // Background Supabase merge
+    final merged = await RoomSharedContent.loadHybrid(localDb, widget.roomId);
+    if (mounted) {
+      setState(() => _shared = RoomSharedContent.categorize(merged));
+    }
+  }
+
+  Future<void> _pickAndUploadPhoto() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1440,
+        maxHeight: 1440,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+
+      String finalPath = picked.path;
+      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+        if (!mounted) return;
+        final colors = context.colors;
+        try {
+          final cropped = await ImageCropper().cropImage(
+            sourcePath: picked.path,
+            aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+            compressQuality: 88,
+            uiSettings: [
+              AndroidUiSettings(
+                toolbarTitle: 'Crop Photo',
+                toolbarColor: colors.surface,
+                toolbarWidgetColor: colors.textPrimary,
+                activeControlsWidgetColor: colors.questBlue,
+                backgroundColor: colors.background,
+                cropStyle: CropStyle.circle,
+                lockAspectRatio: true,
+              ),
+              IOSUiSettings(
+                title: 'Crop Photo',
+                cropStyle: CropStyle.circle,
+                aspectRatioLockEnabled: true,
+              ),
+            ],
+          );
+          if (cropped == null) return;
+          finalPath = cropped.path;
+        } catch (e) {
+          debugPrint('[RoomInfoScreen] crop fallback: $e');
+        }
+      }
+
+      if (!mounted) return;
+      setState(() => _isUpdatingPhoto = true);
+      final uploadedUrl =
+          await ref.read(chatRepositoryProvider).uploadContainerAvatar(finalPath);
+      if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+        await Supabase.instance.client
+            .from('chat_rooms')
+            .update({'avatarUrl': uploadedUrl}).eq('id', widget.roomId);
+        if (mounted) {
+          setState(() => _overrideAvatarUrl = uploadedUrl);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Photo updated')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update photo: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingPhoto = false);
+    }
+  }
+
+  Future<void> _confirmClearHistory() async {
     final colors = context.colors;
-    final confirmed = await showDialog<bool>(
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         backgroundColor: colors.surface,
-        title: Text(
-          'Clear Cached Messages?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
+        title: Text('Clear Chat History?',
+            style: TextStyle(color: colors.textPrimary)),
         content: Text(
-          'This removes cached messages on this device. Messages on the server may re-sync if you remain in this room.',
+          'Removes messages from this device.',
           style: TextStyle(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
+            onPressed: () => Navigator.pop(ctx, false),
             child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: colors.crimson),
-            onPressed: () => Navigator.pop(dialogCtx, true),
+            onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Clear', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      HapticFeedback.heavyImpact();
-      await ref.read(chatProvider.notifier).clearHistory(roomId);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Local chat history cleared')),
-        );
-      }
+    if (ok == true && mounted) {
+      await ref.read(chatProvider.notifier).clearHistory(widget.roomId);
+      await _loadHybridSharedContent();
     }
   }
 
-  Future<void> _confirmLeaveRoom(
-    BuildContext context,
-    WidgetRef ref,
-    bool isChannel,
-  ) async {
+  Future<void> _confirmLeave(bool isChannel) async {
     final colors = context.colors;
     final label = isChannel ? 'Channel' : 'Group';
-    final confirmed = await showDialog<bool>(
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         backgroundColor: colors.surface,
-        title: Text(
-          'Leave $label?',
-          style: TextStyle(color: colors.textPrimary),
-        ),
+        title: Text('Leave $label?', style: TextStyle(color: colors.textPrimary)),
         content: Text(
-          'You will be removed from this ${label.toLowerCase()} and its local messages will be cleared.',
+          'You will be removed from this ${label.toLowerCase()}.',
           style: TextStyle(color: colors.textSecondary),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
+            onPressed: () => Navigator.pop(ctx, false),
             child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: colors.crimson),
-            onPressed: () => Navigator.pop(dialogCtx, true),
-            child: Text(
-              'Leave $label',
-              style: const TextStyle(color: Colors.white),
-            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Leave', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      HapticFeedback.heavyImpact();
-      await ref.read(chatProvider.notifier).deleteThread(roomId);
-      if (context.mounted) {
-        context.go('/connect');
-      }
+    if (ok == true && mounted) {
+      await ref.read(chatProvider.notifier).deleteThread(widget.roomId);
+      if (mounted) context.go('/connect');
     }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
-    final thread = ref.watch(chatProvider).value?.getThreadById(roomId);
-    final participantsAsync = ref.watch(roomParticipantsProvider(roomId));
-    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
-
-    final roomName = thread?.title ?? 'Room Info';
-    final isChannel = thread?.isChannel ?? false;
-    final typeLabel = isChannel ? 'Channel' : 'Group';
-    final realCount = participantsAsync.value?.length ?? thread?.memberCount;
-    final countText = realCount != null
-        ? '$realCount ${isChannel ? (realCount == 1 ? 'subscriber' : 'subscribers') : (realCount == 1 ? 'member' : 'members')}'
-        : typeLabel;
-
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        title: Text(
-          '$typeLabel Info',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        leading: IconButton(
-          icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/connect/$roomId');
-            }
-          },
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-        children: [
-          _buildHeaderCard(colors, thread, roomName, typeLabel, countText),
-          const SizedBox(height: 16),
-          _buildQuickActionsCard(context, ref, colors, thread, isChannel),
-          const SizedBox(height: 20),
-          Text(
-            isChannel ? 'SUBSCRIBERS' : 'MEMBERS',
-            style: TextStyle(
-              color: colors.textMuted,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _buildParticipantsList(
-            context,
-            colors,
-            participantsAsync,
-            currentUserId,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderCard(
-    AppColorsExtension colors,
-    ChatThread? thread,
-    String roomName,
-    String typeLabel,
-    String countText,
-  ) {
-    final handle = thread?.userHandle;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: Row(
-        children: [
-          AppAvatar(
-            avatarUrl: thread?.avatarUrl,
-            name: roomName,
-            radius: 30,
-            fontSize: 22,
-            backgroundColor: colors.auroraPurple.withValues(alpha: 0.2),
-            foregroundColor: colors.auroraPurple,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  roomName,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  (handle != null && handle.isNotEmpty)
-                      ? '@$handle • $countText'
-                      : '$typeLabel • $countText',
-                  style: TextStyle(color: colors.textMuted, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickActionsCard(
-    BuildContext context,
-    WidgetRef ref,
-    AppColorsExtension colors,
-    ChatThread? thread,
-    bool isChannel,
-  ) {
-    final isMuted = thread?.isMuted ?? false;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: Column(
-        children: [
-          ListTile(
-            leading: Icon(
-              isMuted ? LucideIcons.bell : LucideIcons.bellOff,
-              color: colors.questBlue,
-              size: 20,
-            ),
-            title: Text(
-              isMuted ? 'Unmute Notifications' : 'Mute Notifications',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              ref.read(chatProvider.notifier).toggleMuteThread(roomId);
-            },
-          ),
-          Divider(height: 1, color: colors.border),
-          ListTile(
-            leading: Icon(LucideIcons.search, color: colors.questBlue, size: 20),
-            title: Text(
-              'Search in Chat',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            onTap: () {
-              HapticFeedback.lightImpact();
-              context.pop('search');
-            },
-          ),
-          Divider(height: 1, color: colors.border),
-          ListTile(
-            leading: Icon(LucideIcons.image, color: colors.questBlue, size: 20),
-            title: Text(
-              'Media Visibility',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              _mediaVisibilityLabel(
-                ref.read(localStorageServiceProvider).getRoomMediaVisibility(roomId),
-              ),
-              style: TextStyle(color: colors.textMuted, fontSize: 12),
-            ),
-            trailing: Icon(LucideIcons.chevronRight, color: colors.textMuted, size: 18),
-            onTap: () async {
-              HapticFeedback.lightImpact();
-              await MediaVisibilitySheet.show(context, roomId: roomId);
-            },
-          ),
-          Divider(height: 1, color: colors.border),
-          ListTile(
-            leading: Icon(LucideIcons.eraser, color: colors.textSecondary, size: 20),
-            title: Text(
-              'Clear Local History',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            onTap: () => _confirmClearLocalHistory(context, ref),
-          ),
-          Divider(height: 1, color: colors.border),
-          ListTile(
-            leading: Icon(LucideIcons.logOut, color: colors.crimson, size: 20),
-            title: Text(
-              isChannel ? 'Leave Channel' : 'Leave Group',
-              style: TextStyle(
-                color: colors.crimson,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            onTap: () => _confirmLeaveRoom(context, ref, isChannel),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildParticipantsList(
-    BuildContext context,
-    AppColorsExtension colors,
-    AsyncValue<List<RoomParticipant>> participantsAsync,
-    String? currentUserId,
-  ) {
-    return participantsAsync.when(
-      loading: () => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
-        child: Center(
-          child: CircularProgressIndicator(color: colors.questBlue),
-        ),
-      ),
-      error: (_, _) => _buildEmptyParticipants(
-        colors,
-        'Could not load participant list.',
-      ),
-      data: (participants) {
-        if (participants.isEmpty) {
-          return _buildEmptyParticipants(
-            colors,
-            'No participant details available.',
-          );
-        }
-        return Container(
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: colors.border),
-          ),
-          child: Column(
-            children: [
-              for (int i = 0; i < participants.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: colors.border),
-                _buildParticipantTile(
-                  context,
-                  colors,
-                  participants[i],
-                  participants[i].userId == currentUserId,
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildParticipantTile(
-    BuildContext context,
-    AppColorsExtension colors,
-    RoomParticipant participant,
-    bool isMe,
-  ) {
-    final role = participant.role?.toLowerCase();
-    final isLeader = role == 'creator' || role == 'admin';
-    return ListTile(
-      leading: AppAvatar(
-        avatarUrl: participant.avatarUrl,
-        name: participant.name,
-        radius: 18,
-        fontSize: 14,
-      ),
-      title: Row(
-        children: [
-          Flexible(
-            child: Text(
-              isMe ? '${participant.name} (You)' : participant.name,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (isLeader) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.questBlue.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                role == 'creator' ? 'Creator' : 'Admin',
-                style: TextStyle(
-                  color: colors.questBlue,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-      subtitle: (participant.username != null && participant.username!.isNotEmpty)
-          ? Text(
-              '@${participant.username}',
-              style: TextStyle(color: colors.textMuted, fontSize: 12),
-            )
-          : null,
-      trailing: isMe
-          ? null
-          : Icon(LucideIcons.chevronRight, size: 16, color: colors.textMuted),
-      onTap: isMe
-          ? null
-          : () {
-              HapticFeedback.lightImpact();
-              context.push('/profile/${participant.userId}');
-            },
-    );
   }
 
   String _mediaVisibilityLabel(String mode) {
@@ -448,23 +195,193 @@ class RoomInfoScreen extends ConsumerWidget {
       case 'show':
         return 'Show in Gallery';
       case 'hide':
-        return 'Hidden from Gallery (Private)';
+        return 'Hide from Gallery';
       default:
-        return 'Default (Follows global setting)';
+        return 'Default';
     }
   }
 
-  Widget _buildEmptyParticipants(AppColorsExtension colors, String message) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: Text(
-        message,
-        style: TextStyle(color: colors.textMuted, fontSize: 13),
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final threads = ref.watch(chatProvider).value?.threads ?? const <ChatThread>[];
+    final thread = threads.where((t) => t.id == widget.roomId).firstOrNull;
+    final participantsAsync = ref.watch(roomParticipantsProvider(widget.roomId));
+    final participants = participantsAsync.value ?? const <RoomParticipant>[];
+    final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+
+    final isChannel = thread?.isChannel ?? false;
+    final roomName = thread?.title ?? (isChannel ? 'Channel' : 'Group');
+    final avatarUrl = _overrideAvatarUrl ?? thread?.avatarUrl;
+    final memberCount = thread?.memberCount ?? participants.length;
+    final subtitle = isChannel
+        ? '$memberCount ${memberCount == 1 ? 'subscriber' : 'subscribers'}'
+        : '$memberCount ${memberCount == 1 ? 'member' : 'members'}';
+
+    final myRole = thread?.currentUserRole?.toLowerCase();
+    final isAdmin = myRole == 'creator' || myRole == 'admin';
+    final showMembersTab = !isChannel || isAdmin;
+    final linkText = (thread?.userHandle?.isNotEmpty ?? false)
+        ? ChatLinkConfig.containerLink(thread!.userHandle!)
+        : '${ChatLinkConfig.containerDomainPrefix}${widget.roomId.substring(0, 8)}';
+
+    final tabLabels = [
+      if (showMembersTab) 'Members',
+      'Media',
+      'Files',
+      'Links',
+      'Voice',
+      'GIFs',
+    ];
+
+    void openLinkModal() => RoomInfoLinkModal.show(
+          context,
+          roomId: widget.roomId,
+          title: roomName,
+          avatarUrl: avatarUrl,
+          linkText: linkText,
+          isAdmin: isAdmin,
+        );
+
+    return DefaultTabController(
+      length: tabLabels.length,
+      child: Scaffold(
+        backgroundColor: colors.background,
+        body: NestedScrollView(
+          headerSliverBuilder: (context, innerBoxIsScrolled) => [
+            RoomInfoHeroHeader(
+              title: roomName,
+              subtitle: subtitle,
+              avatarUrl: avatarUrl,
+              isAdmin: isAdmin,
+              isChannel: isChannel,
+              isUpdatingPhoto: _isUpdatingPhoto,
+              onBack: () => context.pop(),
+              onShowLinkModal: openLinkModal,
+              onSearch: () => context.pop('search'),
+              onLeave: () => _confirmLeave(isChannel),
+              onSetPhoto: isAdmin ? _pickAndUploadPhoto : null,
+            ),
+            SliverToBoxAdapter(
+              child: RoomInfoQuickActions(
+                isChannel: isChannel,
+                isMuted: thread?.isMuted ?? false,
+                isAdmin: isAdmin,
+                onToggleMute: () =>
+                    ref.read(chatProvider.notifier).toggleMuteThread(widget.roomId),
+                onSearch: () => context.pop('search'),
+                onShare: openLinkModal,
+                onPrimaryAction: () {
+                  if (isAdmin) {
+                    context.push('/connect/room/${widget.roomId}/permissions');
+                  } else if (isChannel) {
+                    _confirmLeave(true);
+                  } else {
+                    openLinkModal();
+                  }
+                },
+              ),
+            ),
+            const SliverToBoxAdapter(child: FlatSectionBand(height: 12)),
+            SliverToBoxAdapter(
+              child: RoomInfoMetadataSection(
+                roomId: widget.roomId,
+                description: thread?.subtitle,
+                handle: thread?.userHandle,
+                isMuted: thread?.isMuted ?? false,
+                isAdmin: isAdmin,
+                isChannel: isChannel,
+                mediaVisibilityLabel: _mediaVisibilityLabel(
+                  ref
+                      .read(localStorageServiceProvider)
+                      .getRoomMediaVisibility(widget.roomId),
+                ),
+                onToggleMute: () => ref
+                    .read(chatProvider.notifier)
+                    .toggleMuteThread(widget.roomId),
+                onOpenLinkModal: openLinkModal,
+                onOpenMediaVisibility: () async {
+                  HapticFeedback.lightImpact();
+                  await MediaVisibilitySheet.show(
+                    context,
+                    roomId: widget.roomId,
+                  );
+                },
+                onClearHistory: _confirmClearHistory,
+                onLeave: () => _confirmLeave(isChannel),
+              ),
+            ),
+            const SliverToBoxAdapter(child: FlatSectionBand(height: 12)),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: StickyTabBarDelegate(
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  indicatorColor: colors.questBlue,
+                  indicatorWeight: 3,
+                  labelColor: colors.questBlue,
+                  unselectedLabelColor: colors.textMuted,
+                  labelStyle: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  tabs: [for (final label in tabLabels) Tab(text: label)],
+                ),
+              ),
+            ),
+          ],
+          body: Container(
+            color: colors.surface,
+            child: TabBarView(
+              children: [
+                if (showMembersTab)
+                  RoomMembersTab(
+                    roomId: widget.roomId,
+                    participants: participants,
+                    isLoading: participantsAsync.isLoading,
+                    isAdmin: isAdmin,
+                    currentUserId: currentUserId,
+                    onRolesChanged: () =>
+                        ref.invalidate(roomParticipantsProvider(widget.roomId)),
+                  ),
+                RoomMediaGridTab(
+                  items: _shared.media,
+                  emptyIcon: LucideIcons.image,
+                  emptyLabel: 'No shared media yet',
+                ),
+                RoomMessageListTab(
+                  items: _shared.files,
+                  icon: LucideIcons.fileText,
+                  emptyLabel: 'No shared files yet',
+                  titleBuilder: (m) => m.fileName ?? 'Document',
+                  subtitleBuilder: (m) => m.fileSize != null
+                      ? '${(m.fileSize! / 1024).toStringAsFixed(1)} KB'
+                      : m.createdAt,
+                ),
+                RoomMessageListTab(
+                  items: _shared.links,
+                  icon: LucideIcons.link2,
+                  emptyLabel: 'No shared links yet',
+                  titleBuilder: (m) => m.text,
+                  subtitleBuilder: (m) => m.createdAt,
+                ),
+                RoomMessageListTab(
+                  items: _shared.voice,
+                  icon: LucideIcons.mic,
+                  emptyLabel: 'No voice notes yet',
+                  titleBuilder: (m) => m.text.isNotEmpty ? m.text : 'Voice Note',
+                  subtitleBuilder: (m) => m.createdAt,
+                ),
+                RoomMediaGridTab(
+                  items: _shared.gifs,
+                  emptyIcon: LucideIcons.sparkles,
+                  emptyLabel: 'No GIFs or stickers yet',
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

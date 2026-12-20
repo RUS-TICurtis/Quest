@@ -822,6 +822,15 @@ class CallController extends Notifier<ActiveCallState> {
             if (_disposed) return;
             _debugCollector?.markRtcLocalJoined(connection.localUid ?? creds.uid);
             state = state.copyWith(isConnecting: false, isConnected: true);
+            if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+              unawaited(() async {
+                try {
+                  await _rtcGateway?.setEnableSpeakerphone(state.isSpeakerOn);
+                } catch (e) {
+                  debugPrint('[CallController] setEnableSpeakerphone notice: $e');
+                }
+              }());
+            }
           },
           onUserJoined: (connection, remoteUid, elapsed) {
             if (_disposed) return;
@@ -904,10 +913,16 @@ class CallController extends Notifier<ActiveCallState> {
       );
 
       await gateway.enableAudio();
-      await gateway.setEnableSpeakerphone(effectiveVideo);
       if (effectiveVideo) {
-        await gateway.enableVideo();
-        await gateway.startPreview();
+        try {
+          await gateway.enableVideo();
+          await gateway.startPreview();
+        } catch (e) {
+          debugPrint('[CallController] Video init fallback to audio-only: $e');
+          if (!_disposed) {
+            state = state.copyWith(isLocalVideoEnabled: false);
+          }
+        }
       }
 
       if (_disposed || _terminalHandled) {

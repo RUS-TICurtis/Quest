@@ -26,6 +26,7 @@ class ChatRooms extends Table {
 @TableIndex(name: 'idx_chat_messages_pending', columns: {#isPending})
 class ChatMessages extends Table {
   TextColumn get messageId => text()();
+  TextColumn get clientId => text().nullable()();
   TextColumn get roomId => text()();
   TextColumn get textContent => text().withDefault(const Constant(''))();
   TextColumn get senderId => text()();
@@ -35,6 +36,7 @@ class ChatMessages extends Table {
   TextColumn get mediaUrl => text().nullable()();
   TextColumn get localMediaPath => text().nullable()();
   TextColumn get mediaSha256 => text().nullable()();
+  IntColumn get transferStatus => integer().withDefault(const Constant(0))();
   TextColumn get fileName => text().nullable()();
   IntColumn get fileSize => integer().nullable()();
   TextColumn get linkTitle => text().nullable()();

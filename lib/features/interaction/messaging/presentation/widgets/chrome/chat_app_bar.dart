@@ -199,7 +199,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     }
 
     final avatarColor = isAi ? primaryColor : colors.auroraPurple;
-    String statusSubtitle = 'online';
+    String statusSubtitle = thread.isOnline
+        ? 'online'
+        : (thread.lastSeenText ?? 'away');
     if (isAi) {
       statusSubtitle = 'bot';
     } else if (isPeerTyping) {
@@ -212,8 +214,6 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
       statusSubtitle = thread.memberCount != null
           ? '${thread.memberCount} subscribers'
           : 'Channel';
-    } else if (!thread.isOnline && thread.lastSeenText != null) {
-      statusSubtitle = thread.lastSeenText!;
     }
 
     return AppBar(

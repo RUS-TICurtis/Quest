@@ -12,6 +12,8 @@ class ChatMessageMetadata {
   final bool isViewedOnce;
   final bool isRoundVideo;
   final bool isSilent;
+  final bool isVoicePlayed;
+  final String? microThumbnail;
   final List<double>? waveform;
   final double? latitude;
   final double? longitude;
@@ -27,6 +29,8 @@ class ChatMessageMetadata {
     this.isViewedOnce = false,
     this.isRoundVideo = false,
     this.isSilent = false,
+    this.isVoicePlayed = false,
+    this.microThumbnail,
     this.waveform,
     this.latitude,
     this.longitude,
@@ -45,6 +49,8 @@ class ChatMessageMetadata {
       !isViewedOnce &&
       !isRoundVideo &&
       !isSilent &&
+      !isVoicePlayed &&
+      (microThumbnail == null || microThumbnail!.isEmpty) &&
       (waveform == null || waveform!.isEmpty) &&
       latitude == null &&
       longitude == null &&
@@ -57,6 +63,8 @@ class ChatMessageMetadata {
     bool? isViewedOnce,
     bool? isRoundVideo,
     bool? isSilent,
+    bool? isVoicePlayed,
+    String? microThumbnail,
     List<double>? waveform,
     double? latitude,
     double? longitude,
@@ -72,6 +80,8 @@ class ChatMessageMetadata {
       isViewedOnce: isViewedOnce ?? this.isViewedOnce,
       isRoundVideo: isRoundVideo ?? this.isRoundVideo,
       isSilent: isSilent ?? this.isSilent,
+      isVoicePlayed: isVoicePlayed ?? this.isVoicePlayed,
+      microThumbnail: microThumbnail ?? this.microThumbnail,
       waveform: waveform ?? this.waveform,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -90,6 +100,10 @@ class ChatMessageMetadata {
     if (isViewedOnce) map['is_viewed_once'] = true;
     if (isRoundVideo) map['is_round_video'] = true;
     if (isSilent) map['is_silent'] = true;
+    if (isVoicePlayed) map['voice_played'] = true;
+    if (microThumbnail != null && microThumbnail!.isNotEmpty) {
+      map['micro_thumb'] = microThumbnail;
+    }
     if (waveform != null && waveform!.isNotEmpty) {
       map['waveform'] =
           waveform!.map((v) => (v.clamp(0.0, 1.0) * 100).round()).toList();
@@ -135,6 +149,8 @@ class ChatMessageMetadata {
       isViewedOnce: map['is_viewed_once'] == true,
       isRoundVideo: map['is_round_video'] == true,
       isSilent: map['is_silent'] == true,
+      isVoicePlayed: map['voice_played'] == true,
+      microThumbnail: map['micro_thumb'] as String?,
       waveform: parsedWave,
       latitude: (map['lat'] as num?)?.toDouble(),
       longitude: (map['lng'] as num?)?.toDouble(),

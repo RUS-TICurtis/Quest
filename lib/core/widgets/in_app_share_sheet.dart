@@ -178,15 +178,26 @@ class InAppShareSheet extends ConsumerWidget {
                         HapticFeedback.lightImpact();
                         Navigator.pop(context);
 
-                        // Send directly to thread
-                        final shareText = 'Check out this experience:\n$shareUrl';
+                        // Resolve internal Quest route when sharing qwst.run links
+                        String targetRoute = shareUrl;
+                        final expMatch = RegExp(
+                          r'qwst\.run/experience/([a-zA-Z0-9_-]+)',
+                        ).firstMatch(shareUrl);
+                        if (expMatch != null) {
+                          targetRoute = '/feed?experience=${expMatch.group(1)}';
+                        }
+
+                        // Send directly to thread as a rich link preview card with thumbnail
                         await ref.read(chatProvider.notifier).sendMessage(
                           threadId: target.id,
-                          text: shareText,
+                          text: '',
                           type: MessageType.linkPreview,
+                          mediaUrl: thumbnailUrl,
                           linkTitle: title,
-                          linkSubtitle: subtitle,
-                          linkTargetRoute: shareUrl,
+                          linkSubtitle: subtitle.isNotEmpty
+                              ? subtitle
+                              : 'Tap to watch in Quest',
+                          linkTargetRoute: targetRoute,
                         );
 
                         onShared?.call();

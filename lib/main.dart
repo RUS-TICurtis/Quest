@@ -19,6 +19,7 @@ import 'core/storage/quest_garbage_collector.dart';
 import 'core/storage/quest_media_storage_service.dart';
 import 'core/storage/quest_storage_directories.dart';
 import 'core/storage/storage_migration_service.dart';
+import 'features/interaction/stories/data/story_cache_manager.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -93,6 +94,7 @@ void main() async {
   unawaited(
     Future<void>.delayed(const Duration(seconds: 3), () async {
       await garbageCollector.runMaintenance();
+      await StoryStorageManager.sweepExpiredTempExports();
       await backupService.createBackup();
     }),
   );

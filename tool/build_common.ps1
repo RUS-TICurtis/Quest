@@ -4,6 +4,7 @@ $script:IterativeDevDir = "C:\Users\Curtis\Desktop\_iterative_development"
 
 function Get-NextBuildNumber {
     param(
+        [string]$AppName = "Quest",
         [string]$TargetDir = $script:IterativeDevDir
     )
 
@@ -11,7 +12,10 @@ function Get-NextBuildNumber {
         New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
     }
 
-    $counterFile = Join-Path $TargetDir ".build_counter"
+    $safeAppName = ($AppName -replace '[^A-Za-z0-9._-]', '_').Trim()
+    if ([string]::IsNullOrWhiteSpace($safeAppName)) { $safeAppName = "Quest" }
+
+    $counterFile = Join-Path $TargetDir ".build_counter_$safeAppName"
     $nextNum = 1
 
     if (Test-Path $counterFile) {
@@ -21,11 +25,12 @@ function Get-NextBuildNumber {
             $nextNum = $parsed + 1
         }
     } else {
-        # Seed from any existing numbered artifacts if counter file doesn't exist yet
-        $existing = Get-ChildItem -Path $TargetDir -ErrorAction SilentlyContinue
+        # Seed only from existing artifacts belonging to this app if counter file doesn't exist yet
+        $existing = Get-ChildItem -Path $TargetDir -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like "$safeAppName-*" -or $_.Name -like "${safeAppName}_*" }
         $maxFound = 0
         foreach ($item in $existing) {
-            if ($item.Name -match '-(\d{4,})(?:\.[^.]+)?$') {
+            if ($item.Name -match '[-_](\d{4,})(?:\.[^.]+)?$') {
                 $val = [int]$Matches[1]
                 if ($val -gt $maxFound) { $maxFound = $val }
             }
@@ -37,8 +42,10 @@ function Get-NextBuildNumber {
     return $nextNum.ToString("D4")
 }
 
-function Clear-IterativeDevFolder {
+function Remove-IterativeArtifacts {
     param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$CleanupPatterns,
         [string]$TargetDir = $script:IterativeDevDir
     )
 
@@ -47,11 +54,19 @@ function Clear-IterativeDevFolder {
         return
     }
 
-    $items = Get-ChildItem -Path $TargetDir -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -ne ".build_counter" }
+    $seen = @{}
+    foreach ($pattern in $CleanupPatterns) {
+        if ([string]::IsNullOrWhiteSpace($pattern)) { continue }
+        $matches = Get-ChildItem -Path $TargetDir -Filter $pattern -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notlike ".build_counter*" }
 
-    foreach ($item in $items) {
-        Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        foreach ($item in $matches) {
+            if (-not $seen.ContainsKey($item.FullName)) {
+                $seen[$item.FullName] = $true
+                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                Write-Host "Removed previous build from _iterative_development: $($item.Name)" -ForegroundColor DarkGray
+            }
+        }
     }
 }
 
@@ -59,10 +74,12 @@ function Publish-IterativeBuild {
     param(
         [Parameter(Mandatory = $true)]
         [string[]]$SourcePaths,
+        [Parameter(Mandatory = $true)]
+        [string[]]$CleanupPatterns,
         [string]$TargetDir = $script:IterativeDevDir
     )
 
-    Clear-IterativeDevFolder -TargetDir $TargetDir
+    Remove-IterativeArtifacts -CleanupPatterns $CleanupPatterns -TargetDir $TargetDir
 
     foreach ($src in $SourcePaths) {
         if (Test-Path $src) {

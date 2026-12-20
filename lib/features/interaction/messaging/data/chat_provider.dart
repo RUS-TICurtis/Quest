@@ -4,6 +4,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 
 enum MessageType {
@@ -25,6 +26,7 @@ enum MessageType {
 
 class ChatMessage {
   final String id;
+  final String? clientId;
   final String text;
   final bool isMe;
   final String time;
@@ -49,6 +51,7 @@ class ChatMessage {
 
   ChatMessage({
     required this.id,
+    this.clientId,
     required this.text,
     required this.isMe,
     required this.time,
@@ -78,6 +81,7 @@ class ChatMessage {
 
   ChatMessage copyWith({
     String? id,
+    String? clientId,
     String? text,
     bool? isMe,
     String? time,
@@ -102,6 +106,7 @@ class ChatMessage {
   }) {
     return ChatMessage(
       id: id ?? this.id,
+      clientId: clientId ?? this.clientId,
       text: text ?? this.text,
       isMe: isMe ?? this.isMe,
       time: time ?? this.time,
@@ -465,6 +470,14 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     );
   }
 
+  Future<bool> checkHandleAvailability(String handle) async {
+    return await _repository.checkHandleAvailability(handle);
+  }
+
+  Future<String> createContainer(ContainerCreationConfig config) async {
+    return await _repository.createContainer(config);
+  }
+
   Future<void> sendVoiceNote(
     String threadId, {
     int durationSeconds = 5,
@@ -600,8 +613,13 @@ class ChatNotifier extends StreamNotifier<ChatState> {
   Future<void> deleteMessage({
     required String threadId,
     required String messageId,
+    bool forEveryone = false,
   }) async {
-    await _repository.deleteMessage(threadId: threadId, messageId: messageId);
+    await _repository.deleteMessage(
+      threadId: threadId,
+      messageId: messageId,
+      forEveryone: forEveryone,
+    );
   }
 
   Future<void> openRoom(String roomId) async {

@@ -1,6 +1,7 @@
 /// Plain Dart model for a cached chat message (persisted in Drift `chat_messages`).
 class LocalChatMessage {
   String messageId;
+  String? clientId;
   String roomId;
   String text;
   String senderId;
@@ -10,6 +11,8 @@ class LocalChatMessage {
   String? mediaUrl;
   String? localMediaPath;
   String? mediaSha256;
+  /// 0 = not downloaded, 1 = downloading, 2 = downloaded
+  int transferStatus;
   String? fileName;
   int? fileSize;
   String? linkTitle;
@@ -20,6 +23,7 @@ class LocalChatMessage {
 
   LocalChatMessage({
     required this.messageId,
+    this.clientId,
     required this.roomId,
     required this.text,
     required this.senderId,
@@ -29,6 +33,7 @@ class LocalChatMessage {
     this.mediaUrl,
     this.localMediaPath,
     this.mediaSha256,
+    this.transferStatus = 0,
     this.fileName,
     this.fileSize,
     this.linkTitle,

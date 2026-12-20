@@ -3,12 +3,18 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/media/media_purpose.dart';
+import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
+import 'package:quest/features/interaction/create/data/background_upload_queue.dart';
 import 'package:quest/features/interaction/create/data/media_burn_in_exporter.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import 'widgets/edit/caption_snap_guides.dart';
@@ -18,7 +24,7 @@ import 'widgets/edit/edit_caption_overlay.dart';
 import 'widgets/edit/edit_sticker_drawer.dart';
 import 'widgets/edit/edit_top_bar.dart';
 
-class MediaEditPreviewScreen extends StatefulWidget {
+class MediaEditPreviewScreen extends ConsumerStatefulWidget {
   final CreateSubmissionPayload payload;
 
   const MediaEditPreviewScreen({
@@ -27,10 +33,11 @@ class MediaEditPreviewScreen extends StatefulWidget {
   });
 
   @override
-  State<MediaEditPreviewScreen> createState() => _MediaEditPreviewScreenState();
+  ConsumerState<MediaEditPreviewScreen> createState() =>
+      _MediaEditPreviewScreenState();
 }
 
-class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
+class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen> {
   final GlobalKey _canvasRepaintKey = GlobalKey();
   final ValueNotifier<SnapGuideState> _snapGuidesNotifier =
       ValueNotifier<SnapGuideState>(SnapGuideState.none);
@@ -194,6 +201,86 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
       _editingOverlayId = null;
       _isEditingCaption = false;
     });
+  }
+
+  Future<void> _onQuickStory() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+
+    String? burnedPath;
+    Uint8List? burnedBytes;
+    if (widget.payload.isImage && _overlayItems.isNotEmpty) {
+      final result = await MediaBurnInExporter.exportRepaintBoundary(
+        _canvasRepaintKey,
+        previousTempPath: _lastBurnedTempPath,
+      );
+      burnedPath = result.path;
+      burnedBytes = result.bytes;
+      _lastBurnedTempPath = burnedPath;
+    }
+
+    if (!mounted) return;
+    final caption = _bottomCaptionController.text.trim();
+    final mediaPath = widget.payload.mediaPath;
+    final isVideo = widget.payload.isVideo;
+    final overlays = List<MediaOverlayItem>.unmodifiable(_overlayItems);
+    final queue = ref.read(backgroundUploadQueueProvider.notifier);
+    final storiesNotifier = ref.read(storiesProvider.notifier);
+
+    // Pop back to live camera immediately (<100ms perceived speed)
+    context.pop();
+
+    queue.enqueue(
+      label: 'Sending to My Story...',
+      tempExportPath: burnedPath,
+      task: () async {
+        String? uploadedUrl;
+        String? muxPlaybackId;
+        if (burnedBytes != null && burnedBytes.isNotEmpty) {
+          uploadedUrl = await MediaServiceGateway.uploadImageBytes(
+            burnedBytes,
+            MediaPurpose.feed,
+          );
+        } else if (mediaPath != null && mediaPath.isNotEmpty) {
+          final file = File(mediaPath);
+          if (isVideo) {
+            final res = await MediaServiceGateway.uploadVideo(
+              file,
+              MediaPurpose.feed,
+            );
+            if (res != null) {
+              if (res.usedFallback) {
+                uploadedUrl = res.url;
+              } else {
+                muxPlaybackId = res.url;
+              }
+            }
+          } else {
+            uploadedUrl = await MediaServiceGateway.uploadImage(
+              file,
+              MediaPurpose.feed,
+            );
+          }
+        }
+        final userId = Supabase.instance.client.auth.currentUser?.id;
+        await storiesNotifier.addStory(
+          StoryItem(
+            id: 'tmp_${DateTime.now().millisecondsSinceEpoch}',
+            authorId: userId,
+            authorName: 'You',
+            communityName: 'Quest',
+            caption: caption,
+            createdAt: DateTime.now(),
+            content: isVideo ? null : uploadedUrl,
+            videoUrl: isVideo ? uploadedUrl : null,
+            muxPlaybackId: muxPlaybackId,
+            isMe: true,
+            overlayItems: overlays,
+            mediaType: isVideo ? StoryMediaType.video : StoryMediaType.image,
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _onNext() async {
@@ -470,6 +557,7 @@ class _MediaEditPreviewScreenState extends State<MediaEditPreviewScreen> {
                       child: EditBottomBar(
                         captionController: _bottomCaptionController,
                         onNext: _onNext,
+                        onQuickStory: _onQuickStory,
                       ),
                     ),
                 ],

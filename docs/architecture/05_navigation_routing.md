@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-12_
+_Last Modified: 2026-12-20_
 
 # 5. Navigation & Routing
 
@@ -87,3 +87,9 @@ _Last Modified: 2026-10-05_
 | `unauthenticated` | only `/landing`, `/login`, `/signup`; everything else -> `/landing`; `/oauth/consent` -> `/login?redirect=` |
 | `guest` (anonymous session) | splash/landing/onboarding -> `/home`; login/signup allowed (upgrade); `/create`, `/connect*`, `/edit-profile`, `/organization`, `/create-story`, `/share-experience` -> `/login?redirect=<target>` |
 | `member` | profile not loaded -> hold on `/` (splash shows loading / retry); onboarding incomplete -> `/onboarding`; complete + on entry/onboarding route -> `redirect` param (same-app absolute paths only) or `/home` |
+
+
+## Room Governance & Admin Routes (2026-12-20)
+- `/connect/room/:id/permissions` → `RoomPermissionsScreen`
+- `/connect/room/:id/invite-links` → `RoomInviteLinksScreen`
+- `/connect/room/:id/join-requests` → `RoomJoinRequestsScreen`

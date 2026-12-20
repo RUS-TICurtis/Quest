@@ -1,11 +1,11 @@
 # 14. Local Storage Architecture (Drift + Scoped Storage)
-_Last Modified: 2026-12-17_
+_Last Modified: 2026-12-20_
 
 ## Overview
 
 Quest uses a three-layer local storage architecture designed for offline-first resilience, instant messaging pagination & search, Scoped Storage compliance on Android 11+, and zero media bloat:
 
-1. **Relational Database — Drift (SQLite `queststore.db`, WAL + FTS5)**: Stores all structured local data (`chat_rooms`, `chat_messages`, `chat_messages_fts`, `feed_videos` Mux metadata, `member_profiles`, `stories`, `media_index`, `media_refs`) inside the private app sandbox (`<AppSupport>/databases/queststore.db`). *Raw video/media binaries are never stored inside SQLite.*
+1. **Relational Database — Drift (SQLite `queststore.db`, `schemaVersion == 3`, WAL + FTS5)**: Stores all structured local data (`chat_rooms`, `chat_messages` incl. `client_id` & `transfer_status` 0/1/2, `chat_messages_fts`, `feed_videos` Mux metadata, `member_profiles`, `stories`, `media_index`, `media_refs`) inside the private app sandbox (`<AppSupport>/databases/queststore.db`). *Raw video/media binaries are never stored inside SQLite.* `ChatMessageMetadata` also stores compact optional `voice_played` and `micro_thumb` (~16×16 Base64 JPEG) fields for instant offline previews and persisted voice-note play state.
 2. **Structured Media Filesystem — `Quest/` Hierarchy**:
    - **Android**: `/storage/emulated/0/Android/media/com.quest.quest/Quest/` via native `Context.getExternalMediaDirs()` (`MethodChannel('com.quest.quest/storage')`). Requires zero runtime storage permissions on Android 11+, survives "Clear Cache", and is browsable via USB/MTP.
    - **iOS**: `<ApplicationDocuments>/Quest/` (sandboxed container).

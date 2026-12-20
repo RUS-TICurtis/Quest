@@ -1,6 +1,8 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -43,6 +45,7 @@ class ChatMessageContextMenu extends StatelessWidget {
   static Future<void> show({
     required BuildContext context,
     required ChatMessage msg,
+    Rect? anchorRect,
     List<String> recentReactions = const [],
     String defaultReaction = '❤️',
     required ValueChanged<String> onReaction,
@@ -58,70 +61,101 @@ class ChatMessageContextMenu extends StatelessWidget {
     required VoidCallback onDelete,
   }) {
     HapticFeedback.mediumImpact();
-    final colors = context.colors;
-    return showModalBottomSheet(
+    return showGeneralDialog<void>(
       context: context,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => ChatMessageContextMenu(
-        msg: msg,
-        recentReactions: recentReactions,
-        defaultReaction: defaultReaction,
-        onReaction: (emoji) {
-          Navigator.pop(ctx);
-          onReaction(emoji);
-        },
-        onSetDefaultReaction: onSetDefaultReaction != null
-            ? (emoji) {
-                Navigator.pop(ctx);
-                onSetDefaultReaction(emoji);
-              }
-            : null,
-        onReply: () {
-          Navigator.pop(ctx);
-          onReply();
-        },
-        onEdit: onEdit != null
-            ? () {
-                Navigator.pop(ctx);
-                onEdit();
-              }
-            : null,
-        onRetry: onRetry != null
-            ? () {
-                Navigator.pop(ctx);
-                onRetry();
-              }
-            : null,
-        onForward: () {
-          Navigator.pop(ctx);
-          onForward();
-        },
-        onMoreReactions: onMoreReactions != null
-            ? () {
-                Navigator.pop(ctx);
-                onMoreReactions();
-              }
-            : null,
-        onCopy: () {
-          Navigator.pop(ctx);
-          onCopy();
-        },
-        onPin: () {
-          Navigator.pop(ctx);
-          onPin();
-        },
-        onSelect: () {
-          Navigator.pop(ctx);
-          onSelect();
-        },
-        onDelete: () {
-          Navigator.pop(ctx);
-          onDelete();
-        },
-      ),
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss',
+      barrierColor: Colors.black.withValues(alpha: 0.34),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, _, _) {
+        final menuWidget = Material(
+          type: MaterialType.transparency,
+          child: ChatMessageContextMenu(
+            msg: msg,
+            recentReactions: recentReactions,
+            defaultReaction: defaultReaction,
+            onReaction: (emoji) {
+              Navigator.pop(ctx);
+              onReaction(emoji);
+            },
+            onSetDefaultReaction: onSetDefaultReaction != null
+                ? (emoji) {
+                    Navigator.pop(ctx);
+                    onSetDefaultReaction(emoji);
+                  }
+                : null,
+            onReply: () {
+              Navigator.pop(ctx);
+              onReply();
+            },
+            onEdit: onEdit != null
+                ? () {
+                    Navigator.pop(ctx);
+                    onEdit();
+                  }
+                : null,
+            onRetry: onRetry != null
+                ? () {
+                    Navigator.pop(ctx);
+                    onRetry();
+                  }
+                : null,
+            onForward: () {
+              Navigator.pop(ctx);
+              onForward();
+            },
+            onMoreReactions: onMoreReactions != null
+                ? () {
+                    Navigator.pop(ctx);
+                    onMoreReactions();
+                  }
+                : null,
+            onCopy: () {
+              Navigator.pop(ctx);
+              onCopy();
+            },
+            onPin: () {
+              Navigator.pop(ctx);
+              onPin();
+            },
+            onSelect: () {
+              Navigator.pop(ctx);
+              onSelect();
+            },
+            onDelete: () {
+              Navigator.pop(ctx);
+              onDelete();
+            },
+          ),
+        );
+
+        if (anchorRect == null) {
+          return Center(child: menuWidget);
+        }
+
+        final mq = MediaQuery.of(ctx);
+        final screenH = mq.size.height;
+        final safeTop = mq.padding.top + 12;
+        final safeBottom = mq.padding.bottom + 12;
+        // Anchor directly over/above the tapped message, clamped inside viewport.
+        const estimatedMenuHeight = 320.0;
+        final preferredTop = anchorRect.top - 58;
+        final clampedTop = preferredTop.clamp(
+          safeTop,
+          (screenH - safeBottom - estimatedMenuHeight).clamp(safeTop, screenH),
+        );
+
+        return Stack(
+          children: [
+            Positioned(
+              top: clampedTop,
+              left: msg.isMe ? null : 16,
+              right: msg.isMe ? 16 : null,
+              child: menuWidget,
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -129,177 +163,211 @@ class ChatMessageContextMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final primaryColor = colors.questBlue;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final reactionWidth = (screenWidth * 0.70).clamp(240.0, 340.0);
+    final menuWidth = (screenWidth * 0.62).clamp(210.0, 290.0);
 
-    return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Emoji Quick Reactions Bar
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-            margin: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: AppColors.border.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                ...(<String>{
-                  ...recentReactions,
-                  '❤️',
-                  '👍',
-                  '🔥',
-                  '😂',
-                  '👏',
-                  '🚀',
-                  '🎉',
-                }.take(7)).map((emoji) {
-                  final isDefault = emoji == defaultReaction;
-                  return GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onReaction(emoji);
-                    },
-                    onLongPress: onSetDefaultReaction != null
-                        ? () {
-                            HapticFeedback.mediumImpact();
-                            onSetDefaultReaction!(emoji);
-                          }
-                        : null,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
-                      ),
-                      decoration: isDefault
-                          ? BoxDecoration(
-                              color: primaryColor.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(12),
-                            )
-                          : null,
-                      child: Text(
-                        emoji,
-                        style: const TextStyle(fontSize: 26),
-                      ),
-                    ),
-                  );
-                }),
-                if (onMoreReactions != null)
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      onMoreReactions!();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        LucideIcons.plus,
-                        color: colors.textSecondary,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          if (onRetry != null && msg.status == MessageStatus.error)
-            ListTile(
-              leading: const Icon(
-                LucideIcons.rotateCw,
-                color: AppColors.crimson,
-              ),
-              title: const Text(
-                'Retry Send',
-                style: TextStyle(
-                  color: AppColors.crimson,
-                  fontWeight: FontWeight.w600,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 1. Glassmorphic Emoji Quick Reactions Pill (~70% width)
+        ClipRRect(
+          borderRadius: BorderRadius.circular(26),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              width: reactionWidth,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.74),
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
                 ),
               ),
-              onTap: onRetry,
-            ),
-          ListTile(
-            leading: Icon(
-              LucideIcons.reply,
-              color: primaryColor,
-            ),
-            title: Text(
-              'Reply',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            onTap: onReply,
-          ),
-          if (onEdit != null)
-            ListTile(
-              leading: Icon(
-                LucideIcons.pencil,
-                color: primaryColor,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  ...(<String>{
+                    ...recentReactions,
+                    '❤️',
+                    '👍',
+                    '🔥',
+                    '😂',
+                    '👏',
+                    '🚀',
+                    '🎉',
+                  }.take(6)).map((emoji) {
+                    final isDefault = emoji == defaultReaction;
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onReaction(emoji);
+                      },
+                      onLongPress: onSetDefaultReaction != null
+                          ? () {
+                              HapticFeedback.mediumImpact();
+                              onSetDefaultReaction!(emoji);
+                            }
+                          : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        decoration: isDefault
+                            ? BoxDecoration(
+                                color: primaryColor.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(10),
+                              )
+                            : null,
+                        child: Text(
+                          emoji,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                      ),
+                    );
+                  }),
+                  if (onMoreReactions != null)
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        onMoreReactions!();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: 0.65),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          LucideIcons.plus,
+                          color: colors.textSecondary,
+                          size: 15,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              title: Text(
-                'Edit Message',
-                style: TextStyle(color: colors.textPrimary),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        // 2. Compact Glassmorphic Action Card
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              width: menuWidth,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.74),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                ),
               ),
-              onTap: onEdit,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onRetry != null && msg.status == MessageStatus.error)
+                    _CompactActionRow(
+                      icon: LucideIcons.rotateCw,
+                      label: 'Retry Send',
+                      color: AppColors.crimson,
+                      onTap: onRetry!,
+                    ),
+                  _CompactActionRow(
+                    icon: LucideIcons.reply,
+                    label: 'Reply',
+                    color: primaryColor,
+                    onTap: onReply,
+                  ),
+                  if (onEdit != null)
+                    _CompactActionRow(
+                      icon: LucideIcons.pencil,
+                      label: 'Edit',
+                      color: colors.textPrimary,
+                      onTap: onEdit!,
+                    ),
+                  _CompactActionRow(
+                    icon: LucideIcons.forward,
+                    label: 'Forward',
+                    color: colors.textPrimary,
+                    onTap: onForward,
+                  ),
+                  _CompactActionRow(
+                    icon: LucideIcons.copy,
+                    label: 'Copy Text',
+                    color: colors.textPrimary,
+                    onTap: onCopy,
+                  ),
+                  _CompactActionRow(
+                    icon: LucideIcons.pin,
+                    label: 'Pin Message',
+                    color: colors.textPrimary,
+                    onTap: onPin,
+                  ),
+                  _CompactActionRow(
+                    icon: LucideIcons.checkSquare,
+                    label: 'Select',
+                    color: colors.textPrimary,
+                    onTap: onSelect,
+                  ),
+                  _CompactActionRow(
+                    icon: LucideIcons.trash2,
+                    label: 'Delete',
+                    color: AppColors.crimson,
+                    onTap: onDelete,
+                  ),
+                ],
+              ),
             ),
-          ListTile(
-            leading: Icon(LucideIcons.forward, color: colors.textSecondary),
-            title: Text(
-              'Forward',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            onTap: onForward,
           ),
-          ListTile(
-            leading: Icon(LucideIcons.copy, color: colors.textSecondary),
-            title: Text(
-              'Copy Text',
-              style: TextStyle(color: colors.textPrimary),
+        ),
+      ],
+    );
+  }
+}
+
+class _CompactActionRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _CompactActionRow({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 10),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-            onTap: onCopy,
-          ),
-          ListTile(
-            leading: Icon(
-              LucideIcons.pin,
-              color: colors.textSecondary,
-            ),
-            title: Text(
-              'Pin Message',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            onTap: onPin,
-          ),
-          ListTile(
-            leading: Icon(
-              LucideIcons.circleCheck,
-              color: colors.textSecondary,
-            ),
-            title: Text(
-              'Select',
-              style: TextStyle(color: colors.textPrimary),
-            ),
-            onTap: onSelect,
-          ),
-          ListTile(
-            leading: const Icon(
-              LucideIcons.trash2,
-              color: AppColors.crimson,
-            ),
-            title: const Text(
-              'Delete',
-              style: TextStyle(color: AppColors.crimson),
-            ),
-            onTap: onDelete,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -8,6 +8,9 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
+import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
+import 'package:quest/core/media/providers/cloudinary_service.dart';
 import 'package:quest/core/network/network_info.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/storage/local_database_service.dart';
@@ -264,6 +267,34 @@ class SupabaseChatRepository implements ChatRepository {
       );
     }
 
+    if (!_localDb.containsChatRoom('saved_messages')) {
+      final now = DateTime.now();
+      final savedTime = _formatMessageTime(now.toIso8601String());
+      _localDb.putChatRoom(
+        LocalChatRoom(
+          roomId: 'saved_messages',
+          name: 'Saved Messages',
+          lastMessageText: 'Save notes, links, voice memos & drafts here',
+          lastMessageTime: savedTime,
+          unreadCount: 0,
+          isAiCoach: false,
+          roomType: 'saved',
+        ),
+      );
+      _localDb.putChatMessage(
+        LocalChatMessage(
+          messageId: 'saved_messages_welcome',
+          roomId: 'saved_messages',
+          text:
+              '📌 Welcome to Saved Messages! Text yourself notes, voice memos, links, or forward messages here anytime.',
+          senderId: userId,
+          createdAt: now.toIso8601String(),
+          type: 'text',
+          isPending: false,
+        ),
+      );
+    }
+
     final threads = <ChatThread>[];
     final pinnedSet = _localStorage.getPinnedThreadIds();
     final mutedSet = _localStorage.getMutedThreadIds();
@@ -278,7 +309,23 @@ class SupabaseChatRepository implements ChatRepository {
               .toList()
             ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-      final messages = localMessages.map<ChatMessage>((m) {
+      final hiddenMessageIds = _localStorage.getHiddenMessageIds();
+      // Deduplicate optimistic temp rows when a confirmed server row sharing
+      // the same clientId is already present in memory.
+      final confirmedClientIds = <String>{
+        for (final m in localMessages)
+          if (!m.isPending &&
+              m.clientId != null &&
+              m.clientId!.isNotEmpty &&
+              m.messageId != m.clientId)
+            m.clientId!,
+      };
+      final messages = localMessages
+          .where((m) =>
+              !hiddenMessageIds.contains(m.messageId) &&
+              !(m.messageId == m.clientId &&
+                  confirmedClientIds.contains(m.messageId)))
+          .map<ChatMessage>((m) {
         Map<String, dynamic> meta = const {};
         if (m.metadataJson != null && m.metadataJson!.isNotEmpty) {
           try {
@@ -357,9 +404,22 @@ class SupabaseChatRepository implements ChatRepository {
         }
 
         final parsedMeta = ChatMessageMetadata.fromMap(meta);
+        int parsedVoiceSec = (meta['voiceDurationSeconds'] as num?)?.toInt() ?? 0;
+        if (parsedVoiceSec <= 0 && m.type == MessageType.voiceNote.name) {
+          final match = RegExp(r'\((\d+):(\d{2})\)').firstMatch(m.text);
+          if (match != null) {
+            final mins = int.tryParse(match.group(1) ?? '0') ?? 0;
+            final secs = int.tryParse(match.group(2) ?? '0') ?? 0;
+            parsedVoiceSec = (mins * 60) + secs;
+          }
+        }
+        final resolvedMediaUrl = (m.mediaUrl != null && m.mediaUrl!.isNotEmpty)
+            ? m.mediaUrl
+            : m.localMediaPath;
 
         return ChatMessage(
           id: m.messageId,
+          clientId: m.clientId,
           text: m.text,
           isMe: m.senderId == userId || m.senderId == 'me',
           time: _formatMessageTime(m.createdAt),
@@ -369,7 +429,8 @@ class SupabaseChatRepository implements ChatRepository {
             orElse: () => MessageType.text,
           ),
           status: computedStatus,
-          mediaUrl: m.mediaUrl,
+          voiceDurationSeconds: parsedVoiceSec,
+          mediaUrl: resolvedMediaUrl,
           fileName: m.fileName,
           fileSize: m.fileSize,
           linkTitle: m.linkTitle,
@@ -384,7 +445,8 @@ class SupabaseChatRepository implements ChatRepository {
         );
       }).toList();
 
-      final isPinned = pinnedSet.contains(localRoom.roomId);
+      final isPinned = pinnedSet.contains(localRoom.roomId) ||
+          localRoom.roomId == 'saved_messages';
       final isMuted = mutedSet.contains(localRoom.roomId);
       final isMarkedUnread = unreadSet.contains(localRoom.roomId);
 
@@ -415,7 +477,20 @@ class SupabaseChatRepository implements ChatRepository {
       final latestMsg = messages.isNotEmpty ? messages.last : null;
       final effectiveSubtitle = (latestMsg != null && latestMsg.text.isNotEmpty)
           ? latestMsg.text
-          : localRoom.lastMessageText;
+          : latestMsg != null
+              ? switch (latestMsg.type) {
+                  MessageType.image => '📷 Photo',
+                  MessageType.video => '🎥 Video',
+                  MessageType.gif => '🎬 GIF',
+                  MessageType.sticker => '✨ Sticker',
+                  MessageType.voiceNote => '🎤 Voice note',
+                  MessageType.file => latestMsg.fileName ?? '📎 File',
+                  MessageType.poll => '📊 Poll',
+                  MessageType.location => '📍 Location',
+                  MessageType.profileCard => '👤 Profile',
+                  _ => localRoom.lastMessageText,
+                }
+              : localRoom.lastMessageText;
       final effectiveTime = (latestMsg != null && latestMsg.sentAt != null)
           ? _formatThreadListTime(latestMsg.sentAt!.toIso8601String())
           : (latestMsg != null && latestMsg.time.isNotEmpty)
@@ -424,6 +499,36 @@ class SupabaseChatRepository implements ChatRepository {
 
       final isArchived =
           localRoom.isArchived || archivedSet.contains(localRoom.roomId);
+      final isPeerOnline = _peerPresentByRoom[localRoom.roomId] == true;
+      DateTime? peerLastActive = _peerLastReadByRoom[localRoom.roomId];
+      final lastPeerMsgTime = messages
+          .where((m) => !m.isMe && m.sentAt != null)
+          .lastOrNull
+          ?.sentAt;
+      if (lastPeerMsgTime != null &&
+          (peerLastActive == null || lastPeerMsgTime.isAfter(peerLastActive))) {
+        peerLastActive = lastPeerMsgTime;
+      }
+      String? peerAwayText;
+      if (!isPeerOnline && !localRoom.isAiCoach && !isGroup && !isChannel) {
+        if (peerLastActive != null) {
+          final diff = DateTime.now().difference(peerLastActive.toLocal());
+          if (diff.inMinutes < 1) {
+            peerAwayText = 'away · just now';
+          } else if (diff.inMinutes < 60) {
+            peerAwayText = 'away · ${diff.inMinutes}m';
+          } else if (diff.inHours < 24) {
+            peerAwayText = 'away · ${diff.inHours}h';
+          } else if (diff.inDays < 7) {
+            peerAwayText = 'last seen ${diff.inDays}d ago';
+          } else {
+            peerAwayText = 'last seen recently';
+          }
+        } else {
+          peerAwayText = 'away';
+        }
+      }
+
       threads.add(
         ChatThread(
           id: localRoom.roomId,
@@ -438,6 +543,8 @@ class SupabaseChatRepository implements ChatRepository {
           isMuted: isMuted,
           isGroup: isGroup,
           isChannel: isChannel,
+          isOnline: isPeerOnline,
+          lastSeenText: peerAwayText,
           memberCount: localRoom.memberCount,
           userHandle: userHandle,
           avatarUrl: avatarUrl,
@@ -771,6 +878,7 @@ class SupabaseChatRepository implements ChatRepository {
     required String typeStr,
     String? clientId,
     String? mediaUrl,
+    String? localMediaPath,
     String? fileName,
     int? fileSize,
     String? linkTitle,
@@ -863,7 +971,13 @@ class SupabaseChatRepository implements ChatRepository {
     }
 
     final pendingMessages = _localDb.allChatMessages
-        .where((m) => m.isPending && m.senderId == userId && m.roomId != 'ai_coach')
+        .where(
+          (m) =>
+              m.isPending &&
+              m.senderId == userId &&
+              m.roomId != 'ai_coach' &&
+              m.roomId != 'saved_messages',
+        )
         .toList();
     if (pendingMessages.isEmpty) return;
 
@@ -925,6 +1039,7 @@ class SupabaseChatRepository implements ChatRepository {
     String? linkTargetRoute,
     ReplyData? replyTo,
     String? mediaUrl,
+    String? localMediaPath,
     String? fileName,
     int? fileSize,
     PollData? pollData,
@@ -939,6 +1054,9 @@ class SupabaseChatRepository implements ChatRepository {
     final Map<String, dynamic> mergedMetadata = {
       if (metadata != null) ...metadata.toJson(),
     };
+    if (voiceDurationSeconds > 0) {
+      mergedMetadata['voiceDurationSeconds'] = voiceDurationSeconds;
+    }
     if (waveform != null &&
         waveform.isNotEmpty &&
         !mergedMetadata.containsKey('waveform')) {
@@ -973,13 +1091,16 @@ class SupabaseChatRepository implements ChatRepository {
 
     final localMsg = LocalChatMessage(
       messageId: tempId,
+      clientId: tempId,
       roomId: threadId,
       text: text,
       senderId: userId,
       createdAt: now.toIso8601String(),
       type: type.toString().split('.').last,
-      isPending: userId != 'me' && threadId != 'ai_coach',
+      isPending:
+          userId != 'me' && threadId != 'ai_coach' && threadId != 'saved_messages',
       mediaUrl: mediaUrl,
+      localMediaPath: localMediaPath,
       fileName: fileName,
       fileSize: fileSize,
       linkTitle: linkTitle,
@@ -1055,18 +1176,21 @@ class SupabaseChatRepository implements ChatRepository {
       );
     }
 
-    // 2.5 Handle Cortex AI Coach response
+    // 2.5 Handle Saved Messages (self-chat) & Cortex AI Coach response
+    if (threadId == 'saved_messages') {
+      _notifyLocalChange(userId);
+      return;
+    }
     if (threadId == 'ai_coach') {
       _notifyLocalChange(userId);
       _handleCortexInteraction(text, userId);
       return;
     }
 
-    // 3. Online transmission if authenticated and connected
+    // 3. Online transmission if authenticated (attempt directly so desktop
+    //    connectivity_plus false-negatives never block message sending)
     if (userId != 'me') {
-      final isOnline = await _networkInfo.isConnected;
-      if (isOnline) {
-        try {
+      try {
           final serverId = await _sendPayloadToRemote(
             roomId: threadId,
             senderId: userId,
@@ -1075,6 +1199,7 @@ class SupabaseChatRepository implements ChatRepository {
             typeStr: type.toString().split('.').last,
             clientId: tempId,
             mediaUrl: mediaUrl,
+            localMediaPath: localMediaPath,
             fileName: fileName,
             fileSize: fileSize,
             linkTitle: linkTitle,
@@ -1084,13 +1209,12 @@ class SupabaseChatRepository implements ChatRepository {
           );
 
           final resolvedId = serverId ?? tempId;
-          if (serverId != null && serverId != tempId) {
-            await _localDb.deleteChatMessage(tempId);
-          }
 
-          // Mark message confirmed locally under server ID when available
+          // Atomically replace tempId with confirmed serverId (preserving clientId)
+          // so ValueKey stays identical and only a single stream update fires.
           final confirmedMsg = LocalChatMessage(
             messageId: resolvedId,
+            clientId: tempId,
             roomId: threadId,
             text: text,
             senderId: userId,
@@ -1098,6 +1222,7 @@ class SupabaseChatRepository implements ChatRepository {
             type: type.toString().split('.').last,
             isPending: false,
             mediaUrl: mediaUrl,
+            localMediaPath: localMediaPath,
             fileName: fileName,
             fileSize: fileSize,
             linkTitle: linkTitle,
@@ -1105,7 +1230,14 @@ class SupabaseChatRepository implements ChatRepository {
             linkTargetRoute: linkTargetRoute,
             metadataJson: metadataStr,
           );
-          await _localDb.putChatMessage(confirmedMsg);
+          if (serverId != null && serverId != tempId) {
+            await _localDb.replaceChatMessage(
+              oldMessageId: tempId,
+              newMessage: confirmedMsg,
+            );
+          } else {
+            await _localDb.putChatMessage(confirmedMsg);
+          }
         } catch (e) {
           debugPrint('[ChatRepository] online send failed: $e');
           await _localDb.putChatMessage(LocalChatMessage(
@@ -1128,7 +1260,6 @@ class SupabaseChatRepository implements ChatRepository {
           );
           _notifyLocalChange(userId);
         }
-      }
     }
   }
 
@@ -1451,44 +1582,46 @@ class SupabaseChatRepository implements ChatRepository {
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final tempRoomId = 'grp_${now.millisecondsSinceEpoch}';
 
-    // 1. Immediately cache in Hive so group appears on screen
+    // 1. Immediately cache in Drift so group appears with its avatar & no fake chat message
     await _localDb.putChatRoom(LocalChatRoom(
         roomId: tempRoomId,
         name: name,
-        lastMessageText: 'Group created',
+        avatarUrl: avatarUrl,
+        lastMessageText: '',
         lastMessageTime: timeStr,
         unreadCount: 0,
         isAiCoach: false,
-      ),
-    );
-
-    final welcomeMsgId = 'msg_${now.millisecondsSinceEpoch}';
-    await _localDb.putChatMessage(LocalChatMessage(
-        messageId: welcomeMsgId,
-        roomId: tempRoomId,
-        text: 'Group "$name" was created.',
-        senderId: 'system',
-        createdAt: now.toIso8601String(),
-        type: 'system',
-        isPending: false,
+        roomType: 'group',
+        memberCount: memberUserIds.length + 1,
+        currentUserRole: 'creator',
       ),
     );
 
     if (currentUserId == null) return tempRoomId;
 
     try {
-      // 2. Insert into chat_rooms
-      final roomData = await _supabase
-          .from('chat_rooms')
-          .insert({
-            'name': name,
-            'avatarUrl': avatarUrl,
-            'isGroup': true,
-            'lastMessageText': 'Group created',
-            'lastMessageTime': now.toIso8601String(),
-          })
-          .select()
-          .single();
+      // 2. Insert into chat_rooms (with minimal-column fallback if schema differs)
+      Map<String, dynamic> roomData;
+      try {
+        roomData = await _supabase
+            .from('chat_rooms')
+            .insert({
+              'name': name,
+              if (avatarUrl != null && avatarUrl.isNotEmpty)
+                'avatarUrl': avatarUrl,
+              'isGroup': true,
+              'lastMessageText': 'Group created',
+              'lastMessageTime': now.toIso8601String(),
+            })
+            .select()
+            .single();
+      } catch (_) {
+        roomData = await _supabase
+            .from('chat_rooms')
+            .insert({'name': name})
+            .select()
+            .single();
+      }
 
       final newRoomId = roomData['id'] as String;
 
@@ -1513,12 +1646,13 @@ class SupabaseChatRepository implements ChatRepository {
         await _supabase.from('chat_participants').insert(fallbackRows);
       }
 
-      // 4. Update local Hive with real UUID
+      // 4. Update local Drift DB with real UUID & avatarUrl, then notify UI
       await _localDb.deleteChatRoom(tempRoomId);
       await _localDb.putChatRoom(LocalChatRoom(
           roomId: newRoomId,
           name: name,
-          lastMessageText: 'Group created',
+          avatarUrl: avatarUrl,
+          lastMessageText: '',
           lastMessageTime: timeStr,
           unreadCount: 0,
           isAiCoach: false,
@@ -1527,21 +1661,12 @@ class SupabaseChatRepository implements ChatRepository {
           currentUserRole: 'creator',
         ),
       );
-
-      await _localDb.putChatMessage(LocalChatMessage(
-          messageId: welcomeMsgId,
-          roomId: newRoomId,
-          text: 'Group "$name" was created.',
-          senderId: 'system',
-          createdAt: now.toIso8601String(),
-          type: 'system',
-          isPending: false,
-        ),
-      );
+      _notifyLocalChange(currentUserId);
 
       return newRoomId;
     } catch (e) {
       debugPrint('[ChatRepository] createGroupChat remote notice: $e');
+      _notifyLocalChange(currentUserId);
       return tempRoomId;
     }
   }
@@ -1559,15 +1684,18 @@ class SupabaseChatRepository implements ChatRepository {
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final tempRoomId = 'chn_${now.millisecondsSinceEpoch}';
 
-    // 1. Immediately cache in Hive
+    // 1. Immediately cache in Drift with avatarUrl
     await _localDb.putChatRoom(LocalChatRoom(
         roomId: tempRoomId,
         name: name,
-        lastMessageText: 'Channel created',
+        avatarUrl: avatarUrl,
+        lastMessageText: '',
         lastMessageTime: timeStr,
         unreadCount: 0,
         isAiCoach: false,
         roomType: 'channel',
+        userHandle: handle,
+        currentUserRole: 'creator',
       ),
     );
 
@@ -1608,7 +1736,8 @@ class SupabaseChatRepository implements ChatRepository {
       await _localDb.putChatRoom(LocalChatRoom(
           roomId: newRoomId,
           name: name,
-          lastMessageText: 'Channel created',
+          avatarUrl: avatarUrl,
+          lastMessageText: '',
           lastMessageTime: timeStr,
           unreadCount: 0,
           isAiCoach: false,
@@ -1623,6 +1752,155 @@ class SupabaseChatRepository implements ChatRepository {
     } catch (e) {
       debugPrint('[ChatRepository] createChannel remote notice: $e');
       return tempRoomId;
+    }
+  }
+
+  @override
+  Future<bool> checkHandleAvailability(String handle) async {
+    final cleaned = ChatLinkConfig.normalizeHandle(handle);
+    if (!ChatLinkConfig.isValidHandle(cleaned)) return false;
+
+    try {
+      final res = await _supabase.rpc(
+        'is_chat_handle_available',
+        params: {'p_handle': cleaned},
+      );
+      return res == true;
+    } catch (e) {
+      debugPrint('[ChatRepository] RPC handle check fallback: $e');
+      try {
+        final existing = await _supabase
+            .from('chat_rooms')
+            .select('id')
+            .ilike('handle', cleaned)
+            .maybeSingle();
+        return existing == null;
+      } catch (err) {
+        debugPrint('[ChatRepository] Handle check error: $err');
+        return false;
+      }
+    }
+  }
+
+  @override
+  Future<String?> uploadContainerAvatar(String localPath) async {
+    final file = File(localPath);
+    if (!await file.exists()) return null;
+
+    // 1. Prefer Quest's signed Cloudinary uploader (avoids Supabase Storage RLS issues).
+    try {
+      final cloudUrl = await CloudinaryService(supabase: _supabase)
+          .uploadMedia(file, isVideo: false);
+      if (cloudUrl != null && cloudUrl.isNotEmpty) {
+        return cloudUrl;
+      }
+    } catch (e) {
+      debugPrint('[ChatRepository] Cloudinary avatar upload fallback: $e');
+    }
+
+    // 2. Fallback to Supabase Storage 'gallery' bucket.
+    try {
+      final userId = _supabase.auth.currentUser?.id ?? 'anon';
+      final ext = localPath.split('.').last.toLowerCase();
+      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final objectPath =
+          'chat_avatars/${userId}_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+
+      await _supabase.storage.from('gallery').upload(
+            objectPath,
+            file,
+            fileOptions: FileOptions(
+              contentType: safeExt == 'png'
+                  ? 'image/png'
+                  : (safeExt == 'webp' ? 'image/webp' : 'image/jpeg'),
+              upsert: true,
+            ),
+          );
+      return _supabase.storage.from('gallery').getPublicUrl(objectPath);
+    } catch (e) {
+      debugPrint('[ChatRepository] uploadContainerAvatar error: $e');
+      return null;
+    }
+  }
+
+  @override
+  Future<String> createContainer(ContainerCreationConfig config) async {
+    final currentUserId = _supabase.auth.currentUser?.id;
+    final now = DateTime.now();
+    final timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    String? uploadedAvatarUrl = config.avatarUrl;
+    if (uploadedAvatarUrl == null &&
+        config.avatarLocalPath != null &&
+        config.avatarLocalPath!.isNotEmpty) {
+      uploadedAvatarUrl = await uploadContainerAvatar(config.avatarLocalPath!);
+    }
+
+    if (currentUserId == null) {
+      if (config.type == ContainerType.channel) {
+        return createChannel(
+          name: config.title,
+          handle: config.handle ?? '',
+          description: config.description,
+          avatarUrl: uploadedAvatarUrl,
+        );
+      }
+      return createGroupChat(
+        name: config.title,
+        memberUserIds: config.initialMemberIds,
+        avatarUrl: uploadedAvatarUrl,
+      );
+    }
+
+    try {
+      final rpcRes = await _supabase.rpc(
+        'create_chat_container',
+        params: config.toRpcParams(uploadedAvatarUrl: uploadedAvatarUrl),
+      );
+      final map = Map<String, dynamic>.from(rpcRes as Map);
+      final newRoomId = map['room_id'] as String;
+      final memberCount =
+          (map['member_count'] as num?)?.toInt() ?? (config.initialMemberIds.length + 1);
+      final createdLabel = config.type == ContainerType.channel
+          ? 'Channel created'
+          : (config.type == ContainerType.forum
+              ? 'Forum created'
+              : 'Group created');
+
+      await _localDb.putChatRoom(
+        LocalChatRoom(
+          roomId: newRoomId,
+          name: config.title.trim(),
+          avatarUrl: uploadedAvatarUrl,
+          lastMessageText: createdLabel,
+          lastMessageTime: timeStr,
+          unreadCount: 0,
+          isAiCoach: false,
+          roomType: config.type.dbValue,
+          userHandle: config.isPublic ? config.handle : null,
+          memberCount: memberCount,
+          currentUserRole: 'creator',
+        ),
+      );
+      _notifyLocalChange(currentUserId);
+      return newRoomId;
+    } catch (e) {
+      debugPrint('[ChatRepository] create_chat_container fallback: $e');
+      if (config.type == ContainerType.channel) {
+        return createChannel(
+          name: config.title.trim(),
+          handle: config.handle ??
+              'channel_${now.millisecondsSinceEpoch.toString().substring(7)}',
+          description: config.description,
+          avatarUrl: uploadedAvatarUrl,
+        );
+      }
+      return createGroupChat(
+        name: config.title.trim(),
+        memberUserIds: config.initialMemberIds,
+        avatarUrl: uploadedAvatarUrl,
+      );
     }
   }
 
@@ -1667,57 +1945,88 @@ class SupabaseChatRepository implements ChatRepository {
       return;
     }
 
-    String? uploadedUrl;
+    final now = DateTime.now();
+    final userId = _supabase.auth.currentUser?.id ?? 'me';
+    final tempId = 'vn_${now.millisecondsSinceEpoch}';
+
+    int? fileSizeBytes;
+    File? localFile;
     if (filePath != null && filePath.isNotEmpty && !kIsWeb) {
-      final file = File(filePath);
-      if (await file.exists()) {
-        final userId = _supabase.auth.currentUser?.id ?? 'anon';
-        final storagePath =
-            'voice_notes/${userId}_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        // Primary: `chat-media` bucket; Fallback: `gallery` bucket
-        for (final bucket in const ['chat-media', 'gallery']) {
-          try {
-            await _supabase.storage.from(bucket).upload(
-                  storagePath,
-                  file,
-                  fileOptions: const FileOptions(contentType: 'audio/mp4'),
-                );
-            uploadedUrl =
-                _supabase.storage.from(bucket).getPublicUrl(storagePath);
-            break;
-          } catch (e) {
-            debugPrint('[ChatRepository] Voice note upload ($bucket) notice: $e');
-          }
-        }
+      final candidate = File(filePath);
+      if (await candidate.exists()) {
+        localFile = candidate;
+        fileSizeBytes = await candidate.length();
+      }
+    }
+
+    final voiceMeta = <String, dynamic>{
+      'voiceDurationSeconds': safeSeconds,
+      if (waveform != null && waveform.isNotEmpty)
+        'waveform':
+            waveform.map((v) => (v.clamp(0.0, 1.0) * 100).round()).toList(),
+    };
+    final voiceMetaStr = jsonEncode(voiceMeta);
+
+    // 1. Optimistic local-first persist so the voice note appears & plays
+    //    instantly from the local cached file while uploading in the background.
+    await _localDb.putChatMessage(
+      LocalChatMessage(
+        messageId: tempId,
+        roomId: threadId,
+        text: 'Voice note ($formatted)',
+        senderId: userId,
+        createdAt: now.toIso8601String(),
+        type: MessageType.voiceNote.name,
+        isPending: true,
+        localMediaPath: filePath,
+        fileSize: fileSizeBytes,
+        metadataJson: voiceMetaStr,
+      ),
+    );
+    _notifyLocalChange(userId);
+
+    // 2. Upload local cached file to Cloudinary
+    String? uploadedUrl;
+    if (localFile != null) {
+      try {
+        uploadedUrl = await CloudinaryService().uploadMedia(
+          localFile,
+          isVideo: true,
+        );
+      } catch (e) {
+        debugPrint('[ChatRepository] Cloudinary voice note upload error: $e');
       }
     }
 
     // Never leak an un-uploaded local temp path as a remote mediaUrl to the peer.
     if (filePath != null && filePath.isNotEmpty && uploadedUrl == null) {
-      final userId = _supabase.auth.currentUser?.id ?? 'me';
-      final failedId = 'failed_vn_${DateTime.now().millisecondsSinceEpoch}';
       await _localDb.putChatMessage(
         LocalChatMessage(
-          messageId: failedId,
+          messageId: tempId,
           roomId: threadId,
           text: 'Voice note ($formatted)',
           senderId: userId,
-          createdAt: DateTime.now().toUtc().toIso8601String(),
+          createdAt: now.toIso8601String(),
           type: MessageType.voiceNote.name,
           isPending: false,
           isFailed: true,
           localMediaPath: filePath,
+          fileSize: fileSizeBytes,
+          metadataJson: voiceMetaStr,
         ),
       );
       _notifyLocalChange(userId);
       return;
     }
 
+    await _localDb.deleteChatMessage(tempId);
     await sendMessage(
       threadId: threadId,
       text: 'Voice note ($formatted)',
       type: MessageType.voiceNote,
       mediaUrl: uploadedUrl,
+      localMediaPath: filePath,
+      fileSize: fileSizeBytes,
       voiceDurationSeconds: safeSeconds,
       audioDuration: formatted,
       waveform: waveform,
@@ -2223,12 +2532,16 @@ class SupabaseChatRepository implements ChatRepository {
   Future<void> deleteMessage({
     required String threadId,
     required String messageId,
+    bool forEveryone = false,
   }) async {
     await _localDb.deleteChatMessage(messageId);
+    if (!forEveryone) {
+      await _localStorage.addHiddenMessageId(messageId);
+    }
     final userId = _supabase.auth.currentUser?.id ?? 'me';
     _notifyLocalChange(userId);
 
-    if (userId != 'me') {
+    if (forEveryone && userId != 'me') {
       try {
         await _supabase
             .from('chat_messages')
@@ -2347,13 +2660,18 @@ class SupabaseChatRepository implements ChatRepository {
             final serverId = m['id']?.toString();
             if (serverId == null) return;
             final clientId = m['client_id']?.toString();
+            LocalChatMessage? existingLocal;
             if (clientId != null && clientId.isNotEmpty) {
-              await _localDb.deleteChatMessage(clientId);
+              existingLocal = _localDb.getChatMessage(clientId);
             }
+            existingLocal ??= _localDb.getChatMessage(serverId);
 
             final meta = m['metadata'];
             final localMsg = LocalChatMessage(
               messageId: serverId,
+              clientId: (clientId != null && clientId.isNotEmpty)
+                  ? clientId
+                  : existingLocal?.clientId,
               roomId: roomId,
               text: (m['text'] ?? '') as String,
               senderId: (m['senderId'] ?? '') as String,
@@ -2361,6 +2679,9 @@ class SupabaseChatRepository implements ChatRepository {
               type: (m['type'] ?? 'text') as String,
               isPending: false,
               mediaUrl: m['media_url'] as String?,
+              localMediaPath: existingLocal?.localMediaPath,
+              mediaSha256: existingLocal?.mediaSha256,
+              transferStatus: existingLocal?.transferStatus ?? 0,
               fileName: m['file_name'] as String?,
               fileSize: (m['file_size'] as num?)?.toInt(),
               linkTitle: m['linkTitle'] as String?,
@@ -2370,7 +2691,16 @@ class SupabaseChatRepository implements ChatRepository {
                   ? jsonEncode(meta)
                   : (meta is String ? meta : null),
             );
-            await _localDb.putChatMessage(localMsg);
+            if (clientId != null &&
+                clientId.isNotEmpty &&
+                clientId != serverId) {
+              await _localDb.replaceChatMessage(
+                oldMessageId: clientId,
+                newMessage: localMsg,
+              );
+            } else {
+              await _localDb.putChatMessage(localMsg);
+            }
             final existingRoom = _localDb.getChatRoom(roomId);
             if (existingRoom != null) {
               await _localDb.putChatRoom(_copyRoomWith(

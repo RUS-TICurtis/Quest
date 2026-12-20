@@ -170,6 +170,7 @@ class QuestMediaStorageService {
     required String ownerId,
     String? roomId,
     String? preferredExtension,
+    Map<String, String>? headers,
   }) async {
     if (kIsWeb || remoteUrl.isEmpty) return null;
     await _dirs.ensureInitialized();
@@ -211,6 +212,7 @@ class QuestMediaStorageService {
       final client = HttpClient();
       try {
         final req = await client.getUrl(Uri.parse(remoteUrl));
+        headers?.forEach((k, v) => req.headers.set(k, v));
         final res = await req.close();
         if (res.statusCode != 200) return null;
         final sink = stagingFile.openWrite();

@@ -1,10 +1,11 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/pausable_animated_media.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/inline_chat_video_surface.dart';
 
 /// Transparent-background sticker bubble (matches WhatsApp/Telegram/Finishd style).
 class StickerMessageBubble extends StatelessWidget {
@@ -53,9 +54,10 @@ class StickerMessageBubble extends StatelessWidget {
                 ),
                 child: Hero(
                   tag: 'media_$messageId',
-                  child: CachedNetworkImage(
+                  child: PausableAnimatedMedia(
                     imageUrl: mediaUrl,
                     fit: BoxFit.contain,
+                    onTapWhilePlaying: onTap,
                     placeholder: (context, url) => const SizedBox(
                       width: 140,
                       height: 140,
@@ -184,9 +186,10 @@ class GifMessageBubble extends StatelessWidget {
                   ),
                   child: Hero(
                     tag: 'media_$messageId',
-                    child: CachedNetworkImage(
+                    child: PausableAnimatedMedia(
                       imageUrl: mediaUrl,
                       fit: BoxFit.contain,
+                      onTapWhilePlaying: onTap,
                       placeholder: (context, url) => Container(
                         width: 220,
                         height: 160,
@@ -332,89 +335,12 @@ class VideoMessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            InlineChatVideoSurface(
+              videoUrl: videoUrl,
+              thumbnailUrl: thumbUrl,
+              onFullscreen: onTap,
               width: 240,
               height: 175,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (thumbUrl != null)
-                    CachedNetworkImage(
-                      imageUrl: thumbUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => Container(color: Colors.black45),
-                      errorWidget: (_, _, _) => Container(
-                        color: Colors.black54,
-                        child: const Icon(
-                          LucideIcons.film,
-                          color: Colors.white38,
-                          size: 40,
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF1A1F2E), Color(0xFF0E1118)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                    ),
-                  Container(color: Colors.black.withValues(alpha: 0.25)),
-                  Center(
-                    child: Container(
-                      width: 54,
-                      height: 54,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.58),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.35),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Icon(
-                        LucideIcons.play,
-                        color: Colors.white,
-                        size: 26,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(LucideIcons.video,
-                              color: Colors.white, size: 11),
-                          SizedBox(width: 4),
-                          Text(
-                            'VIDEO',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
             if (caption != null && caption!.isNotEmpty)
               Padding(

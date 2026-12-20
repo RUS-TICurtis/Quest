@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/message_status_notifier.dart';
 
 class DateSeparatorChip extends StatelessWidget {
   final String text;
@@ -207,16 +207,25 @@ class BubbleMetaRow extends StatelessWidget {
   final String time;
   final bool isMe;
   final MessageStatus? status;
+  final String? messageId;
+  final Color? textColor;
 
   const BubbleMetaRow({
     super.key,
     required this.time,
     required this.isMe,
     this.status,
+    this.messageId,
+    this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final resolvedTextColor = textColor ??
+        (isMe
+            ? Colors.white.withValues(alpha: 0.7)
+            : context.colors.textMuted);
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -225,29 +234,15 @@ class BubbleMetaRow extends StatelessWidget {
           time,
           style: TextStyle(
             fontSize: 10,
-            color: isMe
-                ? Colors.white.withValues(alpha: 0.7)
-                : context.colors.textMuted,
+            color: resolvedTextColor,
           ),
         ),
-        if (isMe && status != null) ...[
+        if (isMe && (status != null || messageId != null)) ...[
           const SizedBox(width: 3.5),
-          Icon(
-            status == MessageStatus.read
-                ? LucideIcons.checkCheck
-                : status == MessageStatus.delivered
-                    ? LucideIcons.checkCheck
-                    : status == MessageStatus.sent
-                        ? LucideIcons.check
-                        : status == MessageStatus.pending
-                            ? LucideIcons.clock
-                            : LucideIcons.circleAlert,
+          MessageStatusTick(
+            messageId: messageId,
+            fallbackStatus: status,
             size: 13,
-            color: status == MessageStatus.error
-                ? context.colors.crimson
-                : status == MessageStatus.read
-                    ? context.colors.skyBlue
-                    : Colors.white.withValues(alpha: 0.7),
           ),
         ],
       ],

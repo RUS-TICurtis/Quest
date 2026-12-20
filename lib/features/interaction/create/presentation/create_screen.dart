@@ -1,7 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:async';
-import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +15,8 @@ import 'package:quest/features/interaction/create/presentation/widgets/camera/ca
 import 'package:quest/features/interaction/create/presentation/widgets/camera/camera_viewfinder.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/sheets/create_media_picker_sheet.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/sheets/sound_picker_sheet.dart';
-import 'package:quest/features/interaction/create/presentation/widgets/camera/text_experience_canvas.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/nimble_post_canvas.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/camera/upload_status_pill.dart';
 
 class CreateScreen extends ConsumerStatefulWidget {
   const CreateScreen({super.key});
@@ -120,7 +120,11 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initCameraWithIndex(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _initCameraWithIndex(0);
+      }
+    });
   }
 
   @override
@@ -137,20 +141,30 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
     }
   }
 
-  Future<void> _initCameraWithIndex(int cameraIndex) async {
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.linux ||
-            defaultTargetPlatform == TargetPlatform.macOS)) {
+  Future<void> _initCameraWithIndex(
+    int cameraIndex, {
+    bool forcePrompt = false,
+  }) async {
+    if (DesktopPermissionHelper.isDesktop) {
+      final granted = await DesktopPermissionHelper.requestPermission(
+        context,
+        type: DesktopPermissionType.camera,
+        fallbackLabel: 'Open Gallery',
+        onFallbackAction: _pickFromGallery,
+        forcePrompt: forcePrompt,
+      );
       if (!mounted) return;
-      setState(() {
-        _isCameraInitialized = false;
-        _cameraErrorMessage =
-            'Desktop Studio — pick a photo or video from your computer, or switch to Post.';
-      });
-      return;
+      if (!granted) {
+        setState(() {
+          _isCameraInitialized = false;
+          _cameraErrorMessage =
+              'Camera access was not allowed on desktop. Click Try Again to grant access, or pick a photo/video from your computer.';
+        });
+        return;
+      }
     }
 
+    if (!mounted) return;
     setState(() {
       _cameraErrorMessage = null;
     });
@@ -160,7 +174,9 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
         if (!mounted) return;
         setState(() {
           _isCameraInitialized = false;
-          _cameraErrorMessage = 'No camera detected on this device.';
+          _cameraErrorMessage = DesktopPermissionHelper.isDesktop
+              ? 'Camera permission granted — no webcam detected on this device. Pick a photo or video from your computer, or switch to Post.'
+              : 'No camera detected on this device.';
         });
         return;
       }
@@ -233,6 +249,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
           _cameraErrorMessage = 'Camera error: ${e.description ?? e.code}';
         }
       });
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _isCameraInitialized = false;
+        _cameraErrorMessage =
+            'Camera permission granted — live desktop webcam capture is unavailable here. Pick a photo or video from your computer, or switch to Post.';
+      });
     } catch (e) {
       debugPrint('Error initializing camera: $e');
       if (!mounted) return;
@@ -283,6 +306,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       await _cameraController!.setFlashMode(nextMode);
       setState(() {
         _flashMode = nextMode;
+      });
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _isCameraInitialized = false;
+        _cameraErrorMessage =
+            'Camera permission granted — live desktop webcam capture is unavailable here. Pick a photo or video from your computer, or switch to Post.';
       });
     } catch (e) {
       debugPrint('Error changing flash mode: $e');
@@ -530,6 +560,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       });
       _startRecordingTimer();
       HapticFeedback.heavyImpact();
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _isCameraInitialized = false;
+        _cameraErrorMessage =
+            'Camera permission granted — live desktop webcam capture is unavailable here. Pick a photo or video from your computer, or switch to Post.';
+      });
     } catch (e) {
       debugPrint('Error starting video recording: $e');
       _showError('Failed to start recording: $e');
@@ -561,6 +598,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       if (mounted && _selectedOptionIndex != 0) {
         _initCameraWithIndex(_selectedCameraIndex);
       }
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _isCameraInitialized = false;
+        _cameraErrorMessage =
+            'Camera permission granted — live desktop webcam capture is unavailable here. Pick a photo or video from your computer, or switch to Post.';
+      });
     } catch (e) {
       debugPrint('Error stopping video recording: $e');
       _showError('Failed to save recorded video: $e');
@@ -590,6 +634,13 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       if (mounted && _selectedOptionIndex != 0) {
         _initCameraWithIndex(_selectedCameraIndex);
       }
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _isCameraInitialized = false;
+        _cameraErrorMessage =
+            'Camera permission granted — live desktop webcam capture is unavailable here. Pick a photo or video from your computer, or switch to Post.';
+      });
     } catch (e) {
       debugPrint('Error taking picture: $e');
       _showError('Failed to capture photo: $e');
@@ -708,6 +759,14 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
                     : 'REC ${_formatDuration(_recordingDurationSeconds)}',
             selectedSoundTitle: _selectedSoundTitle,
             onShowSoundPicker: _showSoundPickerSheet,
+          ),
+
+          // 3b. Non-blocking floating background upload status pill
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 52,
+            left: 16,
+            right: 16,
+            child: const UploadStatusPill(),
           ),
 
           // 4. Right Side Vertical Floating Toolbar
@@ -1011,16 +1070,10 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       isCameraInitialized: _isCameraInitialized,
       cameraController: _cameraController,
       onRetryCamera: () {
-        if (DesktopPermissionHelper.isDesktop) {
-          DesktopPermissionHelper.showPermissionDialog(
-            context,
-            type: DesktopPermissionType.camera,
-            fallbackLabel: 'Open Gallery',
-            onFallbackAction: _pickFromGallery,
-          );
-        } else {
-          _initCameraWithIndex(_selectedCameraIndex);
-        }
+        _initCameraWithIndex(
+          _selectedCameraIndex,
+          forcePrompt: DesktopPermissionHelper.isDesktop,
+        );
       },
       onOpenGallery: _pickFromGallery,
       targetRatio: _aspectRatios[_selectedAspectRatioIndex].ratio,
@@ -1035,9 +1088,6 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   }
 
   Widget _buildTextMode() {
-    return TextExperienceCanvas(
-      gradientColors: _textGradients[_selectedGradientIndex],
-      textController: _textController,
-    );
+    return const NimblePostCanvas();
   }
 }

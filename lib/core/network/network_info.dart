@@ -8,13 +8,19 @@ class NetworkInfo {
   NetworkInfo(this._connectivity);
 
   Future<bool> get isConnected async {
-    final results = await _connectivity.checkConnectivity();
-    return !results.contains(ConnectivityResult.none);
+    try {
+      final results = await _connectivity.checkConnectivity();
+      if (results.isEmpty) return true;
+      return results.any((r) => r != ConnectivityResult.none);
+    } catch (_) {
+      return true;
+    }
   }
 
   Stream<bool> get onConnectivityChanged {
     return _connectivity.onConnectivityChanged.map(
-      (results) => !results.contains(ConnectivityResult.none),
+      (results) =>
+          results.isEmpty || results.any((r) => r != ConnectivityResult.none),
     );
   }
 }
