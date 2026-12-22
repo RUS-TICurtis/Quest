@@ -244,17 +244,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
     }
 
-    ref
-        .read(chatProvider.notifier)
-        .sendMessage(threadId: _activeThreadId, text: text, replyTo: replyData);
+    final sendFuture = ref.read(chatProvider.notifier).sendMessage(
+      threadId: _activeThreadId,
+      text: text,
+      replyTo: replyData,
+    );
 
     _draftDebounce?.cancel();
     _textController.clear();
     unawaited(_chatNotifier.saveDraft(_activeThreadId, ''));
-    setState(() {
-      _replyingMessage = null;
-    });
+    setState(() => _replyingMessage = null);
     _scrollToBottom();
+    unawaited(sendFuture.catchError((Object error, StackTrace _) {
+      debugPrint('[ChatScreen] Message send failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: const Text("Couldn't send message. Try again."),
+        ));
+      }
+    }));
   }
 
   void _scrollToBottom() {

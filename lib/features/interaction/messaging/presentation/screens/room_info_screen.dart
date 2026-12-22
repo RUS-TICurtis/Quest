@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -70,7 +69,9 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
       if (picked == null) return;
 
       String finalPath = picked.path;
-      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+      if (kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS) {
         if (!mounted) return;
         final colors = context.colors;
         try {
@@ -93,6 +94,7 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
                 cropStyle: CropStyle.circle,
                 aspectRatioLockEnabled: true,
               ),
+              WebUiSettings(context: context),
             ],
           );
           if (cropped == null) return;
@@ -106,21 +108,29 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
       setState(() => _isUpdatingPhoto = true);
       final uploadedUrl =
           await ref.read(chatRepositoryProvider).uploadContainerAvatar(finalPath);
-      if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
-        await Supabase.instance.client
-            .from('chat_rooms')
-            .update({'avatarUrl': uploadedUrl}).eq('id', widget.roomId);
+      if (uploadedUrl == null || uploadedUrl.isEmpty) {
         if (mounted) {
-          setState(() => _overrideAvatarUrl = uploadedUrl);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Photo updated')),
+            const SnackBar(content: Text("Couldn't upload photo. Try again.")),
           );
         }
+        return;
+      }
+
+      await Supabase.instance.client
+          .from('chat_rooms')
+          .update({'avatarUrl': uploadedUrl}).eq('id', widget.roomId);
+      if (mounted) {
+        setState(() => _overrideAvatarUrl = uploadedUrl);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo updated')),
+        );
       }
     } catch (e) {
+      debugPrint('[RoomInfoScreen] avatar update failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update photo: $e')),
+          const SnackBar(content: Text("Couldn't update photo. Try again.")),
         );
       }
     } finally {

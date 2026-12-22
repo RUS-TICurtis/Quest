@@ -24,6 +24,7 @@ serve(async (req) => {
       text,
       type = 'text',
       time,
+      client_id,
       media_url,
       file_name,
       file_size,
@@ -58,6 +59,32 @@ serve(async (req) => {
     }
 
     const messageTime = time || new Date().toISOString();
+    const clientId = typeof client_id === 'string' ? client_id.trim() : '';
+
+    if (clientId) {
+      const { data: existingMessage, error: existingError } = await admin
+        .from('chat_messages')
+        .select()
+        .eq('roomId', roomId)
+        .eq('client_id', clientId)
+        .limit(1)
+        .maybeSingle();
+
+      if (existingError) throw existingError;
+      if (existingMessage) {
+        await admin
+          .from('chat_rooms')
+          .update({
+            lastMessageText: existingMessage.text,
+            lastMessageTime: existingMessage.time,
+          })
+          .eq('id', roomId);
+
+        return new Response(JSON.stringify({ success: true, message: existingMessage }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
 
     // 1. Insert message
     const { data: message, error: msgError } = await admin
@@ -69,6 +96,7 @@ serve(async (req) => {
         time: messageTime,
         type,
         status: 'sent',
+        ...(clientId ? { client_id: clientId } : {}),
         ...(media_url !== undefined ? { media_url } : {}),
         ...(file_name !== undefined ? { file_name } : {}),
         ...(file_size !== undefined ? { file_size } : {}),

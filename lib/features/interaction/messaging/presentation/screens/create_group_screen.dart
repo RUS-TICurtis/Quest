@@ -8,6 +8,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/core/widgets/flat_section.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/data/chat_repository_interface.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/creation/contact_picker_step.dart';
@@ -131,7 +132,13 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
         setState(() => _isCreating = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to create group: $e'),
+            content: Text(
+              e is ChatAvatarUploadException
+                  ? "Couldn't upload photo. Try again."
+                  : e is ChatAuthenticationException
+                      ? 'Sign in to create a group.'
+                      : "Couldn't create group. Try again.",
+            ),
             backgroundColor: Colors.redAccent,
           ),
         );

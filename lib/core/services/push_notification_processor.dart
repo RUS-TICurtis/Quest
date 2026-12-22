@@ -180,6 +180,7 @@ class PushNotificationProcessor {
 
       case PushNotificationType.messageNew:
       case PushNotificationType.phoneCallRequest:
+      case PushNotificationType.gameInvite:
       case PushNotificationType.messageAnnouncement:
       case PushNotificationType.unknown:
         return PushProcessOutcome.handledSilent;
@@ -191,8 +192,11 @@ final pushNotificationProcessorProvider = Provider<PushNotificationProcessor>(
   (ref) {
     final localStorage = ref.watch(localStorageServiceProvider);
     final notifications = AppNotificationService();
+    bool disposed = false;
+    ref.onDispose(() => disposed = true);
 
     LocalDatabaseService? tryReadLocalDb() {
+      if (disposed) return null;
       try {
         return ref.read(localDatabaseProvider);
       } catch (_) {
@@ -203,6 +207,7 @@ final pushNotificationProcessorProvider = Provider<PushNotificationProcessor>(
     return PushNotificationProcessor(
       localStorage: localStorage,
       getCurrentUserId: () {
+        if (disposed) return null;
         try {
           return ref.read(authProvider).user?.id;
         } catch (_) {
@@ -250,6 +255,7 @@ final pushNotificationProcessorProvider = Provider<PushNotificationProcessor>(
         await db.deleteChatMessage(messageId);
       },
       onSessionRevoked: () async {
+        if (disposed) return;
         try {
           await ref.read(authProvider.notifier).signOut();
         } catch (_) {}

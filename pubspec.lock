@@ -1395,10 +1395,9 @@ packages:
   nimble_story_designer:
     dependency: "direct main"
     description:
-      name: nimble_story_designer
-      sha256: "9cdfa00e84533e24579bf63a9ed467a84455ad2c2a0d7add2f12ddf1d17a375d"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/nimble_story_designer"
+      relative: true
+    source: path
     version: "1.0.13"
   nm:
     dependency: transitive

@@ -11,7 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Bottom sheet allowing the user to pick a friend from their active chats
 /// and send an instant online mini-game invite link.
-class OnlineGameInviteSheet extends ConsumerWidget {
+class OnlineGameInviteSheet extends ConsumerStatefulWidget {
   final String gameTitle;
   final String gameSlug;
 
@@ -20,6 +20,10 @@ class OnlineGameInviteSheet extends ConsumerWidget {
     required this.gameTitle,
     this.gameSlug = 'tictactoe',
   });
+
+  @override
+  ConsumerState<OnlineGameInviteSheet> createState() =>
+      _OnlineGameInviteSheetState();
 
   static Future<void> show(
     BuildContext context, {
@@ -31,18 +35,27 @@ class OnlineGameInviteSheet extends ConsumerWidget {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => OnlineGameInviteSheet(
-        gameTitle: gameTitle,
-        gameSlug: gameSlug,
-      ),
+      builder: (_) =>
+          OnlineGameInviteSheet(gameTitle: gameTitle, gameSlug: gameSlug),
     );
   }
+}
+
+class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
+  bool _isSending = false;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = context.colors;
     final threads = (ref.watch(chatProvider).value?.threads ?? const [])
-        .where((t) => !t.isAiGuide && !t.isChannel)
+        .where(
+          (thread) =>
+              !thread.isAiGuide &&
+              !thread.isChannel &&
+              !thread.isGroup &&
+              thread.otherUserId != null &&
+              thread.otherUserId!.isNotEmpty,
+        )
         .toList();
 
     return Container(
@@ -76,7 +89,7 @@ class OnlineGameInviteSheet extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Invite Friend to $gameTitle',
+                      'Invite to ${widget.gameTitle}',
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 16.5,
@@ -92,7 +105,7 @@ class OnlineGameInviteSheet extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.all(28),
                 child: Text(
-                  'Start a chat with a friend first to challenge them online.',
+                  'No chats yet. Start a chat to invite someone.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colors.textMuted, fontSize: 13.5),
                 ),
@@ -108,7 +121,7 @@ class OnlineGameInviteSheet extends ConsumerWidget {
                     indent: 68,
                     color: colors.border.withValues(alpha: 0.45),
                   ),
-                  itemBuilder: (ctx, i) {
+                  itemBuilder: (_, i) {
                     final thread = threads[i];
                     return ListTile(
                       leading: AppAvatar(
@@ -125,7 +138,11 @@ class OnlineGameInviteSheet extends ConsumerWidget {
                         ),
                       ),
                       subtitle: Text(
-                        thread.isOnline ? 'online' : 'Tap to send invite',
+                        thread.isOnline
+                            ? 'Online'
+                            : thread.isAway
+                                ? 'Away'
+                                : 'Offline',
                         style: TextStyle(
                           color: thread.isOnline
                               ? colors.questBlue
@@ -133,65 +150,97 @@ class OnlineGameInviteSheet extends ConsumerWidget {
                           fontSize: 12,
                         ),
                       ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.questBlue,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Text(
-                          'Challenge',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      onTap: () async {
-                        HapticFeedback.mediumImpact();
-                        final uid =
-                            Supabase.instance.client.auth.currentUser?.id ??
-                                'guest';
-                        final sessionId =
-                            '${gameSlug}_${uid.substring(0, uid.length >= 6 ? 6 : uid.length)}_${DateTime.now().millisecondsSinceEpoch}';
-                        final peerUidParam = thread.otherUserId != null
-                            ? '&peerUid=${Uri.encodeComponent(thread.otherUserId!)}'
-                            : '';
-                        final route =
-                            '/explore/games/$gameSlug?session=$sessionId&role=O&peer=${Uri.encodeComponent(thread.name)}$peerUidParam';
+                      trailing: _isSending
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.questBlue,
+                              ),
+                            )
+                          : Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.questBlue,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Text(
+                                'Invite',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                      onTap: _isSending
+                          ? null
+                          : () async {
+                              HapticFeedback.mediumImpact();
+                              setState(() => _isSending = true);
+                              final navigator = Navigator.of(context);
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                final result = await Supabase
+                                    .instance
+                                    .client
+                                    .rpc(
+                                      'create_game_invite',
+                                      params: {
+                                        'p_room_id': thread.id,
+                                        'p_recipient_id': thread.otherUserId,
+                                        'p_game_slug': widget.gameSlug,
+                                      },
+                                    );
+                                if (result is! Map ||
+                                    result['invite_id'] == null ||
+                                    result['session_id'] == null) {
+                                  throw const FormatException(
+                                    'The invite was not created.',
+                                  );
+                                }
+                                final inviteId =
+                                    result['invite_id'].toString();
+                                final sessionId =
+                                    result['session_id'].toString();
 
-                        await ref.read(chatProvider.notifier).sendMessage(
-                              threadId: thread.id,
-                              text:
-                                  '🎮 I challenged you to $gameTitle Online! Tap to play.',
-                              type: MessageType.linkPreview,
-                              linkTitle: '$gameTitle • Online Match',
-                              linkSubtitle: 'Tap to join live game session',
-                              linkTargetRoute: route,
-                            );
-
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => gameSlug == 'truth-or-dare'
-                                ? TruthOrDareScreen(
-                                    onlineSessionId: sessionId,
-                                    peerUserId: thread.otherUserId,
-                                    peerName: thread.name,
-                                  )
-                                : TicTacToeScreen(
-                                    onlineSessionId: sessionId,
-                                    localMark: 'X',
-                                    opponentName: thread.name,
+                                if (!mounted) return;
+                                navigator.pop();
+                                navigator.push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        widget.gameSlug == 'truth-or-dare'
+                                        ? TruthOrDareScreen(
+                                            onlineSessionId: sessionId,
+                                            inviteId: inviteId,
+                                            peerUserId: thread.otherUserId,
+                                            peerName: thread.name,
+                                          )
+                                        : TicTacToeScreen(
+                                            onlineSessionId: sessionId,
+                                            inviteId: inviteId,
+                                            localMark: 'X',
+                                            opponentName: thread.name,
+                                          ),
                                   ),
-                          ),
-                        );
-                      },
+                                );
+                              } catch (error) {
+                                if (mounted) {
+                                  setState(() => _isSending = false);
+                                  messenger.showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        "Couldn't send the invite. Try again.",
+                                      ),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
                     );
                   },
                 ),

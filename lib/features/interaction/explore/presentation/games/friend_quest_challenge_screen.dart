@@ -24,12 +24,18 @@ class _FriendQuestChallengeScreenState
   ];
 
   final TextEditingController _customController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
   String _selectedPrompt = _prompts.first;
   String? _selectedThreadId;
+  String _selectedFilter = 'All';
+  bool _isSending = false;
+
+  static const _filters = ['All', 'Social', 'Focus', 'Wellness'];
 
   @override
   void dispose() {
     _customController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -38,19 +44,30 @@ class _FriendQuestChallengeScreenState
         ? _customController.text.trim()
         : _selectedPrompt;
     final threadId = _selectedThreadId;
-    if (threadId == null || text.isEmpty) return;
+    if (threadId == null || text.isEmpty || _isSending) return;
 
     HapticFeedback.mediumImpact();
-    await ref.read(chatProvider.notifier).sendMessage(
-          threadId: threadId,
-          text: '🎯 **Friend Quest Challenge:** $text',
-        );
+    setState(() => _isSending = true);
+    try {
+      await ref
+          .read(chatProvider.notifier)
+          .sendMessage(threadId: threadId, text: '🎯 Friend quest: $text');
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Quest challenge sent!')),
-      );
-      Navigator.of(context).pop();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Quest sent.')));
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      debugPrint('[FriendQuestChallengeScreen] Send error: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't send. Try again.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSending = false);
     }
   }
 
@@ -58,95 +75,209 @@ class _FriendQuestChallengeScreenState
   Widget build(BuildContext context) {
     final colors = context.colors;
     final threads = (ref.watch(chatProvider).value?.threads ?? [])
-        .where((t) => !t.isAiCoach && !t.isChannel)
+        .where(
+          (thread) =>
+              !thread.isAiCoach &&
+              !thread.isChannel &&
+              !thread.isGroup &&
+              thread.otherUserId != null &&
+              thread.otherUserId!.isNotEmpty,
+        )
         .toList();
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
+    final query = _searchController.text.trim().toLowerCase();
+    final filteredPrompts = _prompts.where((p) {
+      if (query.isNotEmpty && !p.toLowerCase().contains(query)) return false;
+      if (_selectedFilter == 'Social') {
+        return p.contains('stranger') || p.contains('friend') || p.contains('question');
+      }
+      if (_selectedFilter == 'Focus') {
+        return p.contains('voice') || p.contains('win');
+      }
+      if (_selectedFilter == 'Wellness') {
+        return p.contains('walk');
+      }
+      return true;
+    }).toList();
+
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
         backgroundColor: colors.background,
-        elevation: 0,
-        title: Text(
-          'Friend Quests',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
+        appBar: AppBar(
+          backgroundColor: colors.background,
+          elevation: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Quests hub',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
+              Text(
+                'Quest board',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          bottom: TabBar(
+            labelColor: colors.questBlue,
+            unselectedLabelColor: colors.textSecondary,
+            indicatorColor: colors.questBlue,
+            tabs: const [
+              Tab(text: 'Assign'),
+              Tab(text: 'Inbox'),
+              Tab(text: 'Global'),
+            ],
           ),
         ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            'Pick a confidence-building "Do This" quest or write your own:',
-            style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
-          ),
-          const SizedBox(height: 12),
-          ..._prompts.map((p) {
-            final selected = _selectedPrompt == p && _customController.text.isEmpty;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  _customController.clear();
-                  setState(() => _selectedPrompt = p);
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? colors.questBlue.withValues(alpha: 0.14)
-                        : colors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: selected ? colors.questBlue : colors.border,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        LucideIcons.target,
-                        size: 18,
-                        color: selected ? colors.questBlue : colors.textMuted,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          p,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ],
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'Search quests',
+                  hintStyle: TextStyle(color: colors.textMuted),
+                  prefixIcon: Icon(LucideIcons.search, size: 18, color: colors.textMuted),
+                  filled: true,
+                  fillColor: colors.surface,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    borderSide: BorderSide.none,
                   ),
                 ),
               ),
+            ),
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _filters.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) {
+                  final filter = _filters[index];
+                  final selected = _selectedFilter == filter;
+                  return ChoiceChip(
+                    label: Text(filter),
+                    selected: selected,
+                    selectedColor: colors.questBlue,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : colors.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected: (_) => setState(() => _selectedFilter = filter),
+                  );
+                },
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Text(
+                        'Choose a quest or write your own.',
+                        style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+                      ),
+                      const SizedBox(height: 12),
+                      if (filteredPrompts.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Text(
+                            'No matching quests.',
+                            style: TextStyle(color: colors.textMuted, fontSize: 13),
+                          ),
+                        )
+                      else
+                        ...filteredPrompts.map((p) {
+            final selected =
+                _selectedPrompt == p && _customController.text.isEmpty;
+            return Column(
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    LucideIcons.target,
+                    size: 18,
+                    color: selected ? colors.questBlue : colors.textMuted,
+                  ),
+                  title: Text(
+                    p,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: selected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                  trailing: selected
+                      ? Icon(
+                          LucideIcons.check,
+                          size: 18,
+                          color: colors.questBlue,
+                        )
+                      : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _customController.clear();
+                    setState(() => _selectedPrompt = p);
+                  },
+                ),
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: colors.border.withValues(alpha: 0.45),
+                ),
+              ],
             );
           }),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           TextField(
             controller: _customController,
+            inputFormatters: [LengthLimitingTextInputFormatter(280)],
             onChanged: (_) => setState(() {}),
             style: TextStyle(color: colors.textPrimary),
             decoration: InputDecoration(
-              hintText: 'Or write a custom "Do This" quest...',
+              hintText: 'Write a quest',
               hintStyle: TextStyle(color: colors.textMuted),
               filled: true,
               fillColor: colors.surface,
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: colors.border),
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide(
+                  color: colors.questBlue.withValues(alpha: 0.7),
+                ),
               ),
             ),
           ),
           const SizedBox(height: 20),
           Text(
-            'Send to Friend',
+            'To',
             style: TextStyle(
               color: colors.textPrimary,
               fontWeight: FontWeight.w700,
@@ -156,7 +287,7 @@ class _FriendQuestChallengeScreenState
           const SizedBox(height: 8),
           if (threads.isEmpty)
             Text(
-              'Start a chat first to challenge a friend.',
+              'No chats yet.',
               style: TextStyle(color: colors.textMuted, fontSize: 13),
             )
           else
@@ -189,15 +320,35 @@ class _FriendQuestChallengeScreenState
                   borderRadius: BorderRadius.circular(16),
                 ),
               ),
-              onPressed: _selectedThreadId != null ? _sendChallenge : null,
+              onPressed: _selectedThreadId != null && !_isSending
+                  ? _sendChallenge
+                  : null,
               icon: const Icon(LucideIcons.send, size: 18),
-              label: const Text(
-                'Send Quest Challenge',
+              label: Text(
+                _isSending ? 'Sending…' : 'Send',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
               ),
             ),
           ),
         ],
+      ),
+                  Center(
+                    child: Text(
+                      'No quests in your inbox yet.',
+                      style: TextStyle(color: colors.textSecondary, fontSize: 14),
+                    ),
+                  ),
+                  Center(
+                    child: Text(
+                      'Global quests coming soon.',
+                      style: TextStyle(color: colors.textSecondary, fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

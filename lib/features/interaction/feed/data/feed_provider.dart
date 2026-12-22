@@ -4,20 +4,23 @@ import 'package:quest/features/interaction/feed/presentation/controller/feed_con
 import 'package:quest/core/models/creator_video.dart';
 
 final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
+  ref.keepAlive();
   final repository = ref.watch(feedRepositoryProvider);
 
   Map<String, dynamic>? nextCursor;
   bool isFetching = false;
   bool hasMore = true;
+  bool disposed = false;
 
   late final FeedController controller;
 
   // Shared fetch logic — used by both callbacks.
   Future<void> doFetch({bool silent = false}) async {
-    if (isFetching || !hasMore) return;
+    if (disposed || isFetching || !hasMore) return;
     isFetching = true;
     try {
       final result = await repository.getFeed(cursor: nextCursor);
+      if (disposed) return;
       if (result.videos.isEmpty) {
         hasMore = false;
         controller.onFetchComplete();
@@ -31,7 +34,7 @@ final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
         // setting _isFetchingMore = false and isLoadingMore = false.
       }
     } catch (_) {
-      controller.onFetchComplete();
+      if (!disposed) controller.onFetchComplete();
     } finally {
       isFetching = false;
     }
@@ -45,14 +48,19 @@ final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
   );
 
   // Register dispose callback so ValueNotifiers are released when the
-  // feedControllerProvider is auto-disposed (e.g., when FeedScreen exits).
-  ref.onDispose(controller.dispose);
+  // feedControllerProvider is invalidated or disposed (e.g., on sign-out).
+  ref.onDispose(() {
+    disposed = true;
+    controller.dispose();
+  });
 
   // Initial fetch
   Future.microtask(() async {
+    if (disposed) return;
     isFetching = true;
     try {
       final result = await repository.getFeed();
+      if (disposed) return;
       if (result.videos.isEmpty) {
         hasMore = false;
         controller.setInitialLoadComplete();
@@ -61,10 +69,10 @@ final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
         controller.setVideos(result.videos);
       }
     } catch (_) {
-      controller.setInitialLoadComplete();
+      if (!disposed) controller.setInitialLoadComplete();
     } finally {
       isFetching = false;
-      controller.onFetchComplete();
+      if (!disposed) controller.onFetchComplete();
     }
   });
 

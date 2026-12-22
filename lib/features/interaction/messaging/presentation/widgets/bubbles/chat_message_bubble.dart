@@ -23,6 +23,8 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/voice_note_bubble.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/reaction_details_sheet.dart';
+import 'package:quest/features/interaction/explore/presentation/games/friend_quest_bubble.dart';
+import 'package:quest/features/interaction/explore/presentation/games/game_invite_bubble.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Dispatches a [ChatMessage] to the correct bubble widget (text, media,
@@ -108,6 +110,22 @@ class ChatMessageBubble extends ConsumerWidget {
         .firstOrNull;
     final isGroup = thread?.isGroup ?? false;
     final isChannel = thread?.isChannel ?? false;
+
+    final gameInviteId = msg.metadata.gameInviteId;
+    if (gameInviteId != null && gameInviteId.isNotEmpty) {
+      return GameInviteBubble(
+        inviteId: gameInviteId,
+        sentByMe: isMe,
+      );
+    }
+
+    if (msg.text.startsWith('🎯 Friend quest:')) {
+      return FriendQuestBubble(
+        threadId: threadId,
+        questText: msg.text,
+        isMe: isMe,
+      );
+    }
 
     final isFirstInStack =
         groupPos == MessageGroupPosition.first ||

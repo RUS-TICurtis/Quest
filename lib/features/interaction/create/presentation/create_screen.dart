@@ -30,6 +30,8 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   // Modes: Post (Text/Story), Photo, Short (15s/60s), Video (Long)
   int _selectedOptionIndex = 2; // Default to Short (like screenshot)
   final List<String> _options = ['Post', 'Photo', 'Short', 'Video'];
+  final GlobalKey<NavigatorState> _postEditorNavigatorKey =
+      GlobalKey<NavigatorState>();
 
   CameraController? _cameraController;
   List<CameraDescription>? _cameras;
@@ -686,6 +688,15 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
     }
   }
 
+  void _handleSystemBack() {
+    final postNavigator = _postEditorNavigatorKey.currentState;
+    if (_selectedOptionIndex == 0 && postNavigator?.canPop() == true) {
+      postNavigator!.pop();
+      return;
+    }
+    _handleDismiss();
+  }
+
   void _showSoundPickerSheet() {
     SoundPickerSheet.show(
       context: context,
@@ -702,7 +713,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _handleDismiss();
+        if (!didPop) _handleSystemBack();
       },
       child: Scaffold(
       backgroundColor: Colors.black,
@@ -750,24 +761,26 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
             ),
 
           // 3. Top Navigation Bar
-          CameraTopBar(
-            onDismiss: _handleDismiss,
-            isRecording: _isRecording,
-            recordingText:
-                _maxRecordingSeconds > 0
-                    ? 'REC ${_formatDuration(_recordingDurationSeconds)} / ${_formatDuration(_maxRecordingSeconds)}'
-                    : 'REC ${_formatDuration(_recordingDurationSeconds)}',
-            selectedSoundTitle: _selectedSoundTitle,
-            onShowSoundPicker: _showSoundPickerSheet,
-          ),
+          if (!isTextMode)
+            CameraTopBar(
+              onDismiss: _handleDismiss,
+              isRecording: _isRecording,
+              recordingText:
+                  _maxRecordingSeconds > 0
+                      ? 'REC ${_formatDuration(_recordingDurationSeconds)} / ${_formatDuration(_maxRecordingSeconds)}'
+                      : 'REC ${_formatDuration(_recordingDurationSeconds)}',
+              selectedSoundTitle: _selectedSoundTitle,
+              onShowSoundPicker: _showSoundPickerSheet,
+            ),
 
           // 3b. Non-blocking floating background upload status pill
-          Positioned(
-            top: MediaQuery.paddingOf(context).top + 52,
-            left: 16,
-            right: 16,
-            child: const UploadStatusPill(),
-          ),
+          if (!isTextMode)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 52,
+              left: 16,
+              right: 16,
+              child: const UploadStatusPill(),
+            ),
 
           // 4. Right Side Vertical Floating Toolbar
           if (!isTextMode && _isCameraInitialized && !_isRecording)
@@ -795,11 +808,11 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
               ),
             ),
 
-          // 5. Bottom Controls Area (Mode Selector Tabs above Shutter Row)
+          // 5. Capture modes stay available in the post editor; capture controls do not.
           Positioned(
             left: 0,
             right: 0,
-            bottom: 8,
+            bottom: isTextMode ? 72 : 8,
             child: SafeArea(
               top: false,
               child: Builder(
@@ -874,9 +887,10 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
                         }),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    if (!isTextMode) const SizedBox(height: 14),
                     // Strictly Centered Shutter Row: [Gallery 72px] --- [Shutter Button Expanded] --- [Flip/Balance 72px]
-                    Padding(
+                    if (!isTextMode)
+                      Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Row(
                         children: [
@@ -1088,6 +1102,9 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   }
 
   Widget _buildTextMode() {
-    return const NimblePostCanvas();
+    return NimblePostCanvas(
+      navigatorKey: _postEditorNavigatorKey,
+      onClose: _handleDismiss,
+    );
   }
 }

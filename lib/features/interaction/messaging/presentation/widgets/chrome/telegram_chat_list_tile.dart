@@ -163,7 +163,9 @@ class TelegramChatListTile extends StatelessWidget {
               )
             else
               avatar,
-            if (thread.isOnline && !thread.isGroup && !thread.isChannel)
+            if ((thread.isOnline || thread.isAway) &&
+                !thread.isGroup &&
+                !thread.isChannel)
               Positioned(
                 right: 1,
                 bottom: 1,
@@ -171,7 +173,9 @@ class TelegramChatListTile extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF34C759),
+                    color: thread.isOnline
+                        ? const Color(0xFF34C759)
+                        : const Color(0xFFF5A623),
                     shape: BoxShape.circle,
                     border: Border.all(color: colors.background, width: 2),
                   ),
@@ -186,16 +190,6 @@ class TelegramChatListTile extends StatelessWidget {
   Widget _buildTitleRow(AppColorsExtension colors) {
     return Row(
       children: [
-        if (thread.isChannel) ...[
-          Icon(LucideIcons.megaphone, size: 13.5, color: colors.questBlue),
-          const SizedBox(width: 4),
-        ] else if (thread.isGroup) ...[
-          Icon(LucideIcons.users, size: 13.5, color: colors.textMuted),
-          const SizedBox(width: 4),
-        ] else if (thread.isAiCoach) ...[
-          Icon(LucideIcons.sparkles, size: 13.5, color: colors.questBlue),
-          const SizedBox(width: 4),
-        ],
         Flexible(
           child: Text(
             thread.name,

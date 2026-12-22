@@ -21,6 +21,7 @@ class ChatMessageMetadata {
   final String? sharedProfileId;
   final String? sharedProfileName;
   final String? sharedProfileAvatar;
+  final String? gameInviteId;
 
   const ChatMessageMetadata({
     this.isHd = false,
@@ -38,6 +39,7 @@ class ChatMessageMetadata {
     this.sharedProfileId,
     this.sharedProfileName,
     this.sharedProfileAvatar,
+    this.gameInviteId,
   });
 
   static const ChatMessageMetadata empty = ChatMessageMetadata();
@@ -54,7 +56,8 @@ class ChatMessageMetadata {
       (waveform == null || waveform!.isEmpty) &&
       latitude == null &&
       longitude == null &&
-      (sharedProfileId == null || sharedProfileId!.isEmpty);
+      (sharedProfileId == null || sharedProfileId!.isEmpty) &&
+      (gameInviteId == null || gameInviteId!.isEmpty);
 
   ChatMessageMetadata copyWith({
     bool? isHd,
@@ -72,6 +75,7 @@ class ChatMessageMetadata {
     String? sharedProfileId,
     String? sharedProfileName,
     String? sharedProfileAvatar,
+    String? gameInviteId,
   }) {
     return ChatMessageMetadata(
       isHd: isHd ?? this.isHd,
@@ -89,6 +93,7 @@ class ChatMessageMetadata {
       sharedProfileId: sharedProfileId ?? this.sharedProfileId,
       sharedProfileName: sharedProfileName ?? this.sharedProfileName,
       sharedProfileAvatar: sharedProfileAvatar ?? this.sharedProfileAvatar,
+      gameInviteId: gameInviteId ?? this.gameInviteId,
     );
   }
 
@@ -121,6 +126,9 @@ class ChatMessageMetadata {
     }
     if (sharedProfileAvatar != null && sharedProfileAvatar!.isNotEmpty) {
       map['shared_profile_avatar'] = sharedProfileAvatar;
+    }
+    if (gameInviteId != null && gameInviteId!.isNotEmpty) {
+      map['game_invite_id'] = gameInviteId;
     }
     return map;
   }
@@ -158,6 +166,7 @@ class ChatMessageMetadata {
       sharedProfileId: map['shared_profile_id'] as String?,
       sharedProfileName: map['shared_profile_name'] as String?,
       sharedProfileAvatar: map['shared_profile_avatar'] as String?,
+      gameInviteId: map['game_invite_id'] as String?,
     );
   }
 

@@ -1,5 +1,5 @@
 # 11. Database Schema Reference
-_Last Modified: 2026-12-20_
+_Last Modified: 2026-12-22_
 
 ## The Schema Rule
 When interacting with the database from Dart or Edge Functions, **only use what has already been created in the Supabase schema migrations**. Supabase accepts what is defined in its tables. Our schemas feature a mix of `camelCase` (e.g. `createdAt`) and `snake_case` (e.g. `avatar_url`). Do not attempt to enforce a single naming convention in Dart; use the exact column names as defined in the DB.
@@ -9,7 +9,7 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 **Decision:** We standardize strictly on **`avatar_url`** in Dart when reading/writing from `profiles` because this matches the expectation of the Supabase edge functions (e.g. `get-feed`, `like-video`, `update-profile`). Do not use `avatarUrl` in Supabase inserts/updates.
 
 ## Caching Layer Assignment
-- **SharedPreferences** (`local_storage_service.dart`): Lightweight scalar settings, UI preferences, global/per-chat Gallery visibility, push throttle state, and migration flags.
+- **SharedPreferences** (`local_storage_service.dart`): Lightweight settings and UI preferences, global/per-chat Gallery visibility, push throttle state, migration flags, Tic-Tac-Toe state/history, and the anonymous inbox's local snapshot.
 - **Drift / SQLite (`queststore.db`, WAL + FTS5)** (`quest_database.dart` + `local_database_service.dart`): All structured local data (retired stalled Hive/Isar):
   - `chat_rooms` — ChatRoom metadata with reactive `.watch()` streams
   - `chat_messages` + `chat_messages_fts` (FTS5) — Indexed chat history, cursor pagination, and instant full-text keyword search
@@ -29,6 +29,12 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 ## Supabase Realtime
 - **Chat**: Channel name `chat_messages_for_$userId`, listening to `INSERT` on `chat_messages` in `public` schema.
 - **Stage (Audio Rooms)**: Broadcast channel `stage_$stageId` for `stage_reaction`, `stage_hand_raise`, and `stage_speaker_promotion`.
+- **Anonymous inbox**: Recipient-filtered `INSERT` changes on `public.anonymous_inbox_notes`; notes are persisted before the sender sees a success state.
+
+## Anonymous Inbox Notes (`20261222000000_mini_game_pipelines.sql`)
+- **`public.anonymous_inbox_notes`** stores `id`, `recipient_id`, `body` (1–500 trimmed characters), and `created_at`; sender identity is not stored. The app fetches the latest 100 notes and keeps a local snapshot.
+- **RLS** allows authenticated non-guests to read only their own notes. Direct table writes are revoked.
+- **`send_anonymous_inbox_note(p_recipient_id, p_body)`** is an authenticated RPC that verifies the sender and recipient share a direct chat before inserting.
 
 ## Unified Two-Tier Comments (`20261218000000_unified_comments_system.sql`)
 - **`public.comments`**: Shared across `video` (`video_id -> public.videos(id) ON DELETE CASCADE`) and `community_post` (`community_post_id -> public.community_posts(id) ON DELETE CASCADE`) with generated `target_id` and strict XOR `CHECK`. Enforces 2-tier max nesting (`enforce_two_tier_comment_nesting`), privileged column protection (`protect_comment_privileged_columns` allowing `pg_trigger_depth() > 1` / `app.bypass_comment_guard`), single-pin partial unique index, `is_locked` post enforcement in RLS, and atomic counter sync (`videos.comment_count`, `community_posts.comment_count`, `comments.reply_count`).

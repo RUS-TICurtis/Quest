@@ -7,8 +7,17 @@ import 'package:quest/features/interaction/messaging/data/models/scheduled_messa
 import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
 import 'chat_provider.dart';
 
+class ChatAvatarUploadException implements Exception {
+  const ChatAvatarUploadException();
+}
+
+class ChatAuthenticationException implements Exception {
+  const ChatAuthenticationException();
+}
+
 abstract class ChatRepository {
   Stream<List<ChatThread>> getThreadsStream();
+  void recordPresenceActivity();
   Future<void> sendMessage({
     required String threadId,
     required String text,

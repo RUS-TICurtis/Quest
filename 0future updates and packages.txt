@@ -10,6 +10,14 @@ flutter_story_presenter: ^1.0.7 - for stories
 
 story_view: ^0.16.6 - for stories
 
+fluttermoji: ^1.0.2 - for customisable avatr icon/image
+
+multiavatar: ^1.0.0 - improved auto avatar pipelining
+
+reactive_bloub: ^0.1.4 - mascot base for use to build on for cortex and mini games appearance
+
+chess: ^0.8.1 - chess minigame 
+
 smart_keyboard_insets: ^0.0.1 - Smooth UI transitions - No more janky or laggy list scrolling when keyboard opens/closes
 
 text_editor: ^0.7.0 - image and video overlaying caption text font type edotor

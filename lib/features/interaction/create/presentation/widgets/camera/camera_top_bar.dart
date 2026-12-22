@@ -7,6 +7,7 @@ class CameraTopBar extends StatelessWidget {
   final String recordingText;
   final String? selectedSoundTitle;
   final VoidCallback onShowSoundPicker;
+  final bool isPostEditor;
 
   const CameraTopBar({
     super.key,
@@ -15,6 +16,7 @@ class CameraTopBar extends StatelessWidget {
     required this.recordingText,
     required this.selectedSoundTitle,
     required this.onShowSoundPicker,
+    this.isPostEditor = false,
   });
 
   @override
@@ -23,7 +25,10 @@ class CameraTopBar extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: EdgeInsets.symmetric(
+            horizontal: isPostEditor ? 26 : 16,
+            vertical: isPostEditor ? 18 : 8,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -76,7 +81,7 @@ class CameraTopBar extends StatelessWidget {
                     ],
                   ),
                 )
-              else
+              else if (!isPostEditor)
                 GestureDetector(
                   onTap: onShowSoundPicker,
                   child: Container(
@@ -107,8 +112,9 @@ class CameraTopBar extends StatelessWidget {
                   ),
                 ),
 
-              // Spacer to keep center pill truly centered
-              const SizedBox(width: 40),
+              if (!isPostEditor)
+                // Spacer to keep center pill truly centered
+                const SizedBox(width: 40),
             ],
           ),
         ),

@@ -38,7 +38,9 @@ class ContainerAvatarPicker extends StatelessWidget {
 
       String finalPath = file.path;
       // Crop to 1:1 circle on supported platforms (Android, iOS, Web).
-      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+      if (kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS) {
         if (!context.mounted) return;
         final colors = context.colors;
         try {
@@ -63,6 +65,7 @@ class ContainerAvatarPicker extends StatelessWidget {
                 aspectRatioLockEnabled: true,
                 resetAspectRatioEnabled: false,
               ),
+              WebUiSettings(context: context),
             ],
           );
           if (cropped == null) return; // User canceled cropping
@@ -78,7 +81,7 @@ class ContainerAvatarPicker extends StatelessWidget {
       debugPrint('[ContainerAvatarPicker] pickImage error: $e');
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not pick image: $e')),
+          const SnackBar(content: Text("Couldn't choose photo. Try again.")),
         );
       }
     }
@@ -162,15 +165,33 @@ class ContainerAvatarPicker extends StatelessWidget {
                 color: hasImage ? tint : colors.border,
                 width: hasImage ? 1.5 : 1.2,
               ),
-              image: hasImage
-                  ? DecorationImage(
-                      image: FileImage(File(localImagePath!)),
-                      fit: BoxFit.cover,
-                    )
-                  : null,
             ),
             child: hasImage
-                ? null
+                ? ClipOval(
+                    child: kIsWeb
+                        ? Image.network(
+                            localImagePath!,
+                            width: size,
+                            height: size,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              fallbackIcon,
+                              color: tint,
+                              size: size * 0.42,
+                            ),
+                          )
+                        : Image.file(
+                            File(localImagePath!),
+                            width: size,
+                            height: size,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              fallbackIcon,
+                              color: tint,
+                              size: size * 0.42,
+                            ),
+                          ),
+                  )
                 : Icon(
                     fallbackIcon,
                     color: tint,

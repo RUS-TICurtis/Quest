@@ -41,7 +41,8 @@ dependencies:
   google_fonts: ^8.2.0
   cached_network_image: ^3.4.1
   flutter_cache_manager: ^3.4.1
-  nimble_story_designer: ^1.0.13
+  nimble_story_designer:
+    path: packages/nimble_story_designer
   provider: ^6.1.6
   intl: ^0.20.3
   flutter_dotenv: ^5.1.0
@@ -127,6 +128,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - .env
+    - assets/images/cortex_mascot.png
   #   - images/a_dot_ham.jpeg
 
   # An image asset can refer to one or more resolution-specific "variants", see

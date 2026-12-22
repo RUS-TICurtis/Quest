@@ -22,12 +22,14 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     final prefs = await SharedPreferences.getInstance();
     final storage = LocalStorageService(prefs);
+    final notifications = AppNotificationService();
+    await notifications.initializeForBackground();
     final processor = PushNotificationProcessor(
       localStorage: storage,
       getCurrentUserId: () =>
           storage.getString(LocalStorageService.keyPushLastUserId) ??
           storage.getString(LocalStorageService.keyProfileUserId),
-      cancelChatNotification: AppNotificationService().cancelChatNotification,
+      cancelChatNotification: notifications.cancelChatNotification,
       setThreadMutedLocally: (roomId, muted) =>
           storage.setThreadMuted(roomId, muted),
     );
@@ -119,7 +121,6 @@ class PushDeviceService {
   StreamSubscription<RemoteMessage>? _onMessageSub;
   StreamSubscription<RemoteMessage>? _onMessageOpenedSub;
   String? _boundUserId;
-  String? _pendingInitialRoute;
   bool _initialMessageChecked = false;
   bool _disposed = false;
   int _sessionGeneration = 0;
@@ -278,6 +279,16 @@ class PushDeviceService {
       }
     }
 
+    // Also delete the local FCM token so background pushes stop even if the
+    // server RPC failed while offline.
+    if (isFcmPlatformSupported && Firebase.apps.isNotEmpty) {
+      try {
+        await FirebaseMessaging.instance.deleteToken();
+      } catch (e) {
+        debugPrint('[PushDeviceService] deleteToken failed: $e');
+      }
+    }
+
     await _localStorage.clearPushRegistrationState();
     await _cancelSubscriptions();
     _boundUserId = null;
@@ -293,8 +304,8 @@ class PushDeviceService {
     if (_boundUserId == userId) return;
     if (!isFcmPlatformSupported || Firebase.apps.isEmpty) return;
 
+    final generation = _sessionGeneration;
     await _cancelSubscriptions();
-    _boundUserId = userId;
 
     try {
       final messaging = FirebaseMessaging.instance;
@@ -303,41 +314,47 @@ class PushDeviceService {
         badge: true,
         sound: true,
       );
+      if (_disposed || generation != _sessionGeneration) return;
+
+      // Suppress native OS foreground banners on iOS/macOS because onMessage
+      // routes foreground alerts through PushNotificationProcessor.
       await messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
+        alert: false,
         badge: true,
-        sound: true,
+        sound: false,
       );
+      if (_disposed || generation != _sessionGeneration) return;
+
+      _boundUserId = userId;
 
       _tokenRefreshSub = messaging.onTokenRefresh.listen((newToken) async {
+        if (_disposed || generation != _sessionGeneration) return;
         if (newToken.trim().isEmpty) return;
         await registerDeviceIfNeeded(userId: userId, force: true);
       });
 
       _onMessageSub = FirebaseMessaging.onMessage.listen((message) async {
+        if (_disposed || generation != _sessionGeneration) return;
         final payload = _payloadFromMessage(message);
         await _processor?.process(payload);
       });
 
       _onMessageOpenedSub =
           FirebaseMessaging.onMessageOpenedApp.listen((message) async {
+        if (_disposed || generation != _sessionGeneration) return;
         final route = await _resolveTapRouteFromMessage(message);
-        if (route != null && !_tapRouteController.isClosed) {
+        if (route != null && !_disposed && !_tapRouteController.isClosed) {
           _tapRouteController.add(route);
         }
       });
     } catch (e) {
+      _boundUserId = null;
       debugPrint('[PushDeviceService] Failed to bind FCM listeners: $e');
     }
   }
 
   /// Checks any cold-start FCM message once and returns its resolved route.
   Future<String?> consumeInitialMessageRoute() async {
-    if (_pendingInitialRoute != null) {
-      final route = _pendingInitialRoute;
-      _pendingInitialRoute = null;
-      return route;
-    }
     if (_initialMessageChecked ||
         !isFcmPlatformSupported ||
         Firebase.apps.isEmpty) {
@@ -346,7 +363,7 @@ class PushDeviceService {
     _initialMessageChecked = true;
     try {
       final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-      if (initialMessage == null) return null;
+      if (_disposed || initialMessage == null) return null;
       return await _resolveTapRouteFromMessage(initialMessage);
     } catch (e) {
       debugPrint('[PushDeviceService] getInitialMessage failed: $e');

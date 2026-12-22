@@ -250,7 +250,7 @@ class AppNotificationService {
   Future<void> showUploadComplete({bool usedFallback = false}) async {
     if (kIsWeb) return;
     final body = usedFallback
-        ? 'Your video is live! (Cloudinary backup)'
+        ? 'Your video is live!'
         : 'Your video is ready on Quest!';
     if (defaultTargetPlatform == TargetPlatform.windows) {
       await showWindowsToast(title: 'Upload Complete', body: body);
@@ -303,6 +303,29 @@ class AppNotificationService {
 
   // ─── Chat Notifications ───────────────────────────────────────────────────
 
+  /// Minimal initialization for headless background isolates (no permission
+  /// prompts or launch-details lookups) so silent pushes can cancel alerts.
+  Future<void> initializeForBackground() async {
+    if (_initialized ||
+        kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const darwinInit = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+    const initSettings = InitializationSettings(
+      android: androidInit,
+      iOS: darwinInit,
+      macOS: darwinInit,
+    );
+    await _plugin.initialize(initSettings);
+    _initialized = true;
+  }
+
   /// Dispatches a chat message notification (mobile system tray, Windows
   /// Notification Area toast, and in-app banner stream).
   Future<void> showChatMessage({
@@ -330,7 +353,9 @@ class AppNotificationService {
 
     if (!_initialized) return;
     final notifId = roomId != null ? (roomId.hashCode & 0x7fffffff) : chatId;
-    const details = NotificationDetails(
+    final tag = roomId != null ? 'room_$roomId' : null;
+    final groupKey = roomId != null ? 'chat_$roomId' : null;
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _chatChannelId,
         'Messages',
@@ -338,16 +363,20 @@ class AppNotificationService {
         importance: Importance.high,
         priority: Priority.high,
         icon: '@mipmap/ic_launcher',
+        tag: tag,
+        groupKey: groupKey,
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
+        threadIdentifier: roomId,
       ),
       macOS: DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
+        threadIdentifier: roomId,
       ),
     );
     final resolvedPayload =
@@ -366,7 +395,8 @@ class AppNotificationService {
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows || !_initialized) {
       return;
     }
-    await _plugin.cancel(roomId.hashCode & 0x7fffffff);
+    await _plugin.cancel(roomId.hashCode & 0x7fffffff, tag: 'room_$roomId');
+    await _plugin.cancel(0, tag: 'room_$roomId');
   }
 
   // ─── General Notifications ────────────────────────────────────────────────

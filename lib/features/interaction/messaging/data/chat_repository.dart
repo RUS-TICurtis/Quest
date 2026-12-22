@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
@@ -38,6 +40,17 @@ class SupabaseChatRepository implements ChatRepository {
 
   RealtimeChannel? _realtimeChannel;
   RealtimeChannel? _roomChannel;
+  RealtimeChannel? _userPresenceChannel;
+  AppLifecycleListener? _appLifecycleListener;
+  Timer? _presenceIdleTimer;
+  Timer? _presenceHeartbeatTimer;
+  Timer? _presenceExpiryTimer;
+  String? _presenceUserId;
+  String? _localPresenceStatus;
+  bool _presenceSubscribed = false;
+  bool _globalPresenceSynced = false;
+  final Map<String, String> _presenceStatusByUser = {};
+  final Map<String, DateTime> _presenceUpdatedAtByUser = {};
   String? _activeRoomId;
   StreamController<List<ChatThread>>? _activeController;
   final StreamController<Map<String, bool>> _typingController =
@@ -74,8 +87,13 @@ class SupabaseChatRepository implements ChatRepository {
   void dispose() {
     _syncDebounce?.cancel();
     _connectivitySub?.cancel();
+    _presenceIdleTimer?.cancel();
+    _presenceHeartbeatTimer?.cancel();
+    _presenceExpiryTimer?.cancel();
+    _appLifecycleListener?.dispose();
     _realtimeChannel?.unsubscribe();
     _roomChannel?.unsubscribe();
+    _userPresenceChannel?.unsubscribe();
     _typingController.close();
     _activeController?.close();
   }
@@ -91,6 +109,7 @@ class SupabaseChatRepository implements ChatRepository {
     final userId = _supabase.auth.currentUser?.id ?? 'me';
 
     if (userId != 'me') {
+      unawaited(_ensureGlobalPresence(userId));
       _syncThreads(userId);
 
       // Flush pending outbox messages automatically on network reconnection
@@ -182,6 +201,159 @@ class SupabaseChatRepository implements ChatRepository {
     }
   }
 
+  @override
+  void recordPresenceActivity() {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || userId != _presenceUserId) return;
+    _presenceIdleTimer?.cancel();
+    unawaited(_setPresenceStatus('online'));
+    _presenceIdleTimer = Timer(
+      const Duration(minutes: 5),
+      () => unawaited(_setPresenceStatus('away')),
+    );
+  }
+
+  Future<void> _ensureGlobalPresence(String userId) async {
+    if (_presenceUserId == userId && _userPresenceChannel != null) return;
+    _presenceIdleTimer?.cancel();
+    _presenceUserId = userId;
+    _localPresenceStatus = null;
+    _presenceSubscribed = false;
+    _globalPresenceSynced = false;
+    _presenceStatusByUser.clear();
+    _presenceUpdatedAtByUser.clear();
+    _appLifecycleListener ??= AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.resumed) {
+          recordPresenceActivity();
+        } else {
+          _presenceIdleTimer?.cancel();
+          unawaited(_setPresenceStatus('away'));
+        }
+      },
+    );
+    final previous = _userPresenceChannel;
+    if (previous != null) {
+      unawaited(_supabase.removeChannel(previous));
+    }
+
+    final channel = _supabase.channel('user_presence_for_$userId');
+    _userPresenceChannel = channel;
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'user_presence',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final id = payload.oldRecord['user_id']?.toString();
+              if (id != null) {
+                _presenceStatusByUser.remove(id);
+                _presenceUpdatedAtByUser.remove(id);
+              }
+            } else {
+              _applyPresenceRecord(payload.newRecord);
+            }
+            _notifyLocalChange(userId);
+        })
+        .subscribe((status, _) {
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            _presenceSubscribed = true;
+            recordPresenceActivity();
+            unawaited(_loadFriendPresence(userId));
+            _presenceHeartbeatTimer?.cancel();
+            _presenceHeartbeatTimer = Timer.periodic(
+              const Duration(seconds: 30),
+              (_) {
+                if (_localPresenceStatus == 'online') {
+                  unawaited(_setPresenceStatus('online', force: true));
+                }
+              },
+            );
+            _presenceExpiryTimer?.cancel();
+            _presenceExpiryTimer = Timer.periodic(
+              const Duration(seconds: 30),
+              (_) => _expireStalePresence(userId),
+            );
+          }
+        });
+  }
+
+  Future<void> _loadFriendPresence(String userId) async {
+    try {
+      final rows = await _supabase
+          .from('user_presence')
+          .select('user_id, status, updated_at');
+      _presenceStatusByUser.clear();
+      _presenceUpdatedAtByUser.clear();
+      for (final row in rows) {
+        _applyPresenceRecord(row);
+      }
+      _globalPresenceSynced = true;
+      _notifyLocalChange(userId);
+    } catch (error) {
+      debugPrint('[ChatRepository] Presence load failed: $error');
+    }
+  }
+
+  void _applyPresenceRecord(Map<String, dynamic> row) {
+    final id = row['user_id']?.toString();
+    final status = row['status']?.toString();
+    final updatedAt = DateTime.tryParse(row['updated_at']?.toString() ?? '');
+    if (id == null ||
+        id.isEmpty ||
+        status == null ||
+        (status != 'online' && status != 'away') ||
+        updatedAt == null) {
+      return;
+    }
+    final age = DateTime.now().toUtc().difference(updatedAt.toUtc());
+    final maxAge = status == 'online'
+        ? const Duration(seconds: 90)
+        : const Duration(minutes: 30);
+    if (age > maxAge) {
+      _presenceStatusByUser.remove(id);
+      _presenceUpdatedAtByUser.remove(id);
+      return;
+    }
+    _presenceStatusByUser[id] = status;
+    _presenceUpdatedAtByUser[id] = updatedAt;
+  }
+
+  void _expireStalePresence(String userId) {
+    final now = DateTime.now().toUtc();
+    final expiredIds = <String>[];
+    for (final entry in _presenceStatusByUser.entries) {
+      final updatedAt = _presenceUpdatedAtByUser[entry.key];
+      if (updatedAt == null) continue;
+      final maxAge = entry.value == 'online'
+          ? const Duration(seconds: 90)
+          : const Duration(minutes: 30);
+      if (now.difference(updatedAt.toUtc()) > maxAge) expiredIds.add(entry.key);
+    }
+    if (expiredIds.isEmpty) return;
+    for (final id in expiredIds) {
+      _presenceStatusByUser.remove(id);
+      _presenceUpdatedAtByUser.remove(id);
+    }
+    _notifyLocalChange(userId);
+  }
+
+  Future<void> _setPresenceStatus(String status, {bool force = false}) async {
+    final channel = _userPresenceChannel;
+    if (!_presenceSubscribed || channel == null) return;
+    if (!force && _localPresenceStatus == status) return;
+    try {
+      await _supabase.rpc(
+        'set_user_presence',
+        params: {'p_status': status},
+      );
+      _localPresenceStatus = status;
+    } catch (error) {
+      debugPrint('[ChatRepository] Presence update failed: $error');
+    }
+  }
+
   static String _formatMessageTime(String raw) {
     final dt = DateTime.tryParse(raw)?.toLocal();
     if (dt == null) return raw;
@@ -248,7 +420,7 @@ class SupabaseChatRepository implements ChatRepository {
       final welcomeTime = _formatMessageTime(now.toIso8601String());
       _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
-          name: 'Cortex AI Guide',
+          name: 'Cortex - AI Guide',
           lastMessageText: 'I am Cortex, your personal guide and coach.',
           lastMessageTime: welcomeTime,
           unreadCount: 0,
@@ -499,40 +671,25 @@ class SupabaseChatRepository implements ChatRepository {
 
       final isArchived =
           localRoom.isArchived || archivedSet.contains(localRoom.roomId);
-      final isPeerOnline = _peerPresentByRoom[localRoom.roomId] == true;
-      DateTime? peerLastActive = _peerLastReadByRoom[localRoom.roomId];
-      final lastPeerMsgTime = messages
-          .where((m) => !m.isMe && m.sentAt != null)
-          .lastOrNull
-          ?.sentAt;
-      if (lastPeerMsgTime != null &&
-          (peerLastActive == null || lastPeerMsgTime.isAfter(peerLastActive))) {
-        peerLastActive = lastPeerMsgTime;
-      }
-      String? peerAwayText;
-      if (!isPeerOnline && !localRoom.isAiCoach && !isGroup && !isChannel) {
-        if (peerLastActive != null) {
-          final diff = DateTime.now().difference(peerLastActive.toLocal());
-          if (diff.inMinutes < 1) {
-            peerAwayText = 'away · just now';
-          } else if (diff.inMinutes < 60) {
-            peerAwayText = 'away · ${diff.inMinutes}m';
-          } else if (diff.inHours < 24) {
-            peerAwayText = 'away · ${diff.inHours}h';
-          } else if (diff.inDays < 7) {
-            peerAwayText = 'last seen ${diff.inDays}d ago';
-          } else {
-            peerAwayText = 'last seen recently';
-          }
-        } else {
-          peerAwayText = 'away';
-        }
-      }
+      final peerId = localRoom.otherUserId;
+      final globalStatus =
+          peerId == null ? null : _presenceStatusByUser[peerId];
+      final hasPresence = _globalPresenceSynced &&
+          !localRoom.isAiCoach &&
+          !isGroup &&
+          !isChannel;
+      final isPeerOnline = hasPresence
+          ? globalStatus == 'online'
+          : _peerPresentByRoom[localRoom.roomId] == true;
+      final isPeerAway = hasPresence && globalStatus == 'away';
+      final peerAwayText = isPeerAway
+          ? 'away'
+          : (hasPresence && !isPeerOnline ? 'offline' : null);
 
       threads.add(
         ChatThread(
           id: localRoom.roomId,
-          title: displayName,
+          title: localRoom.isAiCoach ? 'Cortex - AI Guide' : displayName,
           subtitle: effectiveSubtitle,
           time: effectiveTime,
           unread: isMarkedUnread ? (localRoom.unreadCount > 0 ? localRoom.unreadCount : 1) : localRoom.unreadCount,
@@ -544,6 +701,7 @@ class SupabaseChatRepository implements ChatRepository {
           isGroup: isGroup,
           isChannel: isChannel,
           isOnline: isPeerOnline,
+          isAway: isPeerAway,
           lastSeenText: peerAwayText,
           memberCount: localRoom.memberCount,
           userHandle: userHandle,
@@ -891,6 +1049,9 @@ class SupabaseChatRepository implements ChatRepository {
       r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
     ).hasMatch(roomId);
     if (!isUuid) {
+      if (_localDb.getChatRoom(roomId) != null) {
+        throw StateError('This conversation has not been created online');
+      }
       targetRoomId = await getOrCreateRoomForUser(roomId);
     }
 
@@ -920,7 +1081,8 @@ class SupabaseChatRepository implements ChatRepository {
         return data['message']['id'] as String;
       }
       return null;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[ChatRepository] send-message edge function failed, falling back to direct insert: $e');
       final inserted = await _supabase
           .from('chat_messages')
           .insert({
@@ -1306,7 +1468,7 @@ class SupabaseChatRepository implements ChatRepository {
       final timeStr = _formatMessageTime(now.toIso8601String());
       await _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
-          name: 'Cortex AI Guide',
+          name: 'Cortex - AI Guide',
           lastMessageText: res.reply,
           lastMessageTime: timeStr,
           unreadCount: 0,
@@ -1566,7 +1728,11 @@ class SupabaseChatRepository implements ChatRepository {
     required List<String> memberUserIds,
     String? avatarUrl,
   }) async {
-    final currentUserId = _supabase.auth.currentUser?.id;
+    final currentUser = _supabase.auth.currentUser;
+    if (currentUser == null || currentUser.isAnonymous) {
+      throw const ChatAuthenticationException();
+    }
+    final currentUserId = currentUser.id;
     final now = DateTime.now();
     final timeStr =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -1587,8 +1753,6 @@ class SupabaseChatRepository implements ChatRepository {
       ),
     );
 
-    if (currentUserId == null) return tempRoomId;
-
     try {
       // 2. Insert into chat_rooms (with minimal-column fallback if schema differs)
       Map<String, dynamic> roomData;
@@ -1608,32 +1772,47 @@ class SupabaseChatRepository implements ChatRepository {
       } catch (_) {
         roomData = await _supabase
             .from('chat_rooms')
-            .insert({'name': name})
+            .insert({'name': name, 'isGroup': true})
             .select()
             .single();
       }
 
       final newRoomId = roomData['id'] as String;
 
-      // 3. Add all participants (creator gets 'creator' role; fallback if column not migrated yet)
+      // 3. Add creator FIRST so RLS is_chat_participant(roomId) passes when
+      // inserting the remaining members in a separate statement.
       final allMembers = {currentUserId, ...memberUserIds};
-      final participantRowsWithRole = allMembers
-          .map((uid) => {
-                'roomId': newRoomId,
-                'userId': uid,
-                'role': uid == currentUserId ? 'creator' : 'member',
-              })
-          .toList();
+      final otherMembers = allMembers.where((uid) => uid != currentUserId).toList();
 
       try {
-        await _supabase
-            .from('chat_participants')
-            .insert(participantRowsWithRole);
+        await _supabase.from('chat_participants').insert({
+          'roomId': newRoomId,
+          'userId': currentUserId,
+          'role': 'creator',
+        });
       } catch (_) {
-        final fallbackRows = allMembers
-            .map((uid) => {'roomId': newRoomId, 'userId': uid})
+        await _supabase.from('chat_participants').insert({
+          'roomId': newRoomId,
+          'userId': currentUserId,
+        });
+      }
+
+      if (otherMembers.isNotEmpty) {
+        final otherRowsWithRole = otherMembers
+            .map((uid) => {
+                  'roomId': newRoomId,
+                  'userId': uid,
+                  'role': 'member',
+                })
             .toList();
-        await _supabase.from('chat_participants').insert(fallbackRows);
+        try {
+          await _supabase.from('chat_participants').insert(otherRowsWithRole);
+        } catch (_) {
+          final fallbackRows = otherMembers
+              .map((uid) => {'roomId': newRoomId, 'userId': uid})
+              .toList();
+          await _supabase.from('chat_participants').insert(fallbackRows);
+        }
       }
 
       // 4. Update local Drift DB with real UUID & avatarUrl, then notify UI
@@ -1656,8 +1835,9 @@ class SupabaseChatRepository implements ChatRepository {
       return newRoomId;
     } catch (e) {
       debugPrint('[ChatRepository] createGroupChat remote notice: $e');
+      await _localDb.deleteChatRoom(tempRoomId);
       _notifyLocalChange(currentUserId);
-      return tempRoomId;
+      rethrow;
     }
   }
 
@@ -1668,7 +1848,11 @@ class SupabaseChatRepository implements ChatRepository {
     String? description,
     String? avatarUrl,
   }) async {
-    final currentUserId = _supabase.auth.currentUser?.id;
+    final currentUser = _supabase.auth.currentUser;
+    if (currentUser == null || currentUser.isAnonymous) {
+      throw const ChatAuthenticationException();
+    }
+    final currentUserId = currentUser.id;
     final now = DateTime.now();
     final timeStr =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -1688,8 +1872,6 @@ class SupabaseChatRepository implements ChatRepository {
         currentUserRole: 'creator',
       ),
     );
-
-    if (currentUserId == null) return tempRoomId;
 
     try {
       final roomData = await _supabase
@@ -1741,7 +1923,9 @@ class SupabaseChatRepository implements ChatRepository {
       return newRoomId;
     } catch (e) {
       debugPrint('[ChatRepository] createChannel remote notice: $e');
-      return tempRoomId;
+      await _localDb.deleteChatRoom(tempRoomId);
+      _notifyLocalChange(currentUserId);
+      rethrow;
     }
   }
 
@@ -1774,13 +1958,20 @@ class SupabaseChatRepository implements ChatRepository {
 
   @override
   Future<String?> uploadContainerAvatar(String localPath) async {
-    final file = File(localPath);
-    if (!await file.exists()) return null;
+    final imageFile = XFile(localPath);
+    final Uint8List bytes;
+    try {
+      bytes = await imageFile.readAsBytes();
+    } catch (e) {
+      debugPrint('[ChatRepository] Could not read container avatar: $e');
+      return null;
+    }
+    if (bytes.isEmpty) return null;
 
     // 1. Prefer Quest's signed Cloudinary uploader (avoids Supabase Storage RLS issues).
     try {
       final cloudUrl = await CloudinaryService(supabase: _supabase)
-          .uploadMedia(file, isVideo: false);
+          .uploadMediaBytes(bytes, filename: imageFile.name);
       if (cloudUrl != null && cloudUrl.isNotEmpty) {
         return cloudUrl;
       }
@@ -1791,14 +1982,14 @@ class SupabaseChatRepository implements ChatRepository {
     // 2. Fallback to Supabase Storage 'gallery' bucket.
     try {
       final userId = _supabase.auth.currentUser?.id ?? 'anon';
-      final ext = localPath.split('.').last.toLowerCase();
-      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final ext = imageFile.name.split('.').last.toLowerCase();
+      final safeExt = ext == 'png' || ext == 'webp' ? ext : 'jpg';
       final objectPath =
           'chat_avatars/${userId}_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
 
-      await _supabase.storage.from('gallery').upload(
+      await _supabase.storage.from('gallery').uploadBinary(
             objectPath,
-            file,
+            bytes,
             fileOptions: FileOptions(
               contentType: safeExt == 'png'
                   ? 'image/png'
@@ -1815,7 +2006,11 @@ class SupabaseChatRepository implements ChatRepository {
 
   @override
   Future<String> createContainer(ContainerCreationConfig config) async {
-    final currentUserId = _supabase.auth.currentUser?.id;
+    final currentUser = _supabase.auth.currentUser;
+    if (currentUser == null || currentUser.isAnonymous) {
+      throw const ChatAuthenticationException();
+    }
+    final currentUserId = currentUser.id;
     final now = DateTime.now();
     final timeStr =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -1825,22 +2020,9 @@ class SupabaseChatRepository implements ChatRepository {
         config.avatarLocalPath != null &&
         config.avatarLocalPath!.isNotEmpty) {
       uploadedAvatarUrl = await uploadContainerAvatar(config.avatarLocalPath!);
-    }
-
-    if (currentUserId == null) {
-      if (config.type == ContainerType.channel) {
-        return createChannel(
-          name: config.title,
-          handle: config.handle ?? '',
-          description: config.description,
-          avatarUrl: uploadedAvatarUrl,
-        );
+      if (uploadedAvatarUrl == null || uploadedAvatarUrl.isEmpty) {
+        throw const ChatAvatarUploadException();
       }
-      return createGroupChat(
-        name: config.title,
-        memberUserIds: config.initialMemberIds,
-        avatarUrl: uploadedAvatarUrl,
-      );
     }
 
     try {
@@ -2303,7 +2485,7 @@ class SupabaseChatRepository implements ChatRepository {
       final welcomeTime = _formatMessageTime(now.toIso8601String());
       await _localDb.putChatRoom(LocalChatRoom(
           roomId: 'ai_coach',
-          name: 'Cortex AI Guide',
+          name: 'Cortex - AI Guide',
           lastMessageText: 'I am Cortex, your personal guide and coach.',
           lastMessageTime: welcomeTime,
           unreadCount: 0,
@@ -3194,7 +3376,7 @@ class SupabaseChatRepository implements ChatRepository {
     await _localDb.putChatRoom(
       LocalChatRoom(
         roomId: 'ai_coach',
-        name: 'Cortex AI Guide',
+        name: 'Cortex - AI Guide',
         lastMessageText: last.text,
         lastMessageTime: _formatMessageTime(last.createdAt),
         unreadCount: 0,

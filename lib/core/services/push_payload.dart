@@ -30,6 +30,7 @@ enum PushNotificationType {
   messageMuted('MESSAGE_MUTED'),
   sessionRevoke('SESSION_REVOKE'),
   phoneCallRequest('PHONE_CALL_REQUEST'),
+  gameInvite('GAME_INVITE'),
   messageAnnouncement('MESSAGE_ANNOUNCEMENT'),
   unknown('UNKNOWN');
 
@@ -45,6 +46,7 @@ enum PushNotificationType {
         return true;
       case PushNotificationType.messageNew:
       case PushNotificationType.phoneCallRequest:
+      case PushNotificationType.gameInvite:
       case PushNotificationType.messageAnnouncement:
       case PushNotificationType.unknown:
         return false;
@@ -237,6 +239,8 @@ class PushPayload {
         return null;
       case PushNotificationType.messageAnnouncement:
         return '/notifications';
+      case PushNotificationType.gameInvite:
+        return '/notifications';
       case PushNotificationType.messageDeleted:
       case PushNotificationType.readHistory:
       case PushNotificationType.messageMuted:
@@ -283,6 +287,12 @@ class PushTemplateFormatter {
         final isVideo = payload.callType?.toLowerCase() == 'video';
         final body = isVideo ? 'Incoming video call' : 'Incoming voice call';
         return (title: title, body: body);
+
+      case PushNotificationType.gameInvite:
+        return (
+          title: payload.title ?? 'Game invite',
+          body: payload.body ?? 'A friend invited you to play',
+        );
 
       case PushNotificationType.messageAnnouncement:
         final title = payload.title ?? 'Quest Announcement';

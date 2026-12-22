@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -10,18 +11,21 @@ import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/explore/presentation/games/online_game_invite_sheet.dart';
+import 'package:quest/features/interaction/explore/presentation/games/game_realtime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum _PromptKind { truth, dare }
 
 class TruthOrDareScreen extends ConsumerStatefulWidget {
   final String? onlineSessionId;
+  final String? inviteId;
   final String? peerUserId;
   final String? peerName;
 
   const TruthOrDareScreen({
     super.key,
     this.onlineSessionId,
+    this.inviteId,
     this.peerUserId,
     this.peerName,
   });
@@ -56,7 +60,12 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
   final TextEditingController _customController = TextEditingController();
   RealtimeChannel? _channel;
   bool _peerJoined = false;
+  bool _isConnected = false;
+  bool _isBroadcasting = false;
+  bool _roundCompleted = false;
+  bool _inviteCompletionSent = false;
   int _roundsCompleted = 0;
+  Timer? _joinAnnouncementTimer;
 
   @override
   void initState() {
@@ -74,14 +83,23 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
         .onBroadcast(
           event: 'prompt',
           callback: (payload) {
-            final text = payload['text']?.toString();
+            final text = payload['text']?.toString().trim();
             final kindStr = payload['kind']?.toString();
-            if (text == null || text.isEmpty || !mounted) return;
+            if (text == null ||
+                text.isEmpty ||
+                text.length > 280 ||
+                (kindStr != 'truth' && kindStr != 'dare') ||
+                !mounted) {
+              return;
+            }
             HapticFeedback.mediumImpact();
             setState(() {
               _peerJoined = true;
+              _joinAnnouncementTimer?.cancel();
+              _joinAnnouncementTimer = null;
               _kind = kindStr == 'dare' ? _PromptKind.dare : _PromptKind.truth;
               _currentPrompt = text;
+              _roundCompleted = false;
             });
           },
         )
@@ -89,20 +107,75 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
           event: 'joined',
           callback: (_) {
             if (mounted && !_peerJoined) {
-              setState(() => _peerJoined = true);
+              setState(() {
+                _peerJoined = true;
+                _joinAnnouncementTimer?.cancel();
+                _joinAnnouncementTimer = null;
+              });
             }
           },
         )
         .subscribe((status, _) {
-      if (status == RealtimeSubscribeStatus.subscribed) {
-        ch.sendBroadcastMessage(event: 'joined', payload: {});
+          if (!mounted) return;
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            setState(() => _isConnected = true);
+            _announceOnlineJoin();
+          } else if (status == RealtimeSubscribeStatus.channelError ||
+              status == RealtimeSubscribeStatus.timedOut ||
+              status == RealtimeSubscribeStatus.closed) {
+            setState(() => _isConnected = false);
+            _showMessage("Couldn't connect. Try again.");
+          }
+        });
+    _channel = ch;
+  }
+
+  void _announceOnlineJoin() {
+    Future<void> announce() async {
+      try {
+        await sendGameBroadcast(_channel, event: 'joined', payload: {});
+      } catch (error) {
+        debugPrint('[TruthOrDareScreen] Join notice error: $error');
+      }
+    }
+
+    unawaited(announce());
+    _joinAnnouncementTimer?.cancel();
+    _joinAnnouncementTimer = Timer.periodic(const Duration(seconds: 3), (
+      timer,
+    ) {
+      if (!mounted || _peerJoined) {
+        timer.cancel();
+        _joinAnnouncementTimer = null;
+      } else {
+        unawaited(announce());
       }
     });
-    _channel = ch;
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<bool> _broadcast({
+    required String event,
+    required Map<String, dynamic> payload,
+  }) async {
+    try {
+      await sendGameBroadcast(_channel, event: event, payload: payload);
+      return true;
+    } catch (error) {
+      debugPrint('[TruthOrDareScreen] Game update error: $error');
+      if (mounted) _showMessage("Couldn't send that. Try again.");
+      return false;
+    }
   }
 
   @override
   void dispose() {
+    _joinAnnouncementTimer?.cancel();
     if (_channel != null) {
       Supabase.instance.client.removeChannel(_channel!);
     }
@@ -110,49 +183,83 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
     super.dispose();
   }
 
-  void _draw(_PromptKind kind) {
+  Future<void> _draw(_PromptKind kind) async {
     HapticFeedback.mediumImpact();
     final pool = kind == _PromptKind.truth ? _truths : _dares;
     String next = pool[_rng.nextInt(pool.length)];
     if (pool.length > 1 && next == _currentPrompt) {
       next = pool[(pool.indexOf(next) + 1) % pool.length];
     }
-    _setAndBroadcastPrompt(kind, next);
+    await _setAndBroadcastPrompt(kind, next);
   }
 
-  void _sendCustomPrompt(_PromptKind kind) {
+  Future<void> _sendCustomPrompt(_PromptKind kind) async {
     final text = _customController.text.trim();
     if (text.isEmpty) return;
     HapticFeedback.mediumImpact();
-    _customController.clear();
-    FocusScope.of(context).unfocus();
-    _setAndBroadcastPrompt(kind, text);
-  }
-
-  void _setAndBroadcastPrompt(_PromptKind kind, String text) {
-    setState(() {
-      _kind = kind;
-      _currentPrompt = text;
-    });
-    if (widget.isOnlineMatch) {
-      _channel?.sendBroadcastMessage(
-        event: 'prompt',
-        payload: {'kind': kind.name, 'text': text},
-      );
+    final sent = await _setAndBroadcastPrompt(kind, text);
+    if (sent && mounted) {
+      _customController.clear();
+      FocusScope.of(context).unfocus();
     }
   }
 
+  Future<bool> _setAndBroadcastPrompt(_PromptKind kind, String text) async {
+    if (_isBroadcasting) return false;
+    if (widget.isOnlineMatch) {
+      if (!_peerJoined) {
+        _showMessage('Waiting for your friend.');
+        return false;
+      }
+      setState(() => _isBroadcasting = true);
+      final sent = await _broadcast(
+        event: 'prompt',
+        payload: {'kind': kind.name, 'text': text},
+      );
+      if (!sent || !mounted) {
+        if (mounted) setState(() => _isBroadcasting = false);
+        return false;
+      }
+    }
+    setState(() {
+      _kind = kind;
+      _currentPrompt = text;
+      _roundCompleted = false;
+      _isBroadcasting = false;
+    });
+    return true;
+  }
+
   void _completeRound() {
+    if (_roundCompleted) return;
+    if (widget.isOnlineMatch && !_peerJoined) {
+      _showMessage('Waiting for your friend.');
+      return;
+    }
     HapticFeedback.heavyImpact();
-    setState(() => _roundsCompleted++);
+    setState(() {
+      _roundsCompleted++;
+      _roundCompleted = true;
+    });
     ref.read(userProvider.notifier).addXp(10);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Round completed! +10 XP earned'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(milliseconds: 1200),
-      ),
-    );
+    _completeInvite();
+    _showMessage('Nice! +10 XP');
+  }
+
+  void _completeInvite() {
+    final inviteId = widget.inviteId;
+    if (inviteId == null || _inviteCompletionSent) return;
+    _inviteCompletionSent = true;
+    unawaited(() async {
+      try {
+        await Supabase.instance.client.rpc(
+          'complete_game_invite',
+          params: {'p_invite_id': inviteId},
+        );
+      } catch (error) {
+        debugPrint('[TruthOrDareScreen] Complete invite failed: $error');
+      }
+    }());
   }
 
   Future<void> _startLiveCall({required bool video}) async {
@@ -160,7 +267,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
     if (peerId == null || peerId.isEmpty) return;
     HapticFeedback.mediumImpact();
     try {
-      final session = await ref.read(callControllerProvider.notifier).startCall(
+      final session = await ref
+          .read(callControllerProvider.notifier)
+          .startCall(
             calleeId: peerId,
             callType: video ? CallType.video : CallType.audio,
           );
@@ -168,10 +277,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
         context.push('/call/${session.id}');
       }
     } catch (e) {
+      debugPrint('[TruthOrDareScreen] Call error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not start call: $e')),
-        );
+        _showMessage("Couldn't start the call. Try again.");
       }
     }
   }
@@ -179,8 +287,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final accent =
-        _kind == _PromptKind.truth ? colors.questBlue : colors.crimson;
+    final accent = _kind == _PromptKind.truth
+        ? colors.questBlue
+        : colors.crimson;
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -188,7 +297,7 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
         backgroundColor: colors.background,
         elevation: 0,
         title: Text(
-          widget.isOnlineMatch ? 'Truth or Dare Online' : 'Truth or Dare',
+          'Truth or Dare',
           style: TextStyle(
             color: colors.textPrimary,
             fontWeight: FontWeight.w800,
@@ -199,20 +308,23 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
               widget.peerUserId != null &&
               widget.peerUserId!.isNotEmpty) ...[
             IconButton(
-              tooltip: 'Voice Call',
+              tooltip: 'Voice call',
               icon: Icon(LucideIcons.phone, color: colors.questBlue, size: 19),
               onPressed: () => _startLiveCall(video: false),
             ),
             IconButton(
-              tooltip: 'Video Call',
+              tooltip: 'Video call',
               icon: Icon(LucideIcons.video, color: colors.questBlue, size: 20),
               onPressed: () => _startLiveCall(video: true),
             ),
           ] else
             IconButton(
-              tooltip: 'Play Online with Friend',
-              icon:
-                  Icon(LucideIcons.userPlus, color: colors.questBlue, size: 20),
+              tooltip: 'Play online',
+              icon: Icon(
+                LucideIcons.userPlus,
+                color: colors.questBlue,
+                size: 20,
+              ),
               onPressed: () => OnlineGameInviteSheet.show(
                 context,
                 gameTitle: 'Truth or Dare',
@@ -243,8 +355,10 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                       ),
                       child: Text(
                         _peerJoined
-                            ? 'Live with ${widget.peerName ?? "Friend"} • $_roundsCompleted rounds'
-                            : 'Waiting for ${widget.peerName ?? "Friend"}…',
+                            ? 'With ${widget.peerName ?? "Friend"} • $_roundsCompleted rounds'
+                            : _isConnected
+                            ? 'Waiting for ${widget.peerName ?? "Friend"}…'
+                            : 'Connecting…',
                         style: TextStyle(
                           color: _peerJoined
                               ? Colors.greenAccent
@@ -263,21 +377,7 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                   duration: const Duration(milliseconds: 220),
                   width: double.infinity,
                   padding: const EdgeInsets.all(26),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.65),
-                      width: 1.5,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accent.withValues(alpha: 0.16),
-                        blurRadius: 24,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
+                  decoration: BoxDecoration(color: colors.surface),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -322,9 +422,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        onPressed: _completeRound,
+                        onPressed: _roundCompleted ? null : _completeRound,
                         icon: const Icon(LucideIcons.sparkles, size: 15),
-                        label: const Text('Completed (+10 XP)'),
+                        label: Text(_roundCompleted ? 'Done' : 'Complete'),
                       ),
                     ],
                   ),
@@ -345,9 +445,15 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                   Expanded(
                     child: TextField(
                       controller: _customController,
-                      style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
+                      readOnly: _isBroadcasting,
+                      inputFormatters: [LengthLimitingTextInputFormatter(280)],
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                      ),
+                      onSubmitted: (_) => _sendCustomPrompt(_kind),
                       decoration: InputDecoration(
-                        hintText: 'Type your own Truth or Dare…',
+                        hintText: 'Write your own',
                         hintStyle: TextStyle(
                           color: colors.textMuted,
                           fontSize: 13,
@@ -358,7 +464,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _sendCustomPrompt(_PromptKind.truth),
+                    onPressed: _isBroadcasting
+                        ? null
+                        : () => _sendCustomPrompt(_PromptKind.truth),
                     child: Text(
                       'Truth',
                       style: TextStyle(
@@ -369,7 +477,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _sendCustomPrompt(_PromptKind.dare),
+                    onPressed: _isBroadcasting
+                        ? null
+                        : () => _sendCustomPrompt(_PromptKind.dare),
                     child: Text(
                       'Dare',
                       style: TextStyle(
@@ -395,8 +505,13 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    onPressed: () => _draw(_PromptKind.truth),
-                    icon: const Icon(LucideIcons.messageCircleQuestion, size: 18),
+                    onPressed: _isBroadcasting
+                        ? null
+                        : () => _draw(_PromptKind.truth),
+                    icon: const Icon(
+                      LucideIcons.messageCircleQuestion,
+                      size: 18,
+                    ),
                     label: const Text(
                       'Random Truth',
                       style: TextStyle(fontWeight: FontWeight.w700),
@@ -414,7 +529,9 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    onPressed: () => _draw(_PromptKind.dare),
+                    onPressed: _isBroadcasting
+                        ? null
+                        : () => _draw(_PromptKind.dare),
                     icon: const Icon(LucideIcons.flame, size: 18),
                     label: const Text(
                       'Random Dare',

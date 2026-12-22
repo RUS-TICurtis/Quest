@@ -24,3 +24,7 @@
 - Separate reusable widgets into `lib/features/<domain>/<feature>/presentation/widgets/` (feature-scoped) or `lib/core/widgets/` (cross-cutting/global).
 - Dedicated files for bottom sheets, dialogs, formatters, and utilities are strictly required.
 - Refer to `.agents/rules/modular-components.md` and `.agents/skills/modular-components/SKILL.md`.
+
+## 5. Lean Verification & Resource Guardrails (Mandatory)
+- Always follow `.agents/rules/flutter-lean-verification.md` and `.agents/skills/flutter-lean-verification/SKILL.md` on every task.
+- Never run `flutter build`, `flutter run`, or Gradle/CMake tasks without explicit user permission; never run heavy Dart CLI commands in parallel; use scoped `dart analyze` and targeted `flutter test --no-pub`.

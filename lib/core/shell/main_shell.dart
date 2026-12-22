@@ -28,14 +28,21 @@ class _MainShellState extends ConsumerState<MainShell> {
   StreamSubscription<String>? _localTapSub;
   StreamSubscription<String>? _fcmTapSub;
 
+  void _bindFcmTapStream(PushDeviceService service) {
+    _fcmTapSub?.cancel();
+    _fcmTapSub = service.tapRouteStream.listen(_handleDeepLink);
+  }
+
   @override
   void initState() {
     super.initState();
     _localTapSub =
         AppNotificationService().notificationTapStream.listen(_handleDeepLink);
     try {
-      _fcmTapSub =
-          ref.read(pushDeviceServiceProvider).tapRouteStream.listen(_handleDeepLink);
+      _bindFcmTapStream(ref.read(pushDeviceServiceProvider));
+      ref.listenManual<PushDeviceService>(pushDeviceServiceProvider, (_, next) {
+        if (mounted) _bindFcmTapStream(next);
+      });
     } catch (_) {
       // Safe fallback in tests without LocalStorageService override.
     }

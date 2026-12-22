@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -6,19 +6,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/explore/data/tic_tac_toe_history_store.dart';
+import 'package:quest/features/interaction/explore/data/tic_tac_toe_state_store.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_app_bar.dart';
+import 'package:quest/features/interaction/explore/presentation/games/game_realtime.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_history_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/online_game_invite_sheet.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_rules.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_board.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_score_pill.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_turn_label.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TicTacToeScreen extends ConsumerStatefulWidget {
   final String? onlineSessionId;
+  final String? inviteId;
   final String localMark;
   final String? opponentName;
 
   const TicTacToeScreen({
     super.key,
     this.onlineSessionId,
+    this.inviteId,
     this.localMark = 'X',
     this.opponentName,
   });
@@ -31,9 +41,6 @@ class TicTacToeScreen extends ConsumerStatefulWidget {
 }
 
 class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
-  static const _statePrefKey = 'quest_ttt_saved_state_v1';
-  static const _historyPrefKey = 'quest_ttt_history_v1';
-
   final List<String?> _board = List.filled(9, null);
   bool _isXTurn = true;
   bool _vsAi = true;
@@ -43,9 +50,15 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   int _xWins = 0;
   int _oWins = 0;
   int _draws = 0;
-  final List<Map<String, dynamic>> _history = [];
+  final TicTacToeHistoryStore _historyStore = TicTacToeHistoryStore();
+  final TicTacToeStateStore _stateStore = TicTacToeStateStore();
   RealtimeChannel? _channel;
   bool _opponentJoined = false;
+  bool _isOnlineReady = false;
+  bool _isSendingOnlineEvent = false;
+  bool _inviteCompletionSent = false;
+  int _roundNumber = 0;
+  Timer? _joinAnnouncementTimer;
 
   String get _aiMark => _localMark == 'X' ? 'O' : 'X';
 
@@ -53,7 +66,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   void initState() {
     super.initState();
     _localMark = widget.localMark;
-    _loadHistory();
+    unawaited(_loadHistory());
     if (widget.isOnlineMatch) {
       _vsAi = false;
       _joinOnlineChannel();
@@ -63,50 +76,19 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   }
 
   Future<void> _loadHistory() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getStringList(_historyPrefKey) ?? const [];
-      final parsed = raw
-          .map((e) {
-            try {
-              return jsonDecode(e) as Map<String, dynamic>;
-            } catch (_) {
-              return null;
-            }
-          })
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      if (mounted) {
-        setState(() {
-          _history
-            ..clear()
-            ..addAll(parsed);
-        });
-      }
-    } catch (_) {}
+    await _historyStore.load();
+    if (mounted) setState(() {});
   }
 
   Future<void> _recordMatchHistory(String winner) async {
     final opponent = widget.isOnlineMatch
         ? (widget.opponentName ?? 'Friend')
-        : (_vsAi ? 'Cortex AI' : 'Local 2P');
-    final outcome = winner == 'Draw'
-        ? 'Draw'
-        : (winner == _localMark ? 'Won as $_localMark' : 'Lost as $_localMark');
-    final entry = <String, dynamic>{
-      'outcome': outcome,
-      'opponent': opponent,
-      'playedAt': DateTime.now().toIso8601String(),
-    };
-    _history.insert(0, entry);
-    if (_history.length > 25) _history.removeRange(25, _history.length);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(
-        _historyPrefKey,
-        _history.map((e) => jsonEncode(e)).toList(),
-      );
-    } catch (_) {}
+        : (_vsAi ? 'Computer' : '2 players');
+    await _historyStore.add(
+      winner: winner,
+      localMark: _localMark,
+      opponent: opponent,
+    );
   }
 
   void _showHistorySheet() {
@@ -118,88 +100,19 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(LucideIcons.history, color: colors.questBlue, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Match History (${_history.length})',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_history.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Center(
-                    child: Text(
-                      'No completed matches yet.',
-                      style: TextStyle(color: colors.textMuted),
-                    ),
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 300),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _history.length,
-                    separatorBuilder: (_, _) =>
-                        Divider(height: 1, color: colors.border),
-                    itemBuilder: (_, i) {
-                      final h = _history[i];
-                      return ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          '${h['outcome']} vs ${h['opponent']}',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                        subtitle: Text(
-                          (h['playedAt']?.toString() ?? '').split('T').first,
-                          style: TextStyle(
-                            color: colors.textMuted,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
+      builder: (_) => TicTacToeHistorySheet(
+        history: List.unmodifiable(_historyStore.entries),
       ),
     );
   }
 
   Future<void> _restoreSavedState() async {
+    final data = await _stateStore.load();
+    if (data == null || !mounted) return;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_statePrefKey);
-      if (raw == null || raw.isEmpty) return;
-      final data = jsonDecode(raw) as Map<String, dynamic>;
       final savedBoard = (data['board'] as List?)
           ?.map((e) => e as String?)
           .toList();
-      if (!mounted) return;
       setState(() {
         if (savedBoard != null && savedBoard.length == 9) {
           for (int i = 0; i < 9; i++) {
@@ -214,42 +127,57 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         _draws = (data['draws'] as num?)?.toInt() ?? 0;
         _winner = data['winner'] as String?;
       });
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('[TicTacToeScreen] Restore game error: $error');
+    }
   }
 
   Future<void> _persistSavedState() async {
     if (widget.isOnlineMatch) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _statePrefKey,
-        jsonEncode({
-          'board': _board,
-          'isXTurn': _isXTurn,
-          'vsAi': _vsAi,
-          'localMark': _localMark,
-          'xWins': _xWins,
-          'oWins': _oWins,
-          'draws': _draws,
-          'winner': _winner,
-        }),
-      );
-    } catch (_) {}
+    await _stateStore.save({
+      'board': _board,
+      'isXTurn': _isXTurn,
+      'vsAi': _vsAi,
+      'localMark': _localMark,
+      'xWins': _xWins,
+      'oWins': _oWins,
+      'draws': _draws,
+      'winner': _winner,
+    });
   }
 
-  void _swapMarks({bool broadcast = true}) {
+  Future<void> _swapMarks() async {
     HapticFeedback.selectionClick();
+    if (widget.isOnlineMatch) {
+      if (_isSendingOnlineEvent) return;
+      if (!_isOnlineReady) {
+        _showMessage('Connecting…');
+        return;
+      }
+      if (!_opponentJoined) {
+        _showMessage('Waiting for your friend.');
+        return;
+      }
+      final nextMark = _localMark == 'X' ? 'O' : 'X';
+      setState(() => _isSendingOnlineEvent = true);
+      final sent = await _broadcastOnlineEvent('swap', {
+        'senderMark': nextMark,
+        'round': _roundNumber,
+      });
+      if (!mounted) return;
+      setState(() {
+        _isSendingOnlineEvent = false;
+        if (sent) _localMark = nextMark;
+      });
+      return;
+    }
+
     final isBoardEmpty = _board.every((c) => c == null);
     setState(() {
       _localMark = _localMark == 'X' ? 'O' : 'X';
     });
     _persistSavedState();
-    if (widget.isOnlineMatch && broadcast) {
-      _channel?.sendBroadcastMessage(
-        event: 'swap',
-        payload: {'senderMark': _localMark},
-      );
-    } else if (_vsAi && isBoardEmpty && _localMark == 'O' && _isXTurn) {
+    if (_vsAi && isBoardEmpty && _localMark == 'O' && _isXTurn) {
       Future.delayed(const Duration(milliseconds: 260), _makeAiMove);
     }
   }
@@ -265,11 +193,25 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
           callback: (payload) {
             final idx = (payload['index'] as num?)?.toInt();
             final mark = payload['mark'] as String?;
-            if (idx == null || mark == null || idx < 0 || idx >= 9) return;
+            final round = (payload['round'] as num?)?.toInt();
+            if (idx == null ||
+                mark == null ||
+                !isValidRemoteTicTacToeMove(
+                  index: idx,
+                  mark: mark,
+                  round: round,
+                  currentRound: _roundNumber,
+                  localMark: _localMark,
+                  isXTurn: _isXTurn,
+                )) {
+              return;
+            }
             if (!mounted || _board[idx] != null || _winner != null) return;
             HapticFeedback.lightImpact();
             setState(() {
               _opponentJoined = true;
+              _joinAnnouncementTimer?.cancel();
+              _joinAnnouncementTimer = null;
               _board[idx] = mark;
               _isXTurn = mark != 'X';
               _evaluateBoard();
@@ -278,10 +220,14 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         )
         .onBroadcast(
           event: 'rematch',
-          callback: (_) {
-            if (!mounted) return;
+          callback: (payload) {
+            final round = (payload['round'] as num?)?.toInt();
+            if (!mounted || round == null || round <= _roundNumber) return;
             setState(() {
               _opponentJoined = true;
+              _joinAnnouncementTimer?.cancel();
+              _joinAnnouncementTimer = null;
+              _roundNumber = round;
               _localMark = _localMark == 'X' ? 'O' : 'X';
               for (int i = 0; i < 9; i++) {
                 _board[i] = null;
@@ -294,10 +240,19 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         )
         .onBroadcast(
           event: 'swap',
-          callback: (_) {
-            if (!mounted) return;
+          callback: (payload) {
+            final senderMark = payload['senderMark'] as String?;
+            final round = (payload['round'] as num?)?.toInt();
+            if (!mounted ||
+                (senderMark != 'X' && senderMark != 'O') ||
+                senderMark != _localMark ||
+                round != _roundNumber) {
+              return;
+            }
             setState(() {
               _opponentJoined = true;
+              _joinAnnouncementTimer?.cancel();
+              _joinAnnouncementTimer = null;
               _localMark = _localMark == 'X' ? 'O' : 'X';
             });
           },
@@ -306,23 +261,79 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
           event: 'joined',
           callback: (_) {
             if (mounted && !_opponentJoined) {
-              setState(() => _opponentJoined = true);
+              setState(() {
+                _opponentJoined = true;
+                _joinAnnouncementTimer?.cancel();
+                _joinAnnouncementTimer = null;
+              });
             }
           },
         )
         .subscribe((status, _) {
-      if (status == RealtimeSubscribeStatus.subscribed) {
-        ch.sendBroadcastMessage(
+          if (!mounted) return;
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            setState(() => _isOnlineReady = true);
+            _announceOnlineJoin();
+          } else if (status == RealtimeSubscribeStatus.channelError ||
+              status == RealtimeSubscribeStatus.timedOut ||
+              status == RealtimeSubscribeStatus.closed) {
+            setState(() => _isOnlineReady = false);
+            _showMessage("Couldn't connect. Try again.");
+          }
+        });
+    _channel = ch;
+  }
+
+  void _announceOnlineJoin() {
+    Future<void> announce() async {
+      try {
+        await sendGameBroadcast(
+          _channel,
           event: 'joined',
-          payload: {'mark': widget.localMark},
+          payload: {'mark': _localMark, 'round': _roundNumber},
         );
+      } catch (error) {
+        debugPrint('[TicTacToeScreen] Join notice error: $error');
+      }
+    }
+
+    unawaited(announce());
+    _joinAnnouncementTimer?.cancel();
+    _joinAnnouncementTimer = Timer.periodic(const Duration(seconds: 3), (
+      timer,
+    ) {
+      if (!mounted || _opponentJoined) {
+        timer.cancel();
+        _joinAnnouncementTimer = null;
+      } else {
+        unawaited(announce());
       }
     });
-    _channel = ch;
+  }
+
+  Future<bool> _broadcastOnlineEvent(
+    String event,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      await sendGameBroadcast(_channel, event: event, payload: payload);
+      return true;
+    } catch (error) {
+      debugPrint('[TicTacToeScreen] Game update error: $error');
+      if (mounted) _showMessage("Couldn't update the game. Try again.");
+      return false;
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   void dispose() {
+    _joinAnnouncementTimer?.cancel();
     if (_channel != null) {
       Supabase.instance.client.removeChannel(_channel!);
     }
@@ -340,21 +351,37 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
     [2, 4, 6],
   ];
 
-  void _tapCell(int index) {
-    if (_board[index] != null || _winner != null) return;
+  Future<void> _tapCell(int index) async {
+    if (_board[index] != null || _winner != null || _isSendingOnlineEvent) {
+      return;
+    }
     if (widget.isOnlineMatch) {
+      if (!_isOnlineReady) {
+        _showMessage('Connecting…');
+        return;
+      }
+      if (!_opponentJoined) {
+        _showMessage('Waiting for your friend.');
+        return;
+      }
       final isMyTurn = (_localMark == 'X') == _isXTurn;
       if (!isMyTurn) return;
       HapticFeedback.selectionClick();
-      setState(() {
-        _board[index] = _localMark;
-        _isXTurn = !_isXTurn;
-        _evaluateBoard();
+      setState(() => _isSendingOnlineEvent = true);
+      final sent = await _broadcastOnlineEvent('move', {
+        'index': index,
+        'mark': _localMark,
+        'round': _roundNumber,
       });
-      _channel?.sendBroadcastMessage(
-        event: 'move',
-        payload: {'index': index, 'mark': _localMark},
-      );
+      if (!mounted) return;
+      setState(() {
+        _isSendingOnlineEvent = false;
+        if (sent) {
+          _board[index] = _localMark;
+          _isXTurn = !_isXTurn;
+          _evaluateBoard();
+        }
+      });
       return;
     }
 
@@ -435,7 +462,8 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         if (widget.isOnlineMatch && a == _localMark) {
           ref.read(userProvider.notifier).addXp(15);
         }
-        _recordMatchHistory(a);
+        _completeInvite();
+        unawaited(_recordMatchHistory(a));
         _persistSavedState();
         return;
       }
@@ -446,121 +474,104 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       if (widget.isOnlineMatch) {
         ref.read(userProvider.notifier).addXp(5);
       }
-      _recordMatchHistory('Draw');
+      _completeInvite();
+      unawaited(_recordMatchHistory('Draw'));
     }
     _persistSavedState();
   }
 
-  void _resetRound() {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (widget.isOnlineMatch) {
-        _localMark = _localMark == 'X' ? 'O' : 'X';
+  void _completeInvite() {
+    final inviteId = widget.inviteId;
+    if (inviteId == null || _inviteCompletionSent) return;
+    _inviteCompletionSent = true;
+    unawaited(() async {
+      try {
+        await Supabase.instance.client.rpc(
+          'complete_game_invite',
+          params: {'p_invite_id': inviteId},
+        );
+      } catch (error) {
+        debugPrint('[TicTacToeScreen] Complete invite failed: $error');
       }
+    }());
+  }
+
+  Future<void> _resetRound() async {
+    HapticFeedback.selectionClick();
+    if (widget.isOnlineMatch) {
+      if (_isSendingOnlineEvent || !_isOnlineReady) {
+        if (!_isOnlineReady) _showMessage('Connecting…');
+        return;
+      }
+      if (!_opponentJoined) {
+        _showMessage('Waiting for your friend.');
+        return;
+      }
+      final nextRound = _roundNumber + 1;
+      setState(() => _isSendingOnlineEvent = true);
+      final sent = await _broadcastOnlineEvent('rematch', {'round': nextRound});
+      if (!mounted) return;
+      setState(() {
+        _isSendingOnlineEvent = false;
+        if (!sent) return;
+        _roundNumber = nextRound;
+        _localMark = _localMark == 'X' ? 'O' : 'X';
+        _board.fillRange(0, 9, null);
+        _isXTurn = true;
+        _winner = null;
+        _winLine = const [];
+      });
+      return;
+    }
+
+    setState(() {
       _board.fillRange(0, 9, null);
       _isXTurn = true;
       _winner = null;
       _winLine = const [];
     });
     _persistSavedState();
-    if (widget.isOnlineMatch) {
-      _channel?.sendBroadcastMessage(event: 'rematch', payload: {});
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final localWins = _localMark == 'X' ? _xWins : _oWins;
+    final opponentWins = _localMark == 'X' ? _oWins : _xWins;
+    final playerLabel = widget.isOnlineMatch || _vsAi
+        ? 'You ($_localMark)'
+        : 'Player X';
+    final opponentLabel = widget.isOnlineMatch
+        ? widget.opponentName ?? 'Friend'
+        : _vsAi
+        ? 'Computer ($_aiMark)'
+        : 'Player O';
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        title: Text(
-          widget.isOnlineMatch ? 'Tic-Tac-Toe Online' : 'Tic-Tac-Toe',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
+      appBar: TicTacToeAppBar(
+        isOnline: widget.isOnlineMatch,
+        isOnlineReady: _isOnlineReady,
+        opponentJoined: _opponentJoined,
+        localMark: _localMark,
+        opponentName: widget.opponentName,
+        vsAi: _vsAi,
+        onHistory: _showHistorySheet,
+        onSwap: _swapMarks,
+        onInvite: () => OnlineGameInviteSheet.show(
+          context,
+          gameTitle: 'Tic-Tac-Toe',
+          gameSlug: 'tictactoe',
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Match History',
-            icon: Icon(
-              LucideIcons.history,
-              color: colors.textSecondary,
-              size: 19,
-            ),
-            onPressed: _showHistorySheet,
-          ),
-          IconButton(
-            tooltip: 'Swap X / O',
-            icon: Icon(
-              LucideIcons.arrowLeftRight,
-              color: colors.textSecondary,
-              size: 19,
-            ),
-            onPressed: () => _swapMarks(),
-          ),
-          if (!widget.isOnlineMatch)
-            IconButton(
-              tooltip: 'Play Online with Friend',
-              icon: Icon(LucideIcons.userPlus, color: colors.questBlue, size: 20),
-              onPressed: () => OnlineGameInviteSheet.show(
-                context,
-                gameTitle: 'Tic-Tac-Toe',
-                gameSlug: 'tictactoe',
-              ),
-            ),
-          if (!widget.isOnlineMatch)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: ChoiceChip(
-                label: Text(_vsAi ? 'vs Cortex' : '2 Players'),
-                selected: _vsAi,
-                selectedColor: colors.questBlue,
-                labelStyle: TextStyle(
-                  color: _vsAi ? Colors.white : colors.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-                onSelected: (v) {
-                  setState(() {
-                    _vsAi = v;
-                    _xWins = 0;
-                    _oWins = 0;
-                    _draws = 0;
-                  });
-                  _resetRound();
-                },
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 14),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: (_opponentJoined ? Colors.green : colors.questBlue)
-                        .withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _opponentJoined
-                        ? 'Live • You are $_localMark'
-                        : 'Waiting • $_localMark',
-                    style: TextStyle(
-                      color: _opponentJoined ? Colors.greenAccent : colors.questBlue,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+        onModeChanged: (value) {
+          setState(() {
+            _vsAi = value;
+            _xWins = 0;
+            _oWins = 0;
+            _draws = 0;
+          });
+          _resetRound();
+        },
       ),
       body: Padding(
         padding: const EdgeInsets.all(20),
@@ -569,20 +580,32 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _ScorePill(label: 'You (X)', count: _xWins, color: colors.questBlue),
-                _ScorePill(label: 'Draws', count: _draws, color: colors.textMuted),
-                _ScorePill(
-                  label: _vsAi ? 'Cortex (O)' : 'Player O',
-                  count: _oWins,
+                TicTacToeScorePill(
+                  label: playerLabel,
+                  count: _vsAi || widget.isOnlineMatch ? localWins : _xWins,
+                  color: colors.questBlue,
+                ),
+                TicTacToeScorePill(
+                  label: 'Draws',
+                  count: _draws,
+                  color: colors.textMuted,
+                ),
+                TicTacToeScorePill(
+                  label: opponentLabel,
+                  count: _vsAi || widget.isOnlineMatch ? opponentWins : _oWins,
                   color: colors.crimson,
                 ),
               ],
             ),
             const SizedBox(height: 24),
             Text(
-              _winner == null
-                  ? (_isXTurn ? "X's Turn" : (_vsAi ? 'Cortex is thinking…' : "O's Turn"))
-                  : (_winner == 'Draw' ? "It's a Draw!" : '$_winner Wins!'),
+              ticTacToeTurnLabel(
+                winner: _winner,
+                isOnline: widget.isOnlineMatch,
+                vsAi: _vsAi,
+                localMark: _localMark,
+                isXTurn: _isXTurn,
+              ),
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 20,
@@ -592,49 +615,10 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
             const SizedBox(height: 20),
             Expanded(
               child: Center(
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: GridView.builder(
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
-                    itemCount: 9,
-                    itemBuilder: (context, i) {
-                      final mark = _board[i];
-                      final isWinCell = _winLine.contains(i);
-                      return GestureDetector(
-                        onTap: () => _tapCell(i),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          decoration: BoxDecoration(
-                            color: isWinCell
-                                ? colors.questBlue.withValues(alpha: 0.22)
-                                : colors.surface,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: isWinCell ? colors.questBlue : colors.border,
-                              width: isWinCell ? 2 : 1,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              mark ?? '',
-                              style: TextStyle(
-                                fontSize: 44,
-                                fontWeight: FontWeight.w900,
-                                color: mark == 'X'
-                                    ? colors.questBlue
-                                    : colors.crimson,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                child: TicTacToeBoard(
+                  board: _board,
+                  winningCells: _winLine,
+                  onTap: _tapCell,
                 ),
               ),
             ),
@@ -650,62 +634,16 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-                onPressed: _resetRound,
+                onPressed: _isSendingOnlineEvent ? null : _resetRound,
                 icon: const Icon(LucideIcons.rotateCcw, size: 18),
                 label: const Text(
-                  'New Round',
+                  'New round',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                 ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ScorePill extends StatelessWidget {
-  final String label;
-  final int count;
-  final Color color;
-
-  const _ScorePill({
-    required this.label,
-    required this.count,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.border),
-      ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: colors.textMuted,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '$count',
-            style: TextStyle(
-              color: color,
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
       ),
     );
   }

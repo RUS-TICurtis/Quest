@@ -286,10 +286,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   HapticFeedback.lightImpact();
                   context.push('/connect/ai_coach');
                 },
-                child: const Icon(
-                  LucideIcons.sparkles,
-                  color: Colors.white,
-                  size: 18,
+                child: Image.asset(
+                  'assets/images/cortex_mascot.png',
+                  width: 24,
+                  height: 24,
+                  fit: BoxFit.contain,
                 ),
               ),
               const SizedBox(height: 8),

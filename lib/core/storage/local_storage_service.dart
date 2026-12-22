@@ -69,6 +69,22 @@ class LocalStorageService {
   static const String keyCortexCoachingStyle = 'cortex_coaching_style';
   static const String keyDefaultReactionEmoji = 'default_reaction_emoji';
   static const String keyRecentReactionEmojis = 'recent_reaction_emojis';
+  static const String keyHomeFeedCachedCount = 'home_feed_cached_count';
+  static const String keyHomeFeedCachedIds = 'home_feed_cached_ids';
+
+  ({int count, List<String> ids}) getHomeFeedCache() {
+    final ids = _prefs.getStringList(keyHomeFeedCachedIds) ?? const <String>[];
+    final count = _prefs.getInt(keyHomeFeedCachedCount) ?? ids.length;
+    return (count: count.clamp(0, 10), ids: ids);
+  }
+
+  Future<void> saveHomeFeedCache({
+    required int count,
+    required List<String> ids,
+  }) async {
+    await _prefs.setInt(keyHomeFeedCachedCount, count.clamp(0, 10));
+    await _prefs.setStringList(keyHomeFeedCachedIds, ids.take(10).toList());
+  }
 
   String getDefaultReactionEmoji() {
     return _prefs.getString(keyDefaultReactionEmoji) ?? '❤️';

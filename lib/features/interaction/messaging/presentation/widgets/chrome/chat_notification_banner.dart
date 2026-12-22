@@ -53,7 +53,10 @@ class _ChatNotificationBannerState extends State<ChatNotificationBanner> {
           final roomId = notif.roomId;
           setState(() => _current = null);
           if (roomId != null && roomId.isNotEmpty) {
-            context.push('/connect/$roomId');
+            final target = '/connect/$roomId';
+            if (GoRouterState.of(context).uri.toString() != target) {
+              context.push(target);
+            }
           }
         },
         child: Container(

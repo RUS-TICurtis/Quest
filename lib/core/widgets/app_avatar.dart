@@ -106,6 +106,31 @@ class AppAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final trimmedAvatar = avatarUrl?.trim() ?? '';
+    final isCortex = trimmedAvatar == 'asset:cortex_mascot' ||
+        (trimmedAvatar.isEmpty &&
+            (name == 'Cortex - AI Guide' ||
+                name == 'Cortex AI Guide' ||
+                name == 'Cortex'));
+    if (isCortex) {
+      return ClipOval(
+        child: Container(
+          width: radius * 2,
+          height: radius * 2,
+          decoration: BoxDecoration(
+            color: backgroundColor ?? const Color(0xFF0F131A),
+            shape: BoxShape.circle,
+            border: border,
+          ),
+          padding: EdgeInsets.all(radius * 0.22),
+          child: Image.asset(
+            'assets/images/cortex_mascot.png',
+            fit: BoxFit.contain,
+          ),
+        ),
+      );
+    }
+
     final initial = getInitial(name);
     final accentColor = getAccentColor(name);
     final bg = backgroundColor ?? accentColor.withValues(alpha: 0.2);

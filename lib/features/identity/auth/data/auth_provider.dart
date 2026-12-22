@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/audio/stage_audio_service.dart';
+import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/services/push_device_service.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
@@ -150,7 +151,10 @@ class AuthNotifier extends Notifier<AuthState> {
       PipVideoManager.instance.dismiss(disposeController: true);
     } catch (_) {}
 
-    // 2. Wipe local Drift DB, SharedPreferences user keys, and in-memory image cache
+    // 2. Wipe local Drift DB, SharedPreferences user keys, notifications, and in-memory image cache
+    try {
+      await AppNotificationService().cancelAll();
+    } catch (_) {}
     try {
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();

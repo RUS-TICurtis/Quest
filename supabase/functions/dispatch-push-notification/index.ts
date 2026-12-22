@@ -19,6 +19,7 @@ type PushEventType =
   | "MESSAGE_MUTED"
   | "SESSION_REVOKE"
   | "PHONE_CALL_REQUEST"
+  | "GAME_INVITE"
   | "MESSAGE_ANNOUNCEMENT";
 
 interface PushDeviceRow {
@@ -777,6 +778,83 @@ async function handlePhoneCallRequest(
   });
 }
 
+async function handleGameInvite(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  rec: Record<string, unknown>,
+  oldRec: Record<string, unknown> | null,
+  operation: string
+): Promise<Response> {
+  const inviteId = optStr(rec.id);
+  const senderId = optStr(rec.sender_id);
+  const recipientId = optStr(rec.recipient_id);
+  const roomId = optStr(rec.room_id);
+  const gameSlug = optStr(rec.game_slug);
+  const sessionId = optStr(rec.session_id);
+  const status = optStr(rec.status);
+  const gameTitle = gameSlug === "truth-or-dare" ? "Truth or Dare" : "Tic-Tac-Toe";
+
+  if (!inviteId || !senderId || !recipientId || !roomId) {
+    return jsonResponse({ ok: true, skipped: true, reason: "missing_invite_fields" });
+  }
+
+  let userId: string;
+  let title: string;
+  let body: string;
+  let route: string;
+  let actorId: string;
+  let actorName: string;
+
+  if (operation === "INSERT" && status === "pending") {
+    const expiresAt = Date.parse(optStr(rec.expires_at) ?? "");
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+      return jsonResponse({ ok: true, skipped: true, reason: "invite_expired" });
+    }
+    userId = recipientId;
+    actorId = senderId;
+    actorName = await resolveProfileName(admin, senderId);
+    title = "Game invite";
+    body = `${actorName} invited you to play ${gameTitle}`;
+    route = `/connect/${roomId}`;
+  } else if (
+    operation === "UPDATE" &&
+    oldRec?.status === "pending" &&
+    status === "accepted" &&
+    sessionId &&
+    (gameSlug === "tictactoe" || gameSlug === "truth-or-dare")
+  ) {
+    userId = senderId;
+    actorId = recipientId;
+    actorName = await resolveProfileName(admin, recipientId);
+    title = "Invite accepted";
+    body = `${actorName} is ready to play ${gameTitle}`;
+    route = `/explore/games/${gameSlug}?session=${sessionId}&role=X&peerUid=${recipientId}&inviteId=${inviteId}`;
+  } else {
+    return jsonResponse({ ok: true, skipped: true, reason: "invite_state_not_pushable" });
+  }
+
+  const item: OutboundDispatchItem = {
+    userId,
+    silent: false,
+    title,
+    body,
+    channelId: "quest_general",
+    tag: `game_invite_${inviteId}`,
+    threadId: roomId,
+    data: {
+      type: "GAME_INVITE",
+      userId,
+      senderId: actorId,
+      senderName: actorName,
+      roomId,
+      title,
+      body,
+      route,
+    },
+  };
+  const stats = await dispatchItemsToDevices(admin, [item]);
+  return jsonResponse({ ok: true, eventType: "GAME_INVITE", ...stats });
+}
+
 async function handleAnnouncement(
   admin: ReturnType<typeof getSupabaseAdmin>,
   rawBody: Record<string, unknown>
@@ -1036,6 +1114,14 @@ serve(async (req: Request) => {
 
       if (table === "call_sessions" && webhookOp === "INSERT" && record) {
         return await handlePhoneCallRequest(admin, record, true);
+      }
+
+      if (
+        table === "game_invites" &&
+        (webhookOp === "INSERT" || webhookOp === "UPDATE") &&
+        record
+      ) {
+        return await handleGameInvite(admin, record, oldRecord, webhookOp);
       }
 
       return jsonResponse({

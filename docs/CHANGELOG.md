@@ -2,6 +2,34 @@
 
 _Last Modified: 2026-12-22_
 
+## 2026-12-22 — Home Experience Feed Dimension Caching & Refresh Guard
+- Kept `feedControllerProvider` alive with `ref.keepAlive()` and guarded async fetches with a `disposed` flag in [`feed_provider.dart`](lib/features/interaction/feed/data/feed_provider.dart) so the home Experience Feed strip stops re-fetching on every visit.
+- Added `getHomeFeedCache()` / `saveHomeFeedCache()` in [`local_storage_service.dart`](lib/core/storage/local_storage_service.dart) to persist the preview item count and IDs.
+- Updated [`home_feed_preview_strip.dart`](lib/features/interaction/home/presentation/widgets/home_feed_preview_strip.dart) to reserve the cached `184 × 118` horizontal strip dimensions during initial load (preventing layout jumps) and apply loading placeholders only to newly added item IDs.
+
+## 2026-12-22 — Push Notification Lifecycle & Disposal Audit
+- Hardened [`push_device_service.dart`](lib/core/services/push_device_service.dart) `bindListeners()` against async disposal/sign-out races by checking `_disposed` and `_sessionGeneration` after `requestPermission()` / `setForegroundNotificationPresentationOptions()` and inside FCM stream callbacks; reset `_boundUserId` on failure so listener binding can retry; added `_disposed` check after `getInitialMessage()`.
+- Added `disposed` lifecycle guard inside `pushNotificationProcessorProvider` ([`push_notification_processor.dart`](lib/core/services/push_notification_processor.dart)) to avoid `ref.read` after provider disposal in async callbacks.
+- Rebound `MainShell._fcmTapSub` via `ref.listenManual` in [`main_shell.dart`](lib/core/shell/main_shell.dart) so tap routing survives `pushDeviceServiceProvider` rebuilds.
+- Cleared active tray notifications via `AppNotificationService().cancelAll()` during session wipe in [`auth_provider.dart`](lib/features/identity/auth/data/auth_provider.dart).
+- Removed vendor leakage (`Cloudinary backup`) from [`app_notification_service.dart`](lib/core/services/app_notification_service.dart) `showUploadComplete()`.
+- Added `initializeForBackground()` in [`app_notification_service.dart`](lib/core/services/app_notification_service.dart) and called it in `firebaseMessagingBackgroundHandler` so silent pushes (`READ_HISTORY`, `MESSAGE_DELETED`, `MESSAGE_MUTED`) can cancel notifications in background isolates.
+- Aligned Android notification `tag` (`room_$roomId`) and `groupKey` (`chat_$roomId`) and iOS/macOS `threadIdentifier` between FCM server payloads and [`app_notification_service.dart`](lib/core/services/app_notification_service.dart) so opening a room or receiving a silent push actually dismisses FCM-rendered notifications.
+- Added `FirebaseMessaging.instance.deleteToken()` to `unregisterCurrentDevice()` and suppressed duplicate iOS/macOS foreground banners (`alert: false, sound: false`) in [`push_device_service.dart`](lib/core/services/push_device_service.dart); removed dead `_pendingInitialRoute` field.
+- Prevented duplicate route pushes when tapping [`chat_notification_banner.dart`](lib/features/interaction/messaging/presentation/widgets/chrome/chat_notification_banner.dart) for the currently open chat.
+
+## 2026-12-22 — Group Messaging & Avatar Pipeline Reliability
+- Group/channel creation no longer returns a local-only room after authentication or remote creation failures; this prevents users from opening rooms that cannot accept server messages.
+- Message sends reject known local-only room IDs instead of treating them as direct-message recipients, and `send-message` persists and deduplicates messages by `client_id` for safe retry reconciliation.
+- Container avatar previews use browser image URLs on web, uploads use `XFile` bytes for Cloudinary/Storage, and failed picks/uploads show concise recovery copy instead of surfacing raw errors.
+- Declared `com.yalantis.ucrop.UCropActivity` in [`AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml) so `ImageCropper` no longer crashes on Android when cropping group/channel avatars, and added `WebUiSettings(context: context)` in [`container_avatar_picker.dart`](lib/features/interaction/messaging/presentation/widgets/creation/container_avatar_picker.dart) and [`room_info_screen.dart`](lib/features/interaction/messaging/presentation/screens/room_info_screen.dart).
+- Fixed `createGroupChat` fallback in [`chat_repository.dart`](lib/features/interaction/messaging/data/chat_repository.dart) to insert the creator into `chat_participants` before other members so RLS `is_chat_participant("roomId")` passes, preserved `isGroup: true` in the minimal `chat_rooms` fallback insert, and logged `send-message` edge function fallback errors.
+
+## 2026-12-22 — Post Editor Layout & Text Styling
+- Hid CreateScreen's camera capture controls and upload-status pill while the embedded Post editor is active, preventing overlapping editor toolbars; retained the dismiss action and removed the Post-mode "Add sound" placeholder.
+- Applied a scoped rounded text-field outline to [`nimble_post_canvas.dart`](lib/features/interaction/create/presentation/widgets/camera/nimble_post_canvas.dart), using Quest Blue for focus.
+- Updated [`create_screen.dart`](lib/features/interaction/create/presentation/create_screen.dart), [`camera_top_bar.dart`](lib/features/interaction/create/presentation/widgets/camera/camera_top_bar.dart), and the Create feature notes in [`07_feature_modules.md`](docs/architecture/07_feature_modules.md).
+
 ## 2026-12-22 — Modular Components 600-Line Ceiling & `ChatScreen` Decomposition (Step 4)
 - Updated [`.agents/skills/modular-components/SKILL.md`](.agents/skills/modular-components/SKILL.md) and [`.agents/rules/modular-components.md`](.agents/rules/modular-components.md) with the strict 600-line ceiling (450-line soft warning), one public widget per file, and no `_buildX()` helper methods.
 - Extracted `ChatPinnedBanner` into [`chat_pinned_banner.dart`](lib/features/interaction/messaging/presentation/widgets/chrome/chat_pinned_banner.dart), the message-type dispatcher into [`chat_message_bubble.dart`](lib/features/interaction/messaging/presentation/widgets/bubbles/chat_message_bubble.dart), and the grouped conversation list into [`chat_messages_list.dart`](lib/features/interaction/messaging/presentation/widgets/messages/chat_messages_list.dart).

@@ -1,6 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:quest/core/env/env.dart';
 
@@ -27,25 +25,33 @@ class KlipyMediaItem {
     Map<String, dynamic> json, {
     bool isSticker = false,
   }) {
-    final formats = json['media_formats'] as Map<String, dynamic>? ?? {};
-    final tinyGif = formats['tinygif'] as Map<String, dynamic>?;
-    final gif = formats['gif'] as Map<String, dynamic>?;
-    final webp = formats['webp'] as Map<String, dynamic>?;
-    final tinyWebp = formats['tinywebp'] as Map<String, dynamic>?;
+    Map<String, dynamic> readMap(dynamic value) =>
+        value is Map ? Map<String, dynamic>.from(value) : const {};
+
+    final formats = readMap(json['media_formats']);
+    final tinyGif = readMap(formats['tinygif']);
+    final gif = readMap(formats['gif']);
+    final webp = readMap(formats['webp']);
+    final tinyWebp = readMap(formats['tinywebp']);
 
     // Stickers prefer transparent WebP/GIF; GIFs prefer tinygif preview + full gif.
     final preview = isSticker
-        ? (tinyWebp?['url'] ?? webp?['url'] ?? tinyGif?['url'] ?? gif?['url'] ?? '')
-            .toString()
-        : (tinyGif?['url'] ?? webp?['url'] ?? gif?['url'] ?? '').toString();
+        ? (tinyWebp['url'] ?? webp['url'] ?? tinyGif['url'] ?? gif['url'] ?? '')
+              .toString()
+        : (tinyGif['url'] ?? webp['url'] ?? gif['url'] ?? '').toString();
     final full = isSticker
-        ? (webp?['url'] ?? gif?['url'] ?? tinyWebp?['url'] ?? tinyGif?['url'] ?? '')
-            .toString()
-        : (gif?['url'] ?? webp?['url'] ?? tinyGif?['url'] ?? '').toString();
+        ? (webp['url'] ?? gif['url'] ?? tinyWebp['url'] ?? tinyGif['url'] ?? '')
+              .toString()
+        : (gif['url'] ?? webp['url'] ?? tinyGif['url'] ?? '').toString();
 
-    final dims = (gif?['dims'] ?? webp?['dims'] ?? tinyGif?['dims']) as List?;
-    final w = dims != null && dims.isNotEmpty ? (dims[0] as num?)?.toInt() ?? 0 : 0;
-    final h = dims != null && dims.length > 1 ? (dims[1] as num?)?.toInt() ?? 0 : 0;
+    final rawDims = gif['dims'] ?? webp['dims'] ?? tinyGif['dims'];
+    final dims = rawDims is List ? rawDims : null;
+    final w = dims != null && dims.isNotEmpty
+        ? (dims[0] as num?)?.toInt() ?? 0
+        : 0;
+    final h = dims != null && dims.length > 1
+        ? (dims[1] as num?)?.toInt() ?? 0
+        : 0;
 
     return KlipyMediaItem(
       id: (json['id'] ?? '').toString(),
@@ -63,6 +69,12 @@ class KlipyService {
   static const String _baseUrl = 'https://api.klipy.com/v2';
 
   static final Map<String, List<KlipyMediaItem>> _cache = {};
+  static final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 10),
+    ),
+  );
 
   String get _apiKey => Env.klipyApiKey;
 
@@ -117,29 +129,34 @@ class KlipyService {
     Uri uri, {
     required bool isSticker,
   }) async {
-    final client = HttpClient();
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 10));
-      req.headers.set('Accept', 'application/json');
-      req.headers.set('X-API-Key', _apiKey);
-      final res = await req.close().timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) {
-        debugPrint('[KlipyService] HTTP ${res.statusCode}');
+      final response = await _dio.getUri<dynamic>(
+        uri,
+        options: Options(
+          headers: {'Accept': 'application/json', 'X-API-Key': _apiKey},
+        ),
+      );
+      if (response.statusCode != 200) {
+        debugPrint('[KlipyService] HTTP ${response.statusCode}');
         return const [];
       }
-      final raw = await res.transform(utf8.decoder).join();
-      final body = jsonDecode(raw) as Map<String, dynamic>;
-      final results = body['results'] as List<dynamic>? ?? const [];
+      final data = response.data;
+      if (data is! Map) return const [];
+      final results = data['results'];
+      if (results is! List) return const [];
       return results
-          .whereType<Map<String, dynamic>>()
-          .map((e) => KlipyMediaItem.fromKlipy(e, isSticker: isSticker))
-          .where((e) => e.mediaUrl.isNotEmpty)
+          .whereType<Map>()
+          .map((result) {
+            return KlipyMediaItem.fromKlipy(
+              Map<String, dynamic>.from(result),
+              isSticker: isSticker,
+            );
+          })
+          .where((item) => item.mediaUrl.startsWith('https://'))
           .toList();
     } catch (e) {
       debugPrint('[KlipyService] Error: $e');
       return const [];
-    } finally {
-      client.close();
     }
   }
 }

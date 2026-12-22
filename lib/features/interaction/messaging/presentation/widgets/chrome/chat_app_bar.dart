@@ -201,7 +201,9 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     final avatarColor = isAi ? primaryColor : colors.auroraPurple;
     String statusSubtitle = thread.isOnline
         ? 'online'
-        : (thread.lastSeenText ?? 'away');
+        : thread.isAway
+            ? 'away'
+            : (thread.lastSeenText ?? 'offline');
     if (isAi) {
       statusSubtitle = 'bot';
     } else if (isPeerTyping) {
@@ -319,7 +321,10 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Text(
                       statusSubtitle,
                       style: TextStyle(
-                        color: (isPeerTyping || thread.isOnline || isAi)
+                        color: (isPeerTyping ||
+                                thread.isOnline ||
+                                thread.isAway ||
+                                isAi)
                             ? primaryColor
                             : colors.textMuted,
                         fontSize: 12,

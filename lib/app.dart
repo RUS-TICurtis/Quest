@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/active_call_banner.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/incoming_call_overlay.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
@@ -26,22 +27,32 @@ class QuestApp extends ConsumerWidget {
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
-        return Stack(
-          children: [
-            ?child,
-            const Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ActiveCallBanner(),
-                  IncomingCallOverlay(),
-                ],
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) {
+            try {
+              ref.read(chatProvider.notifier).recordPresenceActivity();
+            } catch (error) {
+              debugPrint('[QuestApp] Presence activity update failed: $error');
+            }
+          },
+          child: Stack(
+            children: [
+              ?child,
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ActiveCallBanner(),
+                    IncomingCallOverlay(),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );

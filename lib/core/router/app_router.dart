@@ -257,6 +257,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => TicTacToeScreen(
                   onlineSessionId: state.uri.queryParameters['session'],
+                  inviteId: state.uri.queryParameters['inviteId'],
                   localMark: state.uri.queryParameters['role'] == 'O' ? 'O' : 'X',
                   opponentName: state.uri.queryParameters['peer'],
                 ),
@@ -267,6 +268,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 parentNavigatorKey: _rootNavigatorKey,
                 builder: (context, state) => TruthOrDareScreen(
                   onlineSessionId: state.uri.queryParameters['session'],
+                  inviteId: state.uri.queryParameters['inviteId'],
                   peerUserId: state.uri.queryParameters['peerUid'],
                   peerName: state.uri.queryParameters['peer'],
                 ),

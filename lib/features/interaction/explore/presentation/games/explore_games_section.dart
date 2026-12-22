@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/in_app_badge.dart';
 import 'package:quest/features/interaction/explore/presentation/games/anonymous_message_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 /// Compact horizontal mini-games launcher for the Explore screen.
-class ExploreGamesSection extends StatelessWidget {
+class ExploreGamesSection extends ConsumerWidget {
   const ExploreGamesSection({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final unreadQuestCount = (ref.watch(chatProvider).value?.threads ?? [])
+        .where((t) => t.subtitle.contains('🎯 Friend quest:'))
+        .fold<int>(0, (sum, t) => sum + t.unread);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -21,7 +27,7 @@ class ExploreGamesSection extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            'Mini-Games',
+            'Mini-games',
             style: TextStyle(
               color: colors.textPrimary,
               fontSize: 16,
@@ -37,10 +43,11 @@ class ExploreGamesSection extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             children: [
               _GameCard(
-                title: 'Friend Quests',
-                subtitle: 'Do this / Do that',
+                title: 'Quests hub',
+                subtitle: 'Quest board',
                 icon: LucideIcons.target,
                 accent: colors.questBlue,
+                badgeCount: unreadQuestCount,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   Navigator.of(context).push(
@@ -53,7 +60,7 @@ class ExploreGamesSection extends StatelessWidget {
               const SizedBox(width: 12),
               _GameCard(
                 title: 'Anonymous',
-                subtitle: 'Secret notes',
+                subtitle: 'Send a note',
                 icon: LucideIcons.venetianMask,
                 accent: colors.amber,
                 onTap: () {
@@ -68,7 +75,7 @@ class ExploreGamesSection extends StatelessWidget {
               const SizedBox(width: 12),
               _GameCard(
                 title: 'Tic-Tac-Toe',
-                subtitle: 'vs Cortex or 2P',
+                subtitle: 'Play a friend',
                 icon: LucideIcons.grid3x3,
                 accent: colors.questBlue,
                 onTap: () {
@@ -81,7 +88,7 @@ class ExploreGamesSection extends StatelessWidget {
               const SizedBox(width: 12),
               _GameCard(
                 title: 'Truth or Dare',
-                subtitle: 'Social prompts',
+                subtitle: 'Pick a prompt',
                 icon: LucideIcons.flame,
                 accent: colors.crimson,
                 onTap: () {
@@ -106,6 +113,7 @@ class _GameCard extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color accent;
+  final int badgeCount;
   final VoidCallback onTap;
 
   const _GameCard({
@@ -113,6 +121,7 @@ class _GameCard extends StatelessWidget {
     required this.subtitle,
     required this.icon,
     required this.accent,
+    this.badgeCount = 0,
     required this.onTap,
   });
 
@@ -121,26 +130,23 @@ class _GameCard extends StatelessWidget {
     final colors = context.colors;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 170,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: accent.withValues(alpha: 0.45)),
-        ),
+      child: SizedBox(
+        width: 158,
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(12),
+            InAppBadge(
+              count: badgeCount,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: accent, size: 19),
               ),
-              child: Icon(icon, color: accent, size: 22),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -153,18 +159,15 @@ class _GameCard extends StatelessWidget {
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
+                      fontSize: 13,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textMuted,
-                      fontSize: 11.5,
-                    ),
+                    style: TextStyle(color: colors.textMuted, fontSize: 11),
                   ),
                 ],
               ),

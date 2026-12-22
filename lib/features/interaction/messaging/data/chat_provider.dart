@@ -197,6 +197,7 @@ class ChatThread {
   final String? avatarUrl;
   final String? otherUserId;
   final bool isOnline;
+  final bool isAway;
   final String? lastSeenText;
   final String? pinnedMessageText;
   final bool isArchived;
@@ -221,6 +222,7 @@ class ChatThread {
     this.avatarUrl,
     this.otherUserId,
     this.isOnline = false,
+    this.isAway = false,
     this.lastSeenText,
     this.pinnedMessageText,
     this.isArchived = false,
@@ -258,6 +260,7 @@ class ChatThread {
     String? avatarUrl,
     String? otherUserId,
     bool? isOnline,
+    bool? isAway,
     String? lastSeenText,
     String? pinnedMessageText,
     bool? isArchived,
@@ -282,6 +285,7 @@ class ChatThread {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       otherUserId: otherUserId ?? this.otherUserId,
       isOnline: isOnline ?? this.isOnline,
+      isAway: isAway ?? this.isAway,
       lastSeenText: lastSeenText ?? this.lastSeenText,
       pinnedMessageText: pinnedMessageText ?? this.pinnedMessageText,
       isArchived: isArchived ?? this.isArchived,
@@ -317,6 +321,7 @@ class ChatThread {
       avatarUrl: json['avatarUrl'] as String?,
       otherUserId: json['otherUserId'] as String?,
       isOnline: json['isOnline'] as bool? ?? false,
+      isAway: json['isAway'] as bool? ?? false,
       lastSeenText: json['lastSeenText'] as String?,
       pinnedMessageText: json['pinnedMessageText'] as String?,
       isArchived: json['isArchived'] as bool? ?? false,
@@ -344,6 +349,7 @@ class ChatThread {
       'avatarUrl': avatarUrl,
       'otherUserId': otherUserId,
       'isOnline': isOnline,
+      'isAway': isAway,
       'lastSeenText': lastSeenText,
       'pinnedMessageText': pinnedMessageText,
       'isArchived': isArchived,
@@ -389,6 +395,8 @@ class ChatNotifier extends StreamNotifier<ChatState> {
   ChatThread? getThreadById(String id) {
     return state.value?.getThreadById(id);
   }
+
+  void recordPresenceActivity() => _repository.recordPresenceActivity();
 
   Future<void> sendMessage({
     required String threadId,
