@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-17_
+_Last Modified: 2026-12-22_
 
 ## 3. Directory & File Inventory (Exhaustive)
 
@@ -181,11 +181,21 @@ Quest/
 │       │   │       ├── messages_screen.dart            # Telegram chat list with archive banner & draft previews
 │       │   │       ├── room_info_screen.dart           # Group/channel info, real member list & role badges
 │       │   │       ├── whatsapp_text_field.dart        # WhatsApp-style chat composer with attachments
+│       │   │       ├── actions/
+│       │   │       │   ├── chat_media_actions.dart     # Attachment, upload, location, profile, and poll actions
+│       │   │       │   └── chat_message_actions.dart   # Bubble navigation, selection, and message actions
 │       │   │       └── widgets/
 │       │   │           ├── archived_chats_banner.dart  # Collapsible inbox entry for archived chats
 │       │   │           ├── channel_read_only_footer.dart # Read-only footer for non-admin channel subscribers
 │       │   │           ├── bubbles/
+│       │   │           │   ├── chat_message_bubble.dart # Typed message-to-bubble dispatcher
 │       │   │           │   └── formatted_message_text.dart # Rich interactive TextEntity renderer
+│       │   │           ├── chrome/
+│       │   │           │   ├── chat_pinned_banner.dart # Pinned message strip above the conversation
+│       │   │           │   └── chat_screen_app_bar.dart # Chat header, search, selection, and call actions
+│       │   │           ├── messages/
+│       │   │           │   ├── chat_messages_list.dart # Grouped messages, date chips, and list interactions
+│       │   │           │   └── chat_screen_body.dart   # Conversation composition, composer, and status bars
 │       │   │           ├── link_preview_bubble.dart    # Rich OpenGraph-style preview card
 │       │   │           ├── telegram_wallpaper.dart     # Authentic Telegram textured doodle canvas painter
 │       │   │           └── voice_note_bubble.dart      # Tap-to-seek waveform scrubber with synced playback

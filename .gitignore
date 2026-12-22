@@ -127,3 +127,6 @@ Quest.apk
 analyze_output.txt
 files_to_revert.txt
 .agent/*
+
+# Images/screenshots
+*.png

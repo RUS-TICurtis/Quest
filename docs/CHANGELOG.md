@@ -1,6 +1,13 @@
 # Changelog
 
-_Last Modified: 2026-12-20_
+_Last Modified: 2026-12-22_
+
+## 2026-12-22 — Modular Components 600-Line Ceiling & `ChatScreen` Decomposition (Step 4)
+- Updated [`.agents/skills/modular-components/SKILL.md`](.agents/skills/modular-components/SKILL.md) and [`.agents/rules/modular-components.md`](.agents/rules/modular-components.md) with the strict 600-line ceiling (450-line soft warning), one public widget per file, and no `_buildX()` helper methods.
+- Extracted `ChatPinnedBanner` into [`chat_pinned_banner.dart`](lib/features/interaction/messaging/presentation/widgets/chrome/chat_pinned_banner.dart), the message-type dispatcher into [`chat_message_bubble.dart`](lib/features/interaction/messaging/presentation/widgets/bubbles/chat_message_bubble.dart), and the grouped conversation list into [`chat_messages_list.dart`](lib/features/interaction/messaging/presentation/widgets/messages/chat_messages_list.dart).
+- Kept selection, reply, retry, context-menu, and media-viewer actions in [`chat_screen.dart`](lib/features/interaction/messaging/presentation/screens/chat_screen.dart), injected into the extracted list through callbacks.
+- Moved attachment, camera/gallery/document uploads, location/profile sharing, round-video sending, and poll creation into [`chat_media_actions.dart`](lib/features/interaction/messaging/presentation/actions/chat_media_actions.dart), injected into the screen's composer.
+- Extracted conversation composition into [`chat_screen_body.dart`](lib/features/interaction/messaging/presentation/widgets/messages/chat_screen_body.dart), chat-header behavior into [`chat_screen_app_bar.dart`](lib/features/interaction/messaging/presentation/widgets/chrome/chat_screen_app_bar.dart), and message interaction workflows into [`chat_message_actions.dart`](lib/features/interaction/messaging/presentation/actions/chat_message_actions.dart). [`chat_screen.dart`](lib/features/interaction/messaging/presentation/screens/chat_screen.dart) is now below the 600-line ceiling.
 
 ## 2026-12-20 — Clean UX Copy Skill & Codebase Copy Audit
 - **New UI Copy Skill & Rule**: Created [`.agents/skills/clean-ux-copy/SKILL.md`](.agents/skills/clean-ux-copy/SKILL.md) and [`.agents/rules/clean-ux-copy.md`](.agents/rules/clean-ux-copy.md) banning backend vendor names, protocol/storage jargon, and verbose button explanations.
