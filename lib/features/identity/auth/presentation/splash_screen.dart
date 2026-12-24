@@ -55,8 +55,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final failed = isMember && profile.hasError && !profile.hasValue;
     final size = MediaQuery.of(context).size;
 
+    final colors = context.colors;
+
     return Scaffold(
-      backgroundColor: context.colors.background,
+      backgroundColor: colors.questBlue,
       body: Stack(
         children: [
           Positioned(
@@ -66,7 +68,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
               width: 350,
               height: 350,
               decoration: BoxDecoration(
-                color: context.colors.questBlue.withValues(alpha: 0.15),
+                color: Colors.white.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
             ),
@@ -78,7 +80,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
               width: 300,
               height: 300,
               decoration: BoxDecoration(
-                color: context.colors.auroraPurple.withValues(alpha: 0.1),
+                color: colors.auroraPurple.withValues(alpha: 0.18),
                 shape: BoxShape.circle,
               ),
             ),
@@ -98,35 +100,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        color: context.colors.questBlue,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: context.colors.questBlue.withValues(
-                              alpha: 0.5,
-                            ),
-                            blurRadius: 24,
-                            spreadRadius: 4,
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        LucideIcons.userPlus,
-                        color: context.colors.textPrimary,
-                        size: 44,
-                      ),
+                    Image.asset(
+                      'assets/branding/quest_logo_transparent.png',
+                      width: 148,
+                      height: 148,
+                      fit: BoxFit.contain,
                     ),
-                    const SizedBox(height: 24),
-                    Text(
+                    const SizedBox(height: 16),
+                    const Text(
                       'Quest',
                       style: TextStyle(
                         fontSize: 42,
                         fontWeight: FontWeight.bold,
-                        color: context.colors.textPrimary,
+                        color: Colors.white,
                         letterSpacing: -1.0,
                       ),
                     ),
@@ -135,7 +121,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                       Text(
                         "Couldn't load your profile.\nCheck your connection and try again.",
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: context.colors.textSecondary),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                        ),
                       ),
                       const SizedBox(height: 16),
                       QuestButton(
@@ -148,16 +136,18 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                             ref.read(authProvider.notifier).signOut(),
                         child: Text(
                           'Sign out',
-                          style: TextStyle(color: context.colors.textMuted),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
                         ),
                       ),
                     ] else if (isMember)
-                      SizedBox(
+                      const SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: context.colors.questBlue,
+                          color: Colors.white,
                         ),
                       ),
                   ],
