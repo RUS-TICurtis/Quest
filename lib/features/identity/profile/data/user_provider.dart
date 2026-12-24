@@ -601,8 +601,8 @@ class UserNotifier extends AsyncNotifier<UserState> {
       if (userId != null && userId.isNotEmpty) {
         try {
           await _repository.joinCommunity(userId, communityId);
-          await _repository.awardXp(communityId, 'community_join');
-          await addXp(25);
+          final awarded = await _repository.awardXp(communityId, 'community_join');
+          if (awarded > 0) await addXp(awarded);
         } catch (e) {
           list.remove(communityId);
           state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
@@ -638,8 +638,8 @@ class UserNotifier extends AsyncNotifier<UserState> {
       if (userId != null && userId.isNotEmpty) {
         try {
           await _repository.rsvpEvent(userId, eventId);
-          await _repository.awardXp(eventId, 'event_rsvp');
-          await addXp(30);
+          final awarded = await _repository.awardXp(eventId, 'event_rsvp');
+          if (awarded > 0) await addXp(awarded);
         } catch (e) {
           list.remove(eventId);
           state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
