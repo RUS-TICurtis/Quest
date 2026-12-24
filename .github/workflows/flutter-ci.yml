@@ -48,3 +48,8 @@ jobs:
 
       - name: Run Flutter tests
         run: flutter test --reporter expanded
+
+      - name: Build Android debug APK (arm64)
+        # Firebase is optional for this build; the Google Services plugin is
+        # applied only when android/app/google-services.json is supplied.
+        run: flutter build apk --debug --target-platform=android-arm64
