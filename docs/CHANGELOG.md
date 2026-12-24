@@ -1,6 +1,10 @@
 # Changelog
 
-_Last Modified: 2026-12-22_
+_Last Modified: 2026-12-24_
+
+## 2026-12-24 — GitHub Actions & Codemagic Unsigned iOS CI Workflows
+- Added [`.github/workflows/build-ios.yml`](.github/workflows/build-ios.yml) with `workflow_dispatch` manual trigger on `macos-latest` to build an unsigned iOS `.ipa` (`app-unsigned.ipa`) using Flutter `stable` and `ENV_FILE` secret (falling back to `.env.example`).
+- Added [`codemagic.yaml`](codemagic.yaml) with an `ios-unsigned` workflow on `mac_mini_m2` (`xcode: latest`, `flutter: stable`) to build and export `build/ios/ipa/app-unsigned.ipa`.
 
 ## 2026-12-22 — Home Experience Feed Dimension Caching & Refresh Guard
 - Kept `feedControllerProvider` alive with `ref.keepAlive()` and guarded async fetches with a `disposed` flag in [`feed_provider.dart`](lib/features/interaction/feed/data/feed_provider.dart) so the home Experience Feed strip stops re-fetching on every visit.
