@@ -601,7 +601,7 @@ class UserNotifier extends AsyncNotifier<UserState> {
       if (userId != null && userId.isNotEmpty) {
         try {
           await _repository.joinCommunity(userId, communityId);
-          await _repository.awardXp(userId, 25, 'Joined community');
+          await _repository.awardXp(communityId, 'community_join');
           await addXp(25);
         } catch (e) {
           list.remove(communityId);
@@ -638,7 +638,7 @@ class UserNotifier extends AsyncNotifier<UserState> {
       if (userId != null && userId.isNotEmpty) {
         try {
           await _repository.rsvpEvent(userId, eventId);
-          await _repository.awardXp(userId, 30, 'RSVP event');
+          await _repository.awardXp(eventId, 'event_rsvp');
           await addXp(30);
         } catch (e) {
           list.remove(eventId);
