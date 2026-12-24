@@ -259,7 +259,7 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
         .read(userRepositoryProvider)
         .awardXp(newBeacon.id, 'beacon_create');
     if (awarded > 0) {
-      await ref.read(userProvider.notifier).addXp(awarded);
+      await ref.read(userProvider.notifier).applyServerAwardLocally(awarded);
     }
 
     if (state.value != null) {
@@ -288,7 +288,7 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
         .read(userRepositoryProvider)
         .awardXp(beaconId, 'beacon_join');
     if (awarded > 0) {
-      await ref.read(userProvider.notifier).addXp(awarded);
+      await ref.read(userProvider.notifier).applyServerAwardLocally(awarded);
     }
 
     if (state.value != null) {
