@@ -188,7 +188,8 @@ class EventsNotifier extends AsyncNotifier<EventsState> {
     // We now just delegate to the userProvider.
     // Since we watch userProvider in build(), this provider will automatically rebuild
     // with the updated RSVP statuses when the user state changes.
-    // However, we also need to update the attendee count on the backend.
+    // The database maintains the attendee count from event_rsvps. The client
+    // must never write shared event counters directly.
 
     final currentState = state.value;
     if (currentState == null) return;
@@ -213,8 +214,8 @@ class EventsNotifier extends AsyncNotifier<EventsState> {
     // Optimistic UI update
     state = AsyncData(currentState.copyWith(events: updatedEvents));
 
-    // Fire off backend update
-    await _repository.updateEvent(updatedEvent);
+    // Persist the user's RSVP. A database trigger updates the shared attendee
+    // count atomically, without granting clients UPDATE access to events.
 
     // Toggle RSVP on the user (which adds/removes XP and saves to user repository)
     await ref.read(userProvider.notifier).toggleRsvpEvent(eventId);
