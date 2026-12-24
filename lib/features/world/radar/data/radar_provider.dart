@@ -255,9 +255,12 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
     );
 
     await _repository.createBeacon(newBeacon);
-    await ref
+    final awarded = await ref
         .read(userRepositoryProvider)
-        .awardXp(user.id, 50, 'Ignited radar beacon');
+        .awardXp(newBeacon.id, 'beacon_create');
+    if (awarded > 0) {
+      await ref.read(userProvider.notifier).addXp(awarded);
+    }
 
     if (state.value != null) {
       state = AsyncData(
@@ -281,9 +284,12 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
         'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200';
 
     await _repository.joinBeacon(beaconId, user.id, avatar);
-    await ref
+    final awarded = await ref
         .read(userRepositoryProvider)
-        .awardXp(user.id, 25, 'Joined radar beacon');
+        .awardXp(beaconId, 'beacon_join');
+    if (awarded > 0) {
+      await ref.read(userProvider.notifier).addXp(awarded);
+    }
 
     if (state.value != null) {
       final updatedBeacons = state.value!.activeBeacons.map((b) {
