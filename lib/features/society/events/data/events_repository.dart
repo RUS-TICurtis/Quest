@@ -27,6 +27,8 @@ class SupabaseEventsRepository implements EventsRepository {
   @override
   Future<Event> addEvent(Event event) async {
     final payload = event.toJson();
+    // Creator identity is supplied by the authenticated session, never by form input.
+    payload['created_by'] = _client.auth.currentUser?.id;
     // If id is empty or a timestamp, let Supabase generate UUID or use payload
     if (event.id.isEmpty) {
       payload.remove('id');
