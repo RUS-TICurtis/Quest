@@ -176,7 +176,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $
 BEGIN
-  IF auth.role() = 'authenticated' AND (
+  IF auth.role() = 'authenticated'
+     AND current_setting('app.beacon_attendance_update', true) IS DISTINCT FROM '1'
+     AND (
     NEW.creator_id IS DISTINCT FROM OLD.creator_id OR
     NEW.attendee_ids IS DISTINCT FROM OLD.attendee_ids OR
     NEW.attendee_avatars IS DISTINCT FROM OLD.attendee_avatars OR
@@ -193,6 +195,42 @@ DROP TRIGGER IF EXISTS trg_guard_beacon_security_fields ON public.beacons;
 CREATE TRIGGER trg_guard_beacon_security_fields
   BEFORE UPDATE ON public.beacons
   FOR EACH ROW EXECUTE FUNCTION public.guard_beacon_security_fields();
+
+-- Preserve the atomic join path while allowing only this RPC to mutate attendee arrays.
+CREATE OR REPLACE FUNCTION public.join_beacon(
+  p_beacon_id UUID,
+  p_user_avatar TEXT DEFAULT ''
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+DECLARE
+  v_uid UUID := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR public.is_guest() THEN
+    RAISE EXCEPTION 'Authentication required to join beacon';
+  END IF;
+
+  PERFORM set_config('app.beacon_attendance_update', '1', true);
+  UPDATE public.beacons
+  SET
+    attendee_ids = CASE
+      WHEN v_uid = ANY(attendee_ids) THEN attendee_ids
+      ELSE array_append(attendee_ids, v_uid)
+    END,
+    attendee_avatars = CASE
+      WHEN v_uid = ANY(attendee_ids) THEN attendee_avatars
+      ELSE array_append(attendee_avatars, COALESCE(p_user_avatar, ''))
+    END
+  WHERE id = p_beacon_id
+    AND expires_at > now();
+END;
+$;
+
+REVOKE ALL ON FUNCTION public.join_beacon(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.join_beacon(UUID, TEXT) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.award_participation_xp(
   p_reference_id UUID,
