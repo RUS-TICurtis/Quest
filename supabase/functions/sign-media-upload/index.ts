@@ -101,8 +101,18 @@ serve(async (req: Request) => {
 
         if (!uploadData) {
           return new Response(
-            JSON.stringify({ error: "Upload not found", detail: uploadJson }),
+            JSON.stringify({ error: "Upload not found" }),
             { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+
+        // Upload IDs are opaque identifiers, not authorization. Bind status
+        // lookups to the authenticated owner recorded at upload creation.
+        const uploadOwnerId = uploadData.new_asset_settings?.passthrough;
+        if (uploadOwnerId !== user.id) {
+          return new Response(
+            JSON.stringify({ error: "Forbidden: upload does not belong to this account" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
           );
         }
 

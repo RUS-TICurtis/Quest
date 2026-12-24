@@ -4,7 +4,6 @@ import 'events_provider.dart';
 
 abstract class EventsRepository {
   Future<List<Event>> getEvents();
-  Future<void> updateEvent(Event event);
   Future<Event> addEvent(Event event);
 }
 
@@ -26,13 +25,10 @@ class SupabaseEventsRepository implements EventsRepository {
   }
 
   @override
-  Future<void> updateEvent(Event event) async {
-    await _client.from('events').update(event.toJson()).eq('id', event.id);
-  }
-
-  @override
   Future<Event> addEvent(Event event) async {
     final payload = event.toJson();
+    // Creator identity is supplied by the authenticated session, never by form input.
+    payload['created_by'] = _client.auth.currentUser?.id;
     // If id is empty or a timestamp, let Supabase generate UUID or use payload
     if (event.id.isEmpty) {
       payload.remove('id');

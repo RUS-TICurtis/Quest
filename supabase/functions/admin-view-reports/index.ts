@@ -134,8 +134,19 @@ Deno.serve(async (req) => {
     }
 
     // ── LIST REPORTS ───────────────────────────────────────────────────────
-    const status = (body["status"] as string) || "pending";
-    const limit = parseInt((body["limit"] as string) || "50") || 50;
+    const status = typeof body["status"] === "string" ? body["status"] : "pending";
+    const allowedStatuses = new Set(["pending", "resolved", "dismissed"]);
+    if (!allowedStatuses.has(status)) {
+      return new Response(JSON.stringify({ error: "Invalid report status" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const requestedLimit = Number.parseInt(String(body["limit"] ?? "50"), 10);
+    const limit = Number.isFinite(requestedLimit)
+      ? Math.min(100, Math.max(1, requestedLimit))
+      : 50;
 
     // Fetch universal reports from the single `reports` table.
     // We use two separate select calls to avoid brittle nested FK aliases:
