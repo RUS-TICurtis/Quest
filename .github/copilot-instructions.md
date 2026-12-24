@@ -30,3 +30,9 @@ Mirrors `.agents/rules/agent-prompt-queue-guard.md`. Full skill: `.agents/skills
 - Maintain `.agents/queue.json` as the single shared queue across Antigravity IDE, Antigravity 2.0, VS Code, and CLI agents.
 - Checkpoint atomically (`in_progress` before edits, `completed` with summary + files after scoped verification passes) so rate limits, quota resets, and account switches resume cleanly.
 - Respect `scheduledAfter` timestamps; use `.agents/scripts/wake_ide_queue.ps1` for closed-IDE scheduled wake-up or headless CLI execution.
+
+## Lean Dependency & Zero-Bloat Package Guard
+Mirrors `.agents/rules/lean-dependency-guard.md`. Full skill: `.agents/skills/lean-dependency-auditor/SKILL.md`.
+- Native SDK / stdlib first, existing dependencies second; never install a package for anything solvable in `< 120` lines of modular Dart.
+- Avoid heavy native binaries, bundled fonts/assets, or extra `build_runner` overhead on 8GB RAM unless justified.
+- Never run `flutter pub add` or edit `pubspec.yaml` silently—run `.agents/skills/lean-dependency-auditor/SKILL.md` and ask for approval first.

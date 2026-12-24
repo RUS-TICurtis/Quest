@@ -129,6 +129,30 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // Brand mark: owl on a brand-blue badge so it stays visible on
+            // both light and dark backgrounds.
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 10, 20, 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  padding: EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: context.colors.questBlue,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Image.asset(
+                    'assets/branding/quest_owl_transparent.webp',
+                    cacheWidth: 120,
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+              ),
+            ),
+
             // Progress bar
             Container(
               height: 3,

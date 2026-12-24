@@ -213,6 +213,8 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
         roomId: roomId,
         senderName: senderName,
         preview: preview,
+        roomTitle: room?.name,
+        roomType: room?.roomType ?? 'dm',
       ),
     );
   }

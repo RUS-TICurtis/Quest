@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/services/app_notification_service.dart';
+import 'package:quest/core/services/notification_stack_store.dart';
 import 'package:quest/core/services/push_device_service.dart';
 import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/shell/widgets/singularity_nav_bar.dart';
@@ -27,6 +28,15 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell> {
   StreamSubscription<String>? _localTapSub;
   StreamSubscription<String>? _fcmTapSub;
+  StreamSubscription<NotificationReply>? _replySub;
+
+  void _sendNotificationReply(NotificationReply reply) {
+    unawaited(
+      ref
+          .read(chatProvider.notifier)
+          .sendMessage(threadId: reply.roomId, text: reply.text),
+    );
+  }
 
   void _bindFcmTapStream(PushDeviceService service) {
     _fcmTapSub?.cancel();
@@ -38,6 +48,8 @@ class _MainShellState extends ConsumerState<MainShell> {
     super.initState();
     _localTapSub =
         AppNotificationService().notificationTapStream.listen(_handleDeepLink);
+    _replySub =
+        AppNotificationService().replyStream.listen(_sendNotificationReply);
     try {
       _bindFcmTapStream(ref.read(pushDeviceServiceProvider));
       ref.listenManual<PushDeviceService>(pushDeviceServiceProvider, (_, next) {
@@ -51,6 +63,9 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   Future<void> _consumePendingLinks() async {
     if (!mounted) return;
+    for (final reply in AppNotificationService().consumePendingReplies()) {
+      _sendNotificationReply(reply);
+    }
     final localRoute = AppNotificationService().consumePendingLaunchRoute();
     if (localRoute != null) {
       _handleDeepLink(localRoute);
@@ -75,6 +90,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   void dispose() {
     _localTapSub?.cancel();
+    _replySub?.cancel();
     _fcmTapSub?.cancel();
     super.dispose();
   }

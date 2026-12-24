@@ -7,6 +7,7 @@ mixin _ChatRoomSessionPart on _ChatRepoBase {
     if (userId == null || roomId == 'ai_coach') return;
 
     _activeRoomId = roomId;
+    AppNotificationService.activeRoomId = roomId;
     await markThreadRead(roomId);
     unawaited(AppNotificationService().cancelChatNotification(roomId));
 
@@ -231,6 +232,9 @@ mixin _ChatRoomSessionPart on _ChatRepoBase {
   Future<void> closeRoom(String roomId) async {
     if (_activeRoomId == roomId) {
       _activeRoomId = null;
+      if (AppNotificationService.activeRoomId == roomId) {
+        AppNotificationService.activeRoomId = null;
+      }
     }
     _typingUsersByRoom.remove(roomId);
     await _roomChannel?.unsubscribe();

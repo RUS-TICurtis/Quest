@@ -5,6 +5,7 @@ import 'package:quest/features/interaction/calls/presentation/widgets/incoming_c
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/services/app_launcher_service.dart';
+import 'core/services/app_notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
 
@@ -20,6 +21,7 @@ class QuestApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     AppLauncherService.instance.initialize(router);
+    AppNotificationService().bindRouter(router);
     ref.listen(chatProvider, (_, next) {
       final threads = next.asData?.value.threads;
       if (threads == null) return;

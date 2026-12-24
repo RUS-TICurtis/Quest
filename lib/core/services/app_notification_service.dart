@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:go_router/go_router.dart';
+import 'package:quest/core/services/notification_stack_store.dart';
 import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/services/windows_toast_helper_stub.dart'
     if (dart.library.io) 'package:quest/core/services/windows_toast_helper.dart';
@@ -37,7 +39,25 @@ class AppNotificationService {
       StreamController<InAppChatNotification>.broadcast();
   final StreamController<String> _notificationTapController =
       StreamController<String>.broadcast();
+  final StreamController<NotificationReply> _replyController =
+      StreamController<NotificationReply>.broadcast();
+  final List<NotificationReply> _pendingReplies = [];
+  final NotificationStackStore _store = NotificationStackStore.instance;
   String? _pendingLaunchRoute;
+  GoRouter? _boundRouter;
+  String? _lastRoute;
+
+  /// Room currently open in the foreground; its alerts are suppressed.
+  static String? activeRoomId;
+
+  /// Inline replies typed from a notification action.
+  Stream<NotificationReply> get replyStream => _replyController.stream;
+
+  List<NotificationReply> consumePendingReplies() {
+    final out = List<NotificationReply>.of(_pendingReplies);
+    _pendingReplies.clear();
+    return out;
+  }
 
   Stream<InAppChatNotification> get inAppChatStream =>
       _inAppChatController.stream;
@@ -86,6 +106,26 @@ class AppNotificationService {
   /// Handles tap responses from [FlutterLocalNotificationsPlugin].
   void handleNotificationResponse(NotificationResponse response) {
     final route = normalizeTapPayload(response.payload);
+    final roomId = route == null ? null : _roomIdFromRoute(route);
+
+    if (response.actionId == _replyActionId) {
+      final text = response.input?.trim() ?? '';
+      if (roomId != null && text.isNotEmpty) {
+        final reply = NotificationReply(roomId: roomId, text: text);
+        if (_replyController.hasListener) {
+          _replyController.add(reply);
+        } else {
+          _pendingReplies.add(reply);
+        }
+        unawaited(cancelChatNotification(roomId));
+      }
+      return;
+    }
+    if (response.actionId == _dismissActionId) {
+      if (roomId != null) unawaited(cancelChatNotification(roomId));
+      return;
+    }
+
     if (route != null && !_notificationTapController.isClosed) {
       _notificationTapController.add(route);
     }
@@ -103,6 +143,13 @@ class AppNotificationService {
   static const int uploadCompleteId = 2;
   static const int chatId = 3;
   static const int generalId = 4;
+  static const int _chatSummaryId = 0x7ffffff0;
+  static const int _generalSummaryId = 0x7fffffef;
+
+  static const String _chatGroupKey = 'quest_chat_all';
+  static const String _generalGroupKey = 'quest_general_all';
+  static const String _replyActionId = 'reply';
+  static const String _dismissActionId = 'dismiss';
 
   /// Initializes notification channels and tap handling without requesting permission.
   /// Permission should be requested later in a user-facing context.
@@ -134,11 +181,14 @@ class AppNotificationService {
 
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true) {
-      final launchRoute = normalizeTapPayload(
-        launchDetails?.notificationResponse?.payload,
-      );
-      if (launchRoute != null) {
-        _pendingLaunchRoute = launchRoute;
+      final launchResponse = launchDetails?.notificationResponse;
+      if (launchResponse?.actionId == _replyActionId) {
+        handleNotificationResponse(launchResponse!);
+      } else {
+        final launchRoute = normalizeTapPayload(launchResponse?.payload);
+        if (launchRoute != null) {
+          _pendingLaunchRoute = launchRoute;
+        }
       }
     }
 
@@ -332,7 +382,10 @@ class AppNotificationService {
     required String preview,
     String? roomId,
     String? payload,
+    String? roomTitle,
+    String roomType = 'dm',
   }) async {
+    if (roomId != null && roomId == activeRoomId) return;
     if (!_inAppChatController.isClosed) {
       _inAppChatController.add(
         InAppChatNotification(
@@ -353,7 +406,19 @@ class AppNotificationService {
     if (!_initialized) return;
     final notifId = roomId != null ? (roomId.hashCode & 0x7fffffff) : chatId;
     final tag = roomId != null ? 'room_$roomId' : null;
-    final groupKey = roomId != null ? 'chat_$roomId' : null;
+    final isGroupChat = roomType != 'dm';
+    final title =
+        isGroupChat ? ((roomTitle ?? '').isNotEmpty ? roomTitle! : senderName) : senderName;
+    final body = isGroupChat ? '$senderName: $preview' : preview;
+
+    MessagingStyleInformation? style;
+    if (roomId != null) {
+      // A cleared/swiped notification must not resurrect its old lines.
+      if (!await _isActive(notifId, tag)) _store.clear(roomId);
+      _store.add(roomId, sender: senderName, text: preview);
+      style = _store.buildStyle(roomId, title: title, isGroup: isGroupChat);
+    }
+
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _chatChannelId,
@@ -363,7 +428,24 @@ class AppNotificationService {
         priority: Priority.high,
         icon: '@drawable/ic_stat_quest',
         tag: tag,
-        groupKey: groupKey,
+        groupKey: _chatGroupKey,
+        category: AndroidNotificationCategory.message,
+        styleInformation: style,
+        actions: roomId == null
+            ? null
+            : const [
+                AndroidNotificationAction(
+                  _replyActionId,
+                  'Reply',
+                  showsUserInterface: true,
+                  inputs: [AndroidNotificationActionInput(label: 'Reply')],
+                ),
+                AndroidNotificationAction(
+                  _dismissActionId,
+                  'Dismiss',
+                  cancelNotification: true,
+                ),
+              ],
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -382,20 +464,131 @@ class AppNotificationService {
         payload ?? (roomId != null ? '/connect/$roomId' : null);
     await _plugin.show(
       notifId,
-      senderName,
-      preview,
+      title,
+      body,
       details,
       payload: resolvedPayload,
+    );
+    await _postSummary(
+      id: _chatSummaryId,
+      channelId: _chatChannelId,
+      channelName: 'Messages',
+      groupKey: _chatGroupKey,
+      payload: '/connect',
     );
   }
 
   /// Cancels any active notification for [roomId] when the user opens the chat.
   Future<void> cancelChatNotification(String roomId) async {
+    _store.clear(roomId);
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows || !_initialized) {
       return;
     }
     await _plugin.cancel(roomId.hashCode & 0x7fffffff, tag: 'room_$roomId');
     await _plugin.cancel(0, tag: 'room_$roomId');
+    await _cleanupSummaries();
+  }
+
+  /// Binds route changes so opening any screen in-app dismisses its alerts.
+  void bindRouter(GoRouter router) {
+    if (identical(_boundRouter, router)) return;
+    _boundRouter?.routerDelegate.removeListener(_onRouteChanged);
+    _boundRouter = router;
+    router.routerDelegate.addListener(_onRouteChanged);
+  }
+
+  void _onRouteChanged() {
+    final router = _boundRouter;
+    if (router == null) return;
+    final route = router.routerDelegate.currentConfiguration.uri.toString();
+    if (route == _lastRoute) return;
+    _lastRoute = route;
+    unawaited(cancelForRoute(route));
+  }
+
+  /// Cancels every tray notification (chat, call, general) whose tap target is
+  /// [route], then removes orphaned group summaries.
+  Future<void> cancelForRoute(String route) async {
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows || !_initialized) {
+      return;
+    }
+    try {
+      final roomId = _roomIdFromRoute(route);
+      if (roomId != null) await cancelChatNotification(roomId);
+      final active = await _plugin.getActiveNotifications();
+      for (final n in active) {
+        final id = n.id;
+        if (id == null) continue;
+        if (id == _chatSummaryId || id == _generalSummaryId) continue;
+        if (normalizeTapPayload(n.payload) == route) {
+          await _plugin.cancel(id, tag: n.tag);
+        }
+      }
+      await _cleanupSummaries();
+    } catch (e) {
+      debugPrint('[AppNotificationService] cancelForRoute failed: $e');
+    }
+  }
+
+  static String? _roomIdFromRoute(String route) {
+    final segments = Uri.tryParse(route)?.pathSegments ?? const <String>[];
+    if (segments.length >= 2 && segments.first == 'connect') {
+      return segments[1];
+    }
+    return null;
+  }
+
+  Future<bool> _isActive(int id, String? tag) async {
+    try {
+      final active = await _plugin.getActiveNotifications();
+      return active.any((n) => n.id == id && n.tag == tag);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> _postSummary({
+    required int id,
+    required String channelId,
+    required String channelName,
+    required String groupKey,
+    required String payload,
+  }) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    await _plugin.show(
+      id,
+      'Quest',
+      null,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId,
+          channelName,
+          importance: Importance.low,
+          priority: Priority.low,
+          icon: '@drawable/ic_stat_quest',
+          groupKey: groupKey,
+          setAsGroupSummary: true,
+          onlyAlertOnce: true,
+        ),
+      ),
+      payload: payload,
+    );
+  }
+
+  /// Android orphan rule: drop a group summary once its last child is gone.
+  Future<void> _cleanupSummaries() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final active = await _plugin.getActiveNotifications();
+      final hasChat = active.any(
+        (n) => n.channelId == _chatChannelId && n.id != _chatSummaryId,
+      );
+      final hasGeneral = active.any(
+        (n) => n.channelId == _generalChannelId && n.id != _generalSummaryId,
+      );
+      if (!hasChat) await _plugin.cancel(_chatSummaryId);
+      if (!hasGeneral) await _plugin.cancel(_generalSummaryId);
+    } catch (_) {}
   }
 
   // ─── General Notifications ────────────────────────────────────────────────
@@ -412,7 +605,10 @@ class AppNotificationService {
       return;
     }
     if (!_initialized) return;
-    const details = NotificationDetails(
+    // One nested card per tap target so different alerts stack instead of
+    // replacing each other; re-sends for the same target update in place.
+    final key = payload ?? title;
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
         _generalChannelId,
         'General',
@@ -420,13 +616,31 @@ class AppNotificationService {
         importance: Importance.defaultImportance,
         priority: Priority.defaultPriority,
         icon: '@drawable/ic_stat_quest',
+        tag: 'gen_$key',
+        groupKey: _generalGroupKey,
+        styleInformation: BigTextStyleInformation(body),
       ),
+      iOS: DarwinNotificationDetails(threadIdentifier: _generalGroupKey),
     );
-    await _plugin.show(generalId, title, body, details, payload: payload);
+    await _plugin.show(
+      key.hashCode & 0x7fffffff,
+      title,
+      body,
+      details,
+      payload: payload,
+    );
+    await _postSummary(
+      id: _generalSummaryId,
+      channelId: _generalChannelId,
+      channelName: 'General',
+      groupKey: _generalGroupKey,
+      payload: '/notifications',
+    );
   }
 
   /// Cancels all active notifications.
   Future<void> cancelAll() {
+    _store.clearAll();
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return Future.value();
     return _plugin.cancelAll();
   }
