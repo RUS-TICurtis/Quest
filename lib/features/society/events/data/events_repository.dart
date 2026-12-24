@@ -4,7 +4,6 @@ import 'events_provider.dart';
 
 abstract class EventsRepository {
   Future<List<Event>> getEvents();
-  Future<void> updateEvent(Event event);
   Future<Event> addEvent(Event event);
 }
 
@@ -23,11 +22,6 @@ class SupabaseEventsRepository implements EventsRepository {
     } catch (_) {
       return const [];
     }
-  }
-
-  @override
-  Future<void> updateEvent(Event event) async {
-    await _client.from('events').update(event.toJson()).eq('id', event.id);
   }
 
   @override
