@@ -128,5 +128,5 @@ analyze_output.txt
 files_to_revert.txt
 .agent/*
 
-# Images/screenshots
-flutter*.png
+# Images/screenshots (root only; allow assets in subdirectories)
+/flutter*.png
