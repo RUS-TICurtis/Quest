@@ -11,6 +11,7 @@ $ErrorActionPreference = "Continue"
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
 Set-AndroidJavaHome
+Stop-StaleGradleDaemons
 
 if ([string]::IsNullOrWhiteSpace($ExportDir)) {
     $desktop = [Environment]::GetFolderPath("Desktop")

@@ -13,3 +13,8 @@ Mirrors `.agents/rules/prompt-governance.md`. Full protocol: `.agents/skills/pro
 Mirrors `.agents/rules/role-language-audit-trigger.md`. Full skill: `.agents/skills/role-and-language-audit/SKILL.md`.
 - **Routine tasks:** Proceed normally; only add a brief, non-blocking note on obvious role permission conflicts or critical ambiguity.
 - **Audit call** (`"audit"`, `"/audit"`, `"role audit"`, `"check roles and language"`, `"audit this spec/feature"`): Run `.agents/skills/role-and-language-audit/SKILL.md` with flexible strictness (`[ASSUMED]` defaults for minor gaps; concise questions only for high-impact blind spots).
+
+## Pre-Code Architecture Selection Gate
+Mirrors `.agents/rules/architecture-selection-gate.md`. Full skill: `.agents/skills/universal-stack-selector/SKILL.md`.
+- **Inspect manifest first** (`pubspec.yaml`, `package.json`, `Cargo.toml`, `build.gradle`, `pyproject.toml`, `Package.swift`, etc.) or `ARCHITECTURE.md` / ADRs. If state management and local DB are already established, follow them.
+- **If undecided** for a new project/module: stop before writing application code, run `.agents/skills/universal-stack-selector/SKILL.md`, ask 3–5 concise scope questions, recommend a primary pick + lightweight alternative, wait for approval, then log the choice in `ARCHITECTURE.md` (or `.agents/project-stack.md`).

@@ -74,7 +74,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
     E2EEOptions? e2eeOptions;
     if (material != null) {
       try {
-        final keyProvider = await BaseKeyProvider.create();
+        final keyProvider = await BaseKeyProvider.create(sharedKey: true);
         await keyProvider.setKey(material.agoraEncryptionKey);
         e2eeOptions = E2EEOptions(keyProvider: keyProvider);
         _debugCollector?.updateE2eState(
@@ -85,11 +85,21 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
           'encryption_mode': 'livekit-aes-gcm',
         });
       } catch (e) {
-        debugPrint('[CallController] LiveKit E2EE init notice: $e');
+        debugPrint('[CallController] LiveKit E2EE init failed: $e');
+        _debugCollector?.recordError('E2EE init failed: $e');
+        if (!_disposed) {
+          state = state.copyWith(
+            isE2eVerified: false,
+            errorMessage: 'Could not start encrypted call',
+          );
+        }
+        await endCall(reason: CallDiscardReason.disconnect);
+        return;
       }
     }
 
     final isVideo = session.callType == CallType.video;
+    final effectiveVideo = isVideo && state.isLocalVideoEnabled;
     final callbacks = CallRtcCallbacks(
       onConnected: () {
         if (_disposed) return;
@@ -116,6 +126,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         state = state.copyWith(
           room: gateway.room,
           remoteParticipantId: participantId,
+          connectedAt: _connectedAt,
           isRemoteVideoEnabled: isVideo,
         );
       },
@@ -164,7 +175,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
       await gateway.connect(
         url: creds.url,
         token: creds.token,
-        enableVideo: isVideo,
+        enableVideo: effectiveVideo,
         e2eeOptions: e2eeOptions,
         callbacks: callbacks,
       );
@@ -174,7 +185,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         await gateway.connect(
           url: creds.fallbackUrl,
           token: creds.token,
-          enableVideo: isVideo,
+          enableVideo: effectiveVideo,
           e2eeOptions: e2eeOptions,
           callbacks: callbacks,
         );
@@ -190,8 +201,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         isConnecting: false,
         isConnected: true,
         isMuted: false,
-        isSpeakerOn: isVideo,
-        isLocalVideoEnabled: isVideo,
+        isLocalVideoEnabled: effectiveVideo,
       );
     }
   }
@@ -244,6 +254,7 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         isConnected: false,
         clearRoom: true,
         clearRemoteParticipantId: true,
+        clearConnectedAt: true,
         lastDiscardReason: inferredReason,
         awaitingPostCallRating: shouldRate,
       );

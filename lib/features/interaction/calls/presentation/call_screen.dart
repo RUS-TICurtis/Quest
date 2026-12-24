@@ -42,7 +42,8 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final active = ref.read(callControllerProvider);
-      if (active.remoteParticipantId != null) {
+      if (active.remoteParticipantId != null || active.connectedAt != null) {
+        _syncElapsedFromState(active);
         _ensureTimerRunning();
       }
       if (active.session?.id != widget.callId) {
@@ -57,12 +58,28 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     super.dispose();
   }
 
+  void _syncElapsedFromState(ActiveCallState active) {
+    final start = active.connectedAt ?? active.session?.answeredAt;
+    if (start != null) {
+      final secs = DateTime.now().difference(start).inSeconds;
+      _elapsedSeconds = secs < 0 ? 0 : secs;
+    }
+  }
+
   void _ensureTimerRunning() {
     if (_durationTimer != null) return;
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() => _elapsedSeconds++);
-      }
+      if (!mounted) return;
+      final active = ref.read(callControllerProvider);
+      final start = active.connectedAt ?? active.session?.answeredAt;
+      setState(() {
+        if (start != null) {
+          final secs = DateTime.now().difference(start).inSeconds;
+          _elapsedSeconds = secs < 0 ? 0 : secs;
+        } else {
+          _elapsedSeconds++;
+        }
+      });
     });
   }
 
@@ -103,7 +120,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     final isVideoCall = session?.callType == CallType.video;
 
     ref.listen<ActiveCallState>(callControllerProvider, (prev, next) {
-      if (next.remoteParticipantId != null && prev?.remoteParticipantId == null) {
+      if ((next.remoteParticipantId != null &&
+              prev?.remoteParticipantId == null) ||
+          (next.connectedAt != null && prev?.connectedAt == null)) {
+        _syncElapsedFromState(next);
         _ensureTimerRunning();
       }
       if (next.awaitingPostCallRating && prev?.awaitingPostCallRating != true) {
@@ -120,17 +140,6 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       }
     });
 
-    final remoteVideoTrack = _firstVideoTrack(
-      state.room?.remoteParticipants.values.firstOrNull,
-    );
-    final localVideoTrack = _firstVideoTrack(state.room?.localParticipant);
-
-    final showRemoteVideo = isVideoCall &&
-        session != null &&
-        remoteVideoTrack != null &&
-        state.remoteParticipantId != null &&
-        state.isRemoteVideoEnabled;
-
     final discardReason = state.lastDiscardReason ?? session?.discardReason;
     final statusLabel = state.errorMessage != null
         ? 'Connection issue'
@@ -144,17 +153,19 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                         ? 'Ringing...'
                         : 'Calling...'));
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        await ref.read(callControllerProvider.notifier).endCall();
-        final latest = ref.read(callControllerProvider);
-        if (!latest.awaitingPostCallRating && context.mounted && context.canPop()) {
-          context.pop();
-        }
-      },
-      child: Scaffold(
+    Widget buildBody() {
+      final remoteVideoTrack = _firstVideoTrack(
+        state.room?.remoteParticipants.values.firstOrNull,
+      );
+      final localVideoTrack = _firstVideoTrack(state.room?.localParticipant);
+
+      final showRemoteVideo = isVideoCall &&
+          session != null &&
+          remoteVideoTrack != null &&
+          state.remoteParticipantId != null &&
+          state.isRemoteVideoEnabled;
+
+      return Scaffold(
       backgroundColor: colors.background,
       body: Stack(
         fit: StackFit.expand,
@@ -348,8 +359,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
           ),
         ],
       ),
-    ),
     );
+    }
+
+    final room = state.room;
+    return room != null
+        ? ListenableBuilder(
+            listenable: room,
+            builder: (_, _) => buildBody(),
+          )
+        : buildBody();
   }
 }
 

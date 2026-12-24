@@ -17,6 +17,21 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
   }
 
   @override
+  void _startHandshakeTimeout(String callId) {
+    _ringTimeoutTimer?.cancel();
+    _ringTimeoutTimer = Timer(const Duration(seconds: 20), () {
+      if (_disposed || _terminalHandled || _dhCompleted) return;
+      final current = state.session;
+      if (current != null && current.id == callId) {
+        if (!_disposed) {
+          state = state.copyWith(errorMessage: 'Call setup timed out');
+        }
+        unawaited(endCall(reason: CallDiscardReason.disconnect));
+      }
+    });
+  }
+
+  @override
   void _subscribeToSessionAndSignals(String callId) {
     final repo = ref.read(callRepositoryProvider);
 
@@ -149,6 +164,8 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
   Future<void> _completeCalleeDh(CallSession updated) async {
     if (_dhCompleted || _localKeyPair == null || updated.gA == null) return;
     _dhCompleted = true;
+    _ringTimeoutTimer?.cancel();
+    _ringTimeoutTimer = null;
 
     final crypto = ref.read(callCryptoServiceProvider);
 

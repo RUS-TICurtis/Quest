@@ -139,22 +139,7 @@ class SupabaseCallRepository implements CallRepository {
         .eq('id', callId)
         .maybeSingle();
     if (row == null) return null;
-    final session = CallSession.fromJson(row);
-
-    // Fire non-blocking push notification so backgrounded/killed callees ring
-    unawaited(
-      _supabase.functions
-          .invoke(
-            'dispatch-push-notification',
-            body: {
-              'type': 'PHONE_CALL_REQUEST',
-              'record': row,
-            },
-          )
-          .catchError((_) => FunctionResponse(status: 200)),
-    );
-
-    return session;
+    return CallSession.fromJson(row);
   }
 
   @override
@@ -241,51 +226,42 @@ class SupabaseCallRepository implements CallRepository {
   }) async {
     final fallbackChannel =
         (channelId != null && channelId.isNotEmpty) ? channelId : callId;
-    try {
-      final response = await _supabase.functions.invoke(
-        'stage-token',
-        body: {'call_id': callId},
+
+    final response = await _supabase.functions.invoke(
+      'stage-token',
+      body: {'call_id': callId},
+    );
+
+    if (response.status != 200 || response.data is! Map<String, dynamic>) {
+      final serverError = response.data is Map<String, dynamic>
+          ? (response.data as Map<String, dynamic>)['error']?.toString()
+          : null;
+      throw Exception(
+        serverError ?? 'Unable to connect call (status ${response.status})',
       );
-
-      if (response.status == 200 && response.data is Map<String, dynamic>) {
-        final data = response.data as Map<String, dynamic>;
-        final token = data['token'] as String? ?? '';
-        final resolvedChannel =
-            (data['channel_id'] as String? ?? '').isNotEmpty
-                ? data['channel_id'] as String
-                : fallbackChannel;
-        final url = (data['url'] as String? ?? '').isNotEmpty
-            ? data['url'] as String
-            : Env.livekitUrl;
-        final fallbackUrl = (data['fallback_url'] as String? ?? '').isNotEmpty
-            ? data['fallback_url'] as String
-            : Env.livekitFallbackUrl;
-
-        if (token.isNotEmpty && url.isNotEmpty) {
-          return RtcCallCredentials(
-            token: token,
-            channelId: resolvedChannel,
-            url: url,
-            fallbackUrl: fallbackUrl,
-          );
-        }
-      }
-    } catch (_) {
-      // Fallback to client Env.livekitUrl when edge token function is unavailable
     }
 
-    final fallbackUrl = Env.livekitUrl.isNotEmpty
-        ? Env.livekitUrl
+    final data = response.data as Map<String, dynamic>;
+    final token = (data['token'] as String? ?? '').trim();
+    final resolvedChannel = (data['channel_id'] as String? ?? '').isNotEmpty
+        ? data['channel_id'] as String
+        : fallbackChannel;
+    final url = (data['url'] as String? ?? '').isNotEmpty
+        ? data['url'] as String
+        : Env.livekitUrl;
+    final fallbackUrl = (data['fallback_url'] as String? ?? '').isNotEmpty
+        ? data['fallback_url'] as String
         : Env.livekitFallbackUrl;
-    if (fallbackUrl.isEmpty) {
-      throw Exception('Missing LIVEKIT_URL in .env and server credentials');
+
+    if (token.isEmpty || url.isEmpty) {
+      throw Exception('Missing call credentials from server');
     }
 
     return RtcCallCredentials(
-      token: '',
-      channelId: fallbackChannel,
-      url: fallbackUrl,
-      fallbackUrl: Env.livekitFallbackUrl,
+      token: token,
+      channelId: resolvedChannel,
+      url: url,
+      fallbackUrl: fallbackUrl,
     );
   }
 

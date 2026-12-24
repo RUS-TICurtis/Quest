@@ -9,6 +9,7 @@
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
 Set-AndroidJavaHome
+Stop-StaleGradleDaemons
 
 $isRelease = $release -and (-not $DebugBuild)
 $modeLabel = if ($isRelease) { "release" } else { "debug" }

@@ -15,6 +15,21 @@ function Set-AndroidJavaHome {
     }
 }
 
+function Stop-StaleGradleDaemons {
+    param(
+        [string]$ProjectRoot = (Split-Path $PSScriptRoot -Parent)
+    )
+    $javaProcs = Get-Process -Name java, javaw -ErrorAction SilentlyContinue
+    if (-not $javaProcs) { return }
+
+    $gradlew = Join-Path $ProjectRoot "android\gradlew.bat"
+    if (Test-Path $gradlew) {
+        Write-Host "Stopping stale Gradle daemons ($($javaProcs.Count) java process(es)) to prevent Windows file locks..." -ForegroundColor DarkGray
+        & $gradlew --stop 2>&1 | Out-Null
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 function Get-PubspecAppVersion {
     param(
         [string]$PubspecPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "pubspec.yaml")

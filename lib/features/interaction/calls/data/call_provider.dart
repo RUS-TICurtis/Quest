@@ -251,6 +251,8 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       await _joinRtcWithMaterial(updatedLocal, null);
     } else if (updatedLocal.gA != null) {
       await _completeCalleeDh(updatedLocal);
+    } else {
+      _startHandshakeTimeout(session.id);
     }
   }
 
@@ -487,6 +489,7 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       isConnected: false,
       clearRoom: true,
       clearRemoteParticipantId: true,
+      clearConnectedAt: true,
       lastDiscardReason: reason,
       awaitingPostCallRating: needRating,
     );
@@ -563,6 +566,7 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
 
   void _startRingTimeout(String callId);
+  void _startHandshakeTimeout(String callId);
   void _subscribeToSessionAndSignals(String callId);
   Future<void> _completeCalleeDh(CallSession updated);
   Future<void> _prepareRtcGateway(CallSession session);

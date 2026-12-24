@@ -21,6 +21,7 @@ class ActiveCallState {
   final bool isSubmittingRating;
   final bool debugUploaded;
   final CallDiscardReason? lastDiscardReason;
+  final DateTime? connectedAt;
 
   const ActiveCallState({
     this.session,
@@ -41,6 +42,7 @@ class ActiveCallState {
     this.isSubmittingRating = false,
     this.debugUploaded = false,
     this.lastDiscardReason,
+    this.connectedAt,
   });
 
   ActiveCallState copyWith({
@@ -68,6 +70,8 @@ class ActiveCallState {
     bool? debugUploaded,
     CallDiscardReason? lastDiscardReason,
     bool clearLastDiscardReason = false,
+    DateTime? connectedAt,
+    bool clearConnectedAt = false,
   }) {
     return ActiveCallState(
       session: clearSession ? null : (session ?? this.session),
@@ -95,6 +99,8 @@ class ActiveCallState {
       lastDiscardReason: clearLastDiscardReason
           ? null
           : (lastDiscardReason ?? this.lastDiscardReason),
+      connectedAt:
+          clearConnectedAt ? null : (connectedAt ?? this.connectedAt),
     );
   }
 }

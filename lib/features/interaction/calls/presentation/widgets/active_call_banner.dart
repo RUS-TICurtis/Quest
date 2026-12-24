@@ -23,16 +23,20 @@ class ActiveCallBanner extends ConsumerWidget {
     }
 
     final router = ref.watch(appRouterProvider);
-    final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
-    if (currentLoc.startsWith('/call/')) {
-      return const SizedBox.shrink();
-    }
-
     final colors = context.colors;
     final peerName = callState.peer?.displayName ?? 'Active Call';
     final isVideo = session.callType == CallType.video;
 
-    return SafeArea(
+    return ListenableBuilder(
+      listenable: router.routerDelegate,
+      builder: (context, _) {
+        final currentLoc =
+            router.routerDelegate.currentConfiguration.uri.path;
+        if (currentLoc.startsWith('/call/')) {
+          return const SizedBox.shrink();
+        }
+
+        return SafeArea(
       bottom: false,
       child: Material(
         color: Colors.transparent,
@@ -91,6 +95,7 @@ class ActiveCallBanner extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
+                  tooltip: callState.isMuted ? 'Unmute' : 'Mute',
                   visualDensity: VisualDensity.compact,
                   icon: Icon(
                     callState.isMuted ? LucideIcons.micOff : LucideIcons.mic,
@@ -103,6 +108,7 @@ class ActiveCallBanner extends ConsumerWidget {
                   },
                 ),
                 IconButton(
+                  tooltip: 'End call',
                   visualDensity: VisualDensity.compact,
                   style: IconButton.styleFrom(
                     backgroundColor: colors.crimson,
@@ -122,6 +128,8 @@ class ActiveCallBanner extends ConsumerWidget {
           ),
         ),
       ),
+    );
+      },
     );
   }
 }
