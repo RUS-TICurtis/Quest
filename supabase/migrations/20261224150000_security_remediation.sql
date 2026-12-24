@@ -149,6 +149,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.participation_xp_awards (user_id, action, reference_id, amount)
 SELECT user_id, 'event_rsvp', event_id, 30
 FROM public.event_rsvps
+WHERE status = 'going'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.participation_xp_awards (user_id, action, reference_id, amount)
