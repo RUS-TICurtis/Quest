@@ -66,6 +66,16 @@ void main() {
     final page = await service.getMessagesPage('room_accra', limit: 1, offset: 0);
     expect(page.length, 1);
     expect(page.first.messageId, 'm2');
+
+    // A fresh facade must still expose the complete synchronous chat cache
+    // immediately after init, even when the rows were persisted previously.
+    final rehydratedService = LocalDatabaseService(database: db);
+    await rehydratedService.init();
+    expect(
+      rehydratedService.allChatMessages.map((message) => message.messageId),
+      containsAll(['m1', 'm2']),
+    );
+    expect(rehydratedService.getMessagesForRoom('room_accra').length, 2);
   });
 
   test('enforces 100-entry cap on FeedVideos and prunes expired Stories', () async {
