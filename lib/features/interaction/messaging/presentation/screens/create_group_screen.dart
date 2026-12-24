@@ -48,9 +48,6 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   int? _autoDeleteSeconds;
   int _defaultMemberPermissions = ChatPermission.defaultMemberMask;
 
-  late final String _previewInviteCode =
-      '+${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
-
   @override
   void initState() {
     super.initState();
@@ -130,6 +127,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isCreating = false);
+        final errLower = e.toString().toLowerCase();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -137,7 +135,9 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                   ? "Couldn't upload photo. Try again."
                   : e is ChatAuthenticationException
                       ? 'Sign in to create a group.'
-                      : "Couldn't create group. Try again.",
+                      : errLower.contains('handle is already taken')
+                          ? 'That handle is already taken. Choose another.'
+                          : "Couldn't create group. Try again.",
             ),
             backgroundColor: Colors.redAccent,
           ),
@@ -150,7 +150,14 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
 
-    return Scaffold(
+    return PopScope(
+      canPop: _currentStep == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _currentStep > 0) {
+          setState(() => _currentStep -= 1);
+        }
+      },
+      child: Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.surface,
@@ -226,6 +233,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                     )
                   : const Icon(LucideIcons.check, color: Colors.white),
             ),
+      ),
     );
   }
 
@@ -250,12 +258,13 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                   Expanded(
                     child: TextField(
                       controller: _nameController,
-                      textCapitalization: TextCapitalization.words,
+                      textCapitalization: TextCapitalization.sentences,
                       maxLength: 100,
                       onChanged: (val) {
                         if (!_handleEditedManually) {
                           _handleController.text =
                               ChatLinkConfig.slugifyHandle(val);
+                          _isHandleAvailable = false;
                         }
                         setState(() {});
                       },
@@ -334,7 +343,7 @@ class _CreateGroupScreenState extends ConsumerState<CreateGroupScreen> {
                 ),
               )
             else
-              PrivateInviteLinkCard(inviteCode: _previewInviteCode),
+              const PrivateInviteLinkCard(),
           ],
         ),
         const FlatSectionBand(),

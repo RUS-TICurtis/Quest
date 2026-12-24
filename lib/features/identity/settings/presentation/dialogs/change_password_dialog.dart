@@ -94,6 +94,8 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
         children: [
           TextField(
             textCapitalization: TextCapitalization.none,
+            autocorrect: false,
+            enableSuggestions: false,
             controller: _newPassCtrl,
             obscureText: _obscureNew,
             style: TextStyle(color: colors.textPrimary),
@@ -109,6 +111,8 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
           const SizedBox(height: 12),
           TextField(
             textCapitalization: TextCapitalization.none,
+            autocorrect: false,
+            enableSuggestions: false,
             controller: _confirmPassCtrl,
             obscureText: _obscureConfirm,
             style: TextStyle(color: colors.textPrimary),

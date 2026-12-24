@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatRoomSessionPart on _ChatRepoBase {
+  @override
   Future<void> openRoom(String roomId) async {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null || roomId == 'ai_coach') return;
@@ -383,9 +384,4 @@ mixin _ChatRoomSessionPart on _ChatRepoBase {
       return const [];
     }
   }
-
-
-      _currentUserIdOverride?.call() ?? _supabase.auth.currentUser?.id ?? 'me';
-
-  @override
 }

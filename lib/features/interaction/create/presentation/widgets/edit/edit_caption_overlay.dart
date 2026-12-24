@@ -278,12 +278,17 @@ class _EditCaptionOverlayState extends State<EditCaptionOverlay> {
                         maxLines: 5,
                         minLines: 1,
                         cursorColor: textStyle.color ?? Colors.white,
+                        cursorWidth: 2.0,
+                        cursorHeight: 22.0,
+                        cursorRadius: const Radius.circular(1),
                         onChanged: widget.onCaptionChanged,
                         onSubmitted: (_) => widget.onDismiss(),
                         decoration: InputDecoration(
                           hintText: 'Type something…',
                           hintStyle: textStyle.copyWith(color: hintColor),
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                           isDense: true,
                         ),
                       ),
@@ -292,18 +297,19 @@ class _EditCaptionOverlayState extends State<EditCaptionOverlay> {
                 ),
               ),
 
-              // 3. Right-Edge Continuous Vertical Hue Color Slider
-              Positioned(
-                right: 10,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: VerticalHueSlider(
-                    selectedColor: widget.backgroundColor,
-                    onColorChanged: widget.onColorChanged,
+              // 3. Right-Edge Vertical Hue Color Slider (only visible when keyboard is hidden)
+              if (MediaQuery.viewInsetsOf(context).bottom == 0)
+                Positioned(
+                  right: 10,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: VerticalHueSlider(
+                      selectedColor: widget.backgroundColor,
+                      onColorChanged: widget.onColorChanged,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

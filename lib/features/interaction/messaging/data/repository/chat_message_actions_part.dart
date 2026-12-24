@@ -171,6 +171,7 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
       } catch (_) {}
     }
   }
+  @override
   void _notifyIncomingChatIfNeeded(
     Map<String, dynamic> row, {
     required String currentUserId,
@@ -215,6 +216,4 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
       ),
     );
   }
-
-  @override
 }

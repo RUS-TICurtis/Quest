@@ -21,6 +21,8 @@ import 'widgets/edit/caption_snap_guides.dart';
 import 'widgets/edit/draggable_media_overlay.dart';
 import 'widgets/edit/edit_bottom_bar.dart';
 import 'widgets/edit/edit_caption_overlay.dart';
+import 'widgets/edit/edit_drawing_layer.dart';
+import 'widgets/edit/edit_filter_strip.dart';
 import 'widgets/edit/edit_sticker_drawer.dart';
 import 'widgets/edit/edit_top_bar.dart';
 
@@ -59,8 +61,18 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
   TextAlign _captionTextAlign = TextAlign.center;
   bool _isEditingCaption = false;
   String? _editingOverlayId;
+  bool _isDrawingMode = false;
+  bool _showFilters = false;
+  int _selectedFilterIndex = 0;
+  Color _drawColor = Colors.white;
+  double _drawStrokeWidth = 6.0;
+  final List<MediaDrawingStroke> _strokes = [];
+  MediaDrawingStroke? _activeStroke;
   final List<MediaOverlayItem> _overlayItems = [];
   late final InlineMarkdownEditingController _bottomCaptionController;
+
+  bool get _hasVisualEdits =>
+      _overlayItems.isNotEmpty || _strokes.isNotEmpty || _selectedFilterIndex != 0;
 
   @override
   void initState() {
@@ -209,7 +221,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
 
     String? burnedPath;
     Uint8List? burnedBytes;
-    if (widget.payload.isImage && _overlayItems.isNotEmpty) {
+    if (widget.payload.isImage && _hasVisualEdits) {
       final result = await MediaBurnInExporter.exportRepaintBoundary(
         _canvasRepaintKey,
         previousTempPath: _lastBurnedTempPath,
@@ -289,7 +301,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
 
     String? burnedPath;
     Uint8List? burnedBytes;
-    if (widget.payload.isImage && _overlayItems.isNotEmpty) {
+    if (widget.payload.isImage && _hasVisualEdits) {
       final result = await MediaBurnInExporter.exportRepaintBoundary(
         _canvasRepaintKey,
         previousTempPath: _lastBurnedTempPath,
@@ -315,7 +327,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
     final updatedPayload = widget.payload.copyWith(
       burnedMediaPath: burnedPath,
       burnedMediaBytes: burnedBytes,
-      clearBurnedMedia: !widget.payload.isImage || _overlayItems.isEmpty,
+      clearBurnedMedia: !widget.payload.isImage || !_hasVisualEdits,
       overlayCaption: captions.isNotEmpty ? captions.join(' ') : null,
       bottomCaption: bottomCaption.isNotEmpty ? bottomCaption : null,
       overlayColor: _captionColor,
@@ -327,7 +339,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
   }
 
   Future<void> _onDiscard() async {
-    if (_overlayItems.isNotEmpty) {
+    if (_hasVisualEdits) {
       final discard = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -394,33 +406,67 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                     }
                   },
                   child: Center(
-                    child: widget.payload.isVideo
-                        ? (_isVideoInitialized && _videoController != null)
-                            ? AspectRatio(
-                                aspectRatio:
-                                    _videoController!.value.aspectRatio,
-                                child: VideoPlayer(_videoController!),
-                              )
-                            : const CircularProgressIndicator(
-                                color: Colors.white,
-                              )
-                        : (mediaPath != null)
-                            ? (kIsWeb
-                                ? Image.network(
-                                    mediaPath,
-                                    fit: BoxFit.contain,
-                                    width: double.infinity,
-                                    height: double.infinity,
-                                  )
-                                : Image.file(
-                                    File(mediaPath),
-                                    fit: BoxFit.contain,
-                                    width: double.infinity,
-                                    height: double.infinity,
-                                  ))
-                            : const SizedBox.shrink(),
+                    child: MediaColorFilterPreset.presets[_selectedFilterIndex].apply(
+                      widget.payload.isVideo
+                          ? (_isVideoInitialized && _videoController != null)
+                              ? AspectRatio(
+                                  aspectRatio:
+                                      _videoController!.value.aspectRatio,
+                                  child: VideoPlayer(_videoController!),
+                                )
+                              : const CircularProgressIndicator(
+                                  color: Colors.white,
+                                )
+                          : (mediaPath != null)
+                              ? (kIsWeb
+                                  ? Image.network(
+                                      mediaPath,
+                                      fit: BoxFit.contain,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                    )
+                                  : Image.file(
+                                      File(mediaPath),
+                                      fit: BoxFit.contain,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                    ))
+                              : const SizedBox.shrink(),
+                    ),
                   ),
                 ),
+
+                // Freehand Drawing Layer (inside RepaintBoundary for burn-in)
+                if (_strokes.isNotEmpty || _activeStroke != null || _isDrawingMode)
+                  Positioned.fill(
+                    child: EditDrawingLayer(
+                      strokes: _strokes,
+                      activeStroke: _activeStroke,
+                      isDrawingMode: _isDrawingMode,
+                      onPanStart: (pt) => setState(() {
+                        _activeStroke = MediaDrawingStroke(
+                          points: [pt],
+                          color: _drawColor,
+                          strokeWidth: _drawStrokeWidth,
+                        );
+                      }),
+                      onPanUpdate: (pt) => setState(() {
+                        if (_activeStroke != null) {
+                          _activeStroke = MediaDrawingStroke(
+                            points: [..._activeStroke!.points, pt],
+                            color: _activeStroke!.color,
+                            strokeWidth: _activeStroke!.strokeWidth,
+                          );
+                        }
+                      }),
+                      onPanEnd: () => setState(() {
+                        if (_activeStroke != null) {
+                          _strokes.add(_activeStroke!);
+                          _activeStroke = null;
+                        }
+                      }),
+                    ),
+                  ),
 
                 if (_overlayItems.isNotEmpty && !_isEditingCaption)
                   Positioned.fill(
@@ -530,7 +576,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                         ),
                       ),
                     ),
-                  if (!_isEditingCaption && !dragState.dragging)
+                  if (!_isEditingCaption && !_isDrawingMode && !dragState.dragging)
                     Positioned(
                       top: 0,
                       left: 0,
@@ -540,24 +586,63 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                         isMuted: _isMuted,
                         isCaptionActive: _overlayItems
                             .any((e) => e.type == MediaOverlayType.caption),
+                        isDrawingActive: _strokes.isNotEmpty,
+                        isFilterActive: _showFilters || _selectedFilterIndex != 0,
                         onDiscard: _onDiscard,
                         onToggleMute: _toggleMute,
                         onToggleCaption: () => _openCaptionEditor(),
+                        onToggleDrawing: () => setState(() {
+                          _isDrawingMode = true;
+                          _showFilters = false;
+                        }),
+                        onToggleFilters: () =>
+                            setState(() => _showFilters = !_showFilters),
                         onOpenStickers: () => EditStickerDrawer.show(
                           context,
                           onSelected: _onStickerSelected,
                         ),
                       ),
                     ),
-                  if (!_isEditingCaption && !dragState.dragging)
+                  if (!_isEditingCaption && !_isDrawingMode && !dragState.dragging)
                     Positioned(
                       bottom: 0,
                       left: 0,
                       right: 0,
-                      child: EditBottomBar(
-                        captionController: _bottomCaptionController,
-                        onNext: _onNext,
-                        onQuickStory: _onQuickStory,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_showFilters) ...[
+                            EditFilterStrip(
+                              selectedIndex: _selectedFilterIndex,
+                              onSelected: (i) =>
+                                  setState(() => _selectedFilterIndex = i),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          EditBottomBar(
+                            captionController: _bottomCaptionController,
+                            onNext: _onNext,
+                            onQuickStory: _onQuickStory,
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_isDrawingMode)
+                    Positioned.fill(
+                      child: EditDrawingControls(
+                        activeColor: _drawColor,
+                        strokeWidth: _drawStrokeWidth,
+                        canUndo: _strokes.isNotEmpty,
+                        onColorChanged: (c) => setState(() => _drawColor = c),
+                        onStrokeWidthChanged: (w) =>
+                            setState(() => _drawStrokeWidth = w),
+                        onUndo: () {
+                          if (_strokes.isNotEmpty) {
+                            setState(() => _strokes.removeLast());
+                          }
+                        },
+                        onClear: () => setState(() => _strokes.clear()),
+                        onDone: () => setState(() => _isDrawingMode = false),
                       ),
                     ),
                 ],

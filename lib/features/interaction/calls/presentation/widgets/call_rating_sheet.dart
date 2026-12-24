@@ -193,6 +193,7 @@ class _CallRatingSheetState extends ConsumerState<CallRatingSheet> {
                 if (_rating < 5) ...[
                   const SizedBox(height: 14),
                   TextField(
+                    textCapitalization: TextCapitalization.sentences,
                     controller: _commentController,
                     maxLines: 2,
                     style: TextStyle(color: colors.textPrimary, fontSize: 13.5),

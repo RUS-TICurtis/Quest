@@ -5,8 +5,6 @@ class CameraTopBar extends StatelessWidget {
   final VoidCallback onDismiss;
   final bool isRecording;
   final String recordingText;
-  final String? selectedSoundTitle;
-  final VoidCallback onShowSoundPicker;
   final bool isPostEditor;
 
   const CameraTopBar({
@@ -14,8 +12,6 @@ class CameraTopBar extends StatelessWidget {
     required this.onDismiss,
     required this.isRecording,
     required this.recordingText,
-    required this.selectedSoundTitle,
-    required this.onShowSoundPicker,
     this.isPostEditor = false,
   });
 
@@ -50,7 +46,7 @@ class CameraTopBar extends StatelessWidget {
                 ),
               ),
 
-              // Center: "Add sound" pill button (or recording timer)
+              // Center: Recording timer pill when actively recording
               if (isRecording)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -80,40 +76,10 @@ class CameraTopBar extends StatelessWidget {
                       ),
                     ],
                   ),
-                )
-              else if (!isPostEditor)
-                GestureDetector(
-                  onTap: onShowSoundPicker,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          LucideIcons.music,
-                          color: Colors.white,
-                          size: 17,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          selectedSoundTitle ?? 'Add sound',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
 
               if (!isPostEditor)
-                // Spacer to keep center pill truly centered
+                // Spacer to keep recording indicator centered
                 const SizedBox(width: 40),
             ],
           ),

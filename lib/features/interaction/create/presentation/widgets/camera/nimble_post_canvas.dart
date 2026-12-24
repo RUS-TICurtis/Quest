@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nimble_story_designer/nimble_story_designer.dart' as nimble;
 import 'package:provider/provider.dart';
-import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
+import 'package:quest/features/interaction/create/presentation/widgets/sheets/create_media_picker_sheet.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 import 'package:quest/features/interaction/stories/data/nimble_story_adapter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,6 +19,7 @@ class NimblePostCanvas extends StatefulWidget {
   final String? ownUserAvatar;
   final GlobalKey<NavigatorState>? navigatorKey;
   final VoidCallback? onClose;
+  final ValueChanged<bool>? onTextEditingChanged;
 
   const NimblePostCanvas({
     super.key,
@@ -27,6 +28,7 @@ class NimblePostCanvas extends StatefulWidget {
     this.ownUserAvatar,
     this.navigatorKey,
     this.onClose,
+    this.onTextEditingChanged,
   });
 
   @override
@@ -46,6 +48,20 @@ class _NimblePostCanvasState extends State<NimblePostCanvas> {
         .map((item) => item.mediaUrl)
         .where((url) => url.startsWith('https://'))
         .toList();
+  }
+
+  Future<List<String>> _searchKlipyStickers(String query) async {
+    final items = await _klipyService.search(query, stickers: true);
+    return items
+        .map((item) => item.mediaUrl)
+        .where((url) => url.startsWith('https://'))
+        .toList();
+  }
+
+  Future<String?> _pickGalleryImage(BuildContext ctx) async {
+    final picked = await CreateMediaPickerSheet.show(ctx, photosOnly: true);
+    if (picked == null || picked.isVideo) return null;
+    return picked.path;
   }
 
   Future<String?> _handleUpload(nimble.StoryUploadData data) async {
@@ -76,8 +92,7 @@ class _NimblePostCanvasState extends State<NimblePostCanvas> {
   @override
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
-    final theme = Theme.of(context);
-    final canvas = ChangeNotifierProvider<nimble.StoryController>.value(
+    return ChangeNotifierProvider<nimble.StoryController>.value(
       value: _controller,
       // Scoped nested Navigator prevents StoryCreatorScreen's internal
       // Navigator.pop() after upload from dismissing CreateScreen itself.
@@ -98,23 +113,13 @@ class _NimblePostCanvasState extends State<NimblePostCanvas> {
             onSearchProfiles: NimbleStoryAdapter.searchProfiles,
             onSearchUsers: NimbleStoryAdapter.searchProfiles,
             onGetInitialProfiles: () => NimbleStoryAdapter.searchProfiles(''),
+            onPickGalleryImage: _pickGalleryImage,
+            onSearchStickers: _searchKlipyStickers,
+            onTextEditingChanged: widget.onTextEditingChanged,
+            bottomBarExtraPadding: 58,
           ),
         ),
       ),
-    );
-    final inputDecorationTheme = theme.inputDecorationTheme.copyWith(
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: context.colors.questBlue, width: 1.5),
-      ),
-    );
-    return Theme(
-      data: theme.copyWith(inputDecorationTheme: inputDecorationTheme),
-      child: canvas,
     );
   }
 }

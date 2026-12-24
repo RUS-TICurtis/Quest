@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatScheduledCortexPart on _ChatRepoBase {
+  @override
   Future<void> _handleCortexInteraction(
     String userPrompt,
     String userId, {
@@ -110,7 +111,7 @@ mixin _ChatScheduledCortexPart on _ChatRepoBase {
     }
 
     final local = ScheduledMessage(
-      id: 'sched_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'sched_${DateTime.now().microsecondsSinceEpoch}_${_localScheduledFallback.length}',
       roomId: threadId,
       text: text,
       scheduledAt: scheduledAt,
@@ -338,4 +339,4 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
     localDb,
     localStorage,
   );
-}
+});

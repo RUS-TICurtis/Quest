@@ -76,8 +76,8 @@ if (-not $SkipChecks) {
     }
     Write-Host "Code analysis passed with 0 errors!" -ForegroundColor Green
 
-    Write-Host "`n[1b/4] Running Unit Tests (flutter test)..." -ForegroundColor Yellow
-    flutter test
+    Write-Host "`n[1b/4] Running Unit Tests (flutter test --no-pub)..." -ForegroundColor Yellow
+    flutter test --no-pub
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Tests failed. Fix issues before building." -ForegroundColor Red
         exit 1
@@ -102,9 +102,9 @@ if (Test-Path $CMakeCache) {
 }
 
 if ($DebugBuild) {
-    flutter build windows --debug
+    flutter build windows --debug --no-pub
 } else {
-    flutter build windows --release
+    flutter build windows --release --no-pub
 }
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Flutter windows $buildMode build failed!" -ForegroundColor Red

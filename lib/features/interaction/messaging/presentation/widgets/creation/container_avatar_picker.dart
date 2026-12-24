@@ -168,7 +168,9 @@ class ContainerAvatarPicker extends StatelessWidget {
             ),
             child: hasImage
                 ? ClipOval(
-                    child: kIsWeb
+                    child: (kIsWeb ||
+                            localImagePath!.startsWith('http://') ||
+                            localImagePath!.startsWith('https://'))
                         ? Image.network(
                             localImagePath!,
                             width: size,

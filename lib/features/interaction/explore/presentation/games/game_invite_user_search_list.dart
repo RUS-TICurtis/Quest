@@ -47,6 +47,7 @@ class _GameInviteUserSearchListState extends State<GameInviteUserSearchList> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
+            textCapitalization: TextCapitalization.sentences,
             controller: _searchController,
             onChanged: (_) => setState(() {}),
             style: TextStyle(color: colors.textPrimary, fontSize: 14),

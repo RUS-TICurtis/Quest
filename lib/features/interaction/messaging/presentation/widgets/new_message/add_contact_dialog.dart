@@ -104,19 +104,21 @@ class _AddContactDialogState extends State<AddContactDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Enter a Quest @username or user id to initiate a conversation:',
+            'Enter a Quest @handle or ID to start a conversation:',
             style: TextStyle(color: colors.textMuted, fontSize: 13.5),
           ),
           const SizedBox(height: 14),
           TextField(
             textCapitalization: TextCapitalization.none,
+            autocorrect: false,
+            enableSuggestions: false,
             controller: _controller,
             style: TextStyle(color: colors.textPrimary, fontSize: 14.5),
             cursorColor: colors.questBlue,
             autofocus: true,
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
-              hintText: 'e.g. @handle or a user id',
+              hintText: 'e.g. @handle or Quest ID',
               hintStyle: TextStyle(color: colors.textMuted, fontSize: 13.5),
               filled: true,
               fillColor: colors.background,

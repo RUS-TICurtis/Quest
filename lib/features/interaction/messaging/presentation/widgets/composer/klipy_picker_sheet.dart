@@ -103,6 +103,7 @@ class _KlipyPickerSheetState extends State<KlipyPickerSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: _searchController,
                 onChanged: (_) {
                   _debounce?.cancel();

@@ -43,7 +43,7 @@ class MyStatusEntryTile extends StatelessWidget {
   const MyStatusEntryTile({
     super.key,
     required this.myStatuses,
-    this.userName = 'My status',
+    this.userName = 'My story',
     this.userAvatarUrl,
     required this.onOpenCreator,
     required this.onOpenMyStatusList,
@@ -120,7 +120,7 @@ class MyStatusEntryTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'My status',
+                      'My story',
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 15.5,
@@ -130,8 +130,8 @@ class MyStatusEntryTile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       hasStatuses
-                          ? '${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} • ${latest!.postedTimeLabel}'
-                          : 'Tap to add status update',
+                          ? '${myStatuses.length} stor${myStatuses.length > 1 ? 'ies' : 'y'} • ${latest!.postedTimeLabel}'
+                          : 'Tap to add a story',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -256,7 +256,7 @@ class MyStatusListScreen extends StatelessWidget {
           child: FlatHairlineDivider(),
         ),
         title: Text(
-          'My status',
+          'My story',
           style: TextStyle(
             color: colors.textPrimary,
             fontSize: 17.5,
@@ -274,7 +274,7 @@ class MyStatusListScreen extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Your status updates will disappear after 24 hours.',
+                    'Your stories will disappear after 24 hours.',
                     style: TextStyle(color: colors.textMuted, fontSize: 12.5),
                   ),
                 ),
@@ -282,7 +282,7 @@ class MyStatusListScreen extends StatelessWidget {
                   GestureDetector(
                     onTap: onOpenPrivacySettings,
                     child: Text(
-                      'Status privacy',
+                      'Story privacy',
                       style: TextStyle(
                         color: colors.questBlue,
                         fontSize: 12.5,
@@ -298,7 +298,7 @@ class MyStatusListScreen extends StatelessWidget {
             child: statuses.isEmpty
                 ? Center(
                     child: Text(
-                      'No active status updates',
+                      'No active stories',
                       style: TextStyle(color: colors.textMuted, fontSize: 14),
                     ),
                   )

@@ -4,21 +4,27 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
 
-/// Flat, edge-to-edge private invite link row with Copy action.
+/// Flat, edge-to-edge private invite link row.
+///
+/// When [inviteCode] is null (during pre-creation wizards), renders a clean
+/// informational note instead of a copyable placeholder link so users never
+/// copy a dead URL before the server generates the real invite code.
 class PrivateInviteLinkCard extends StatelessWidget {
-  final String inviteCode;
+  final String? inviteCode;
   final String? caption;
 
   const PrivateInviteLinkCard({
     super.key,
-    required this.inviteCode,
+    this.inviteCode,
     this.caption,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final formattedLink = ChatLinkConfig.inviteLink(inviteCode);
+    final hasRealCode = inviteCode != null && inviteCode!.trim().isNotEmpty;
+    final formattedLink =
+        hasRealCode ? ChatLinkConfig.inviteLink(inviteCode!) : null;
 
     return Container(
       width: double.infinity,
@@ -42,34 +48,35 @@ class PrivateInviteLinkCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  formattedLink,
+                  formattedLink ?? 'Generated automatically after creation',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
+                    color: hasRealCode ? colors.textPrimary : colors.textSecondary,
+                    fontSize: 14,
+                    fontWeight: hasRealCode ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Copy link',
-                icon: Icon(LucideIcons.copy, size: 17, color: colors.questBlue),
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  Clipboard.setData(ClipboardData(text: formattedLink));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Invite link copied')),
-                  );
-                },
-              ),
+              if (formattedLink != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Copy link',
+                  icon: Icon(LucideIcons.copy, size: 17, color: colors.questBlue),
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    Clipboard.setData(ClipboardData(text: formattedLink));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Invite link copied')),
+                    );
+                  },
+                ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
             caption ??
-                'A unique, revocable link is automatically created and can be managed in Room Settings.',
+                'A unique, revocable invite link will be available in Room Settings.',
             style: TextStyle(color: colors.textMuted, fontSize: 12),
           ),
         ],

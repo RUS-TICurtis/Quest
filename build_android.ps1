@@ -91,8 +91,8 @@ if (-not $SkipChecks) {
         exit 1
     }
 
-    Write-Host "`n[1b/3] Running Unit Tests (flutter test)..." -ForegroundColor Yellow
-    flutter test
+    Write-Host "`n[1b/3] Running Unit Tests (flutter test --no-pub)..." -ForegroundColor Yellow
+    flutter test --no-pub
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Tests failed. Fix issues before building." -ForegroundColor Red
         exit 1

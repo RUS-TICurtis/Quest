@@ -277,6 +277,7 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
               ),
               const SizedBox(height: 10),
               TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: _statusController,
                 maxLength: 60,
                 style: TextStyle(color: colors.textPrimary, fontSize: 14),

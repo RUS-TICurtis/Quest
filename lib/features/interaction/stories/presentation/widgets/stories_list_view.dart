@@ -93,13 +93,13 @@ class StoriesListView extends StatelessWidget {
             },
             onDeleteStatus: (_) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Delete status from viewer')),
+                const SnackBar(content: Text('Delete story from viewer')),
               );
             },
             onForwardStatus: (_) => context.push('/connect/new_message'),
             onShareExternal: (_) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Status link copied')),
+                const SnackBar(content: Text('Story link copied')),
               );
             },
             onOpenCameraCreator: onOpenCreator,

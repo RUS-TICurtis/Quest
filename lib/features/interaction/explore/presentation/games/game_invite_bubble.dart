@@ -178,8 +178,7 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
     final meId = _client.auth.currentUser?.id;
     final isRecipient = meId != null && meId == _recipientId;
     final canRespond = isRecipient && _status == 'pending';
-    final canOpenAccepted =
-        widget.sentByMe && _status == 'accepted' && _gameRoute() != null;
+    final canOpenAccepted = _status == 'accepted' && _gameRoute() != null;
     final statusText = switch (_status) {
       'loading' => 'Loading invite…',
       'pending' => widget.sentByMe ? 'Waiting for reply' : 'Game invitation',

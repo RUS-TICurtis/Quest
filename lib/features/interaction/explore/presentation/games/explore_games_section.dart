@@ -6,6 +6,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/in_app_badge.dart';
 import 'package:quest/features/interaction/explore/presentation/games/anonymous_message_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/mini_games_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -26,18 +27,46 @@ class ExploreGamesSection extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            'Mini-games',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Mini-games',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const MiniGamesScreen(),
+                    ),
+                  );
+                },
+                child: Text(
+                  'View all',
+                  style: TextStyle(
+                    color: colors.questBlue,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         SizedBox(
-          height: 92,
+          height: 68,
           child: ListView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -57,7 +86,7 @@ class ExploreGamesSection extends ConsumerWidget {
                   );
                 },
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 6),
               _GameCard(
                 title: 'Anonymous',
                 subtitle: 'Send a note',
@@ -72,7 +101,7 @@ class ExploreGamesSection extends ConsumerWidget {
                   );
                 },
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 6),
               _GameCard(
                 title: 'Tic-Tac-Toe',
                 subtitle: 'Play a friend',
@@ -85,7 +114,7 @@ class ExploreGamesSection extends ConsumerWidget {
                   );
                 },
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 6),
               _GameCard(
                 title: 'Truth or Dare',
                 subtitle: 'Pick a prompt',
@@ -131,22 +160,22 @@ class _GameCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 158,
+        width: 128,
         child: Row(
           children: [
             InAppBadge(
               count: badgeCount,
               child: Container(
-                width: 36,
-                height: 36,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(icon, color: accent, size: 19),
+                child: Icon(icon, color: accent, size: 18),
               ),
             ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 7),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,

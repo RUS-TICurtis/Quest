@@ -120,6 +120,16 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
       await Supabase.instance.client
           .from('chat_rooms')
           .update({'avatarUrl': uploadedUrl}).eq('id', widget.roomId);
+
+      // Update local Drift cache immediately so chat header & list reflect the new avatar
+      final localDb = ref.read(localDatabaseProvider);
+      final cachedRoom = localDb.getChatRoom(widget.roomId);
+      if (cachedRoom != null) {
+        cachedRoom.avatarUrl = uploadedUrl;
+        await localDb.putChatRoom(cachedRoom);
+      }
+      ref.invalidate(chatProvider);
+
       if (mounted) {
         setState(() => _overrideAvatarUrl = uploadedUrl);
         ScaffoldMessenger.of(context).showSnackBar(

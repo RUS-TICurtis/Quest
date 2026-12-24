@@ -178,6 +178,7 @@ class _CortexProfileSheetState extends ConsumerState<CortexProfileSheet> {
                     children: [
                       Expanded(
                         child: TextField(
+                          textCapitalization: TextCapitalization.sentences,
                           controller: _capController,
                           style: TextStyle(
                             color: colors.textPrimary,

@@ -86,6 +86,7 @@ class _FullscreenMediaReplyBarState extends State<FullscreenMediaReplyBar> {
                   ),
                 ),
                 child: TextField(
+                  textCapitalization: TextCapitalization.sentences,
                   controller: _controller,
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => _submit(),

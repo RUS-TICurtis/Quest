@@ -144,6 +144,7 @@ class _FriendQuestChallengeScreenState
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
               child: TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: _searchController,
                 onChanged: (_) => setState(() {}),
                 style: TextStyle(color: colors.textPrimary, fontSize: 14),
@@ -250,6 +251,7 @@ class _FriendQuestChallengeScreenState
           }),
           const SizedBox(height: 12),
           TextField(
+            textCapitalization: TextCapitalization.sentences,
             controller: _customController,
             inputFormatters: [LengthLimitingTextInputFormatter(280)],
             onChanged: (_) => setState(() {}),

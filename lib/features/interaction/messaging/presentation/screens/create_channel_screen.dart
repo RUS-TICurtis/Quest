@@ -44,9 +44,6 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
   bool _isLoadingUsers = false;
   bool _usersLoaded = false;
 
-  late final String _previewInviteCode =
-      '+${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
-
   @override
   void dispose() {
     _nameController.dispose();
@@ -98,7 +95,7 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
       !_isPublic || (_isHandleAvailable && !_isCheckingHandle);
 
   Future<void> _handleCreateChannel() async {
-    if (_isCreating || !_canAdvanceStep0) return;
+    if (_isCreating || !_canAdvanceStep0 || !_canAdvanceStep1) return;
     HapticFeedback.mediumImpact();
     setState(() => _isCreating = true);
     try {
@@ -119,6 +116,7 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isCreating = false);
+        final errLower = e.toString().toLowerCase();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -126,7 +124,9 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
                   ? "Couldn't upload photo. Try again."
                   : e is ChatAuthenticationException
                       ? 'Sign in to create a channel.'
-                      : "Couldn't create channel. Try again.",
+                      : errLower.contains('handle is already taken')
+                          ? 'That handle is already taken. Choose another.'
+                          : "Couldn't create channel. Try again.",
             ),
             backgroundColor: Colors.redAccent,
           ),
@@ -140,7 +140,14 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
     final colors = context.colors;
     const titles = ['New Channel', 'Channel Type', 'Add Subscribers'];
 
-    return Scaffold(
+    return PopScope(
+      canPop: _currentStep == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _currentStep > 0) {
+          setState(() => _currentStep -= 1);
+        }
+      },
+      child: Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.surface,
@@ -204,6 +211,7 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
                   searchHint: 'Search founding subscribers...',
                 )),
       floatingActionButton: _buildFab(context),
+      ),
     );
   }
 
@@ -276,12 +284,13 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
                   Expanded(
                     child: TextField(
                       controller: _nameController,
-                      textCapitalization: TextCapitalization.words,
+                      textCapitalization: TextCapitalization.sentences,
                       maxLength: 100,
                       onChanged: (val) {
                         if (!_handleEditedManually) {
                           _handleController.text =
                               ChatLinkConfig.slugifyHandle(val);
+                          _isHandleAvailable = false;
                         }
                         setState(() {});
                       },
@@ -374,7 +383,7 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
             ),
           )
         else
-          PrivateInviteLinkCard(inviteCode: _previewInviteCode),
+          const PrivateInviteLinkCard(),
         const FlatSectionBand(),
         FlatSection(
           children: [

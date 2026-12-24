@@ -15,6 +15,7 @@ import 'package:quest/features/society/events/presentation/event_detail_screen.d
 import 'package:quest/features/interaction/connect/presentation/connect_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/archived_chats_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/chat_screen.dart';
+import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_screen.dart';
 import 'package:quest/features/intelligence/cortex/presentation/screens/cortex_profile_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/new_message_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/create_group_screen.dart';
@@ -393,6 +394,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   contextId: state.pathParameters['contextId'],
                   contextType: state.uri.queryParameters['type'] ?? 'community',
                   recipientName: state.uri.queryParameters['name'],
+                ),
+              ),
+              GoRoute(
+                path: 'v2/:id',
+                name: 'chat_v2',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => ChatV2Screen(
+                  threadId: state.pathParameters['id'] ?? '1',
                 ),
               ),
               GoRoute(

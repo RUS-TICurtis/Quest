@@ -37,6 +37,7 @@ class _HandleAvailabilityFieldState extends State<HandleAvailabilityField> {
   bool? _isAvailable;
   String? _statusMessage;
   String _lastCheckedText = '';
+  bool _hasUserInteracted = false;
 
   @override
   void initState() {
@@ -89,8 +90,10 @@ class _HandleAvailabilityFieldState extends State<HandleAvailabilityField> {
     if (!ChatLinkConfig.isValidHandle(cleaned)) {
       setState(() {
         _isChecking = false;
-        _isAvailable = false;
-        _statusMessage = 'Use 5–32 letters, numbers, or underscores.';
+        _isAvailable = _hasUserInteracted ? false : null;
+        _statusMessage = _hasUserInteracted
+            ? 'Use 5–32 letters, numbers, or underscores.'
+            : null;
       });
       widget.onStatusChanged(isAvailable: false, isChecking: false);
       return;
@@ -144,7 +147,10 @@ class _HandleAvailabilityFieldState extends State<HandleAvailabilityField> {
       children: [
         TextField(
           controller: widget.controller,
-          onChanged: (_) => widget.onUserEdited?.call(),
+          onChanged: (_) {
+            _hasUserInteracted = true;
+            widget.onUserEdited?.call();
+          },
           textCapitalization: TextCapitalization.none,
           autocorrect: false,
           style: TextStyle(color: colors.textPrimary, fontSize: 15),

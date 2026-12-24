@@ -204,7 +204,7 @@ class _StartStageSheetState extends ConsumerState<StartStageSheet> {
                 ),
                 const SizedBox(height: 6),
                 TextFormField(
-                  textCapitalization: TextCapitalization.words,
+                  textCapitalization: TextCapitalization.sentences,
                   controller: _titleController,
                   style: TextStyle(color: context.colors.textPrimary),
                   decoration: InputDecoration(
@@ -287,7 +287,7 @@ class _StartStageSheetState extends ConsumerState<StartStageSheet> {
                 ),
                 const SizedBox(height: 6),
                 TextFormField(
-                  textCapitalization: TextCapitalization.words,
+                  textCapitalization: TextCapitalization.sentences,
                   controller: _communityController,
                   style: TextStyle(color: context.colors.textPrimary),
                   decoration: InputDecoration(

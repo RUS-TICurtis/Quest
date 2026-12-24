@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
@@ -348,20 +349,36 @@ class ChatMessageBubble extends ConsumerWidget {
         onLongPress: onEnterSelection,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: VoiceNoteBubble(
-            messageId: msg.id,
-            durationSeconds: msg.voiceDurationSeconds > 0
-                ? msg.voiceDurationSeconds
-                : 10,
-            isMe: msg.isMe,
-            isPlayed: msg.metadata.isVoicePlayed,
-            mediaUrl: msg.mediaUrl,
-            fileSizeBytes: msg.fileSize,
-            waveform: msg.waveform,
-            senderName: msg.isMe ? 'You' : (msg.senderName ?? recipientName),
-            time: msg.time,
-            status:
-                msg.status ?? (isMe ? MessageStatus.sent : MessageStatus.read),
+          child: Consumer(
+            builder: (context, ref, _) {
+              final me = ref.watch(userProvider).value;
+              final resolvedName = msg.isMe
+                  ? ((me?.name.trim().isNotEmpty ?? false)
+                      ? me!.name.trim()
+                      : 'User')
+                  : (msg.senderName ?? recipientName);
+              final resolvedAvatar = msg.isMe
+                  ? ((me?.avatarUrl?.trim().isNotEmpty ?? false)
+                      ? me!.avatarUrl!.trim()
+                      : null)
+                  : null;
+              return VoiceNoteBubble(
+                messageId: msg.id,
+                durationSeconds: msg.voiceDurationSeconds > 0
+                    ? msg.voiceDurationSeconds
+                    : 10,
+                isMe: msg.isMe,
+                isPlayed: msg.metadata.isVoicePlayed,
+                mediaUrl: msg.mediaUrl,
+                fileSizeBytes: msg.fileSize,
+                waveform: msg.waveform,
+                senderName: resolvedName,
+                senderAvatarUrl: resolvedAvatar,
+                time: msg.time,
+                status: msg.status ??
+                    (isMe ? MessageStatus.sent : MessageStatus.read),
+              );
+            },
           ),
         ),
       );

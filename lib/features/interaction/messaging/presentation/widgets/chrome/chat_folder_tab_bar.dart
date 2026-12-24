@@ -7,7 +7,7 @@ import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 enum ChatFolder {
   stories('Stories'),
   all('All'),
-  direct('Direct'),
+  direct('DMs'),
   groups('Groups'),
   channels('Channels');
 

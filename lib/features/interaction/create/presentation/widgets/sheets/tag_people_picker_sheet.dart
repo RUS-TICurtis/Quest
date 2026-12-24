@@ -82,7 +82,9 @@ class TagPeoplePickerSheet {
                     children: [
                       Expanded(
                         child: TextField(
-                          textCapitalization: TextCapitalization.sentences,
+                          textCapitalization: TextCapitalization.none,
+                          autocorrect: false,
+                          enableSuggestions: false,
                           controller: textController,
                           style: TextStyle(color: context.colors.textPrimary),
                           decoration: InputDecoration(

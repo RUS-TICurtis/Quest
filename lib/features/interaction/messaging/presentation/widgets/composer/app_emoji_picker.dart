@@ -4,10 +4,12 @@ import 'package:emojis/emoji.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/emoji/fluent_3d_emoji_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/theme/app_theme.dart';
+import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/emoji_picker_helpers.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/emoji_style_menu_button.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/gif_picker_tab.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/sticker_picker_tab.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,7 +25,9 @@ class AppEmojiPicker extends StatefulWidget {
   final ValueChanged<String> onEmojiSelected;
   final ValueChanged<KlipyMediaItem>? onMediaSelected;
   final TextEditingController? textEditingController;
-  final double height;
+  final double? height;
+  final VoidCallback? onRequestExpand;
+  final ScrollPhysics? gridPhysics;
 
   const AppEmojiPicker({
     super.key,
@@ -31,6 +35,8 @@ class AppEmojiPicker extends StatefulWidget {
     this.onMediaSelected,
     this.textEditingController,
     this.height = 300,
+    this.onRequestExpand,
+    this.gridPhysics,
   });
 
   @override
@@ -43,6 +49,13 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
   static final Map<EmojiGroup, List<Emoji>> _groupCache = {};
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  final ScrollController _gridScrollController = ScrollController();
+  final ScrollController _categoryScrollController = ScrollController();
+  late final List<GlobalKey> _sectionKeys =
+      List.generate(_categories.length, (_) => GlobalKey());
+  final GlobalKey _gridViewportKey = GlobalKey();
+  bool _isJumpingToSection = false;
   String _searchQuery = '';
   int _selectedCategoryIndex = 1; // Default to Smileys
   int _activePanelIndex = 0; // 0 = Emoji, 1 = Stickers, 2 = GIFs
@@ -66,12 +79,99 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
   void initState() {
     super.initState();
     _loadPreferences();
+    Fluent3dEmojiResolver.prewarmPopular();
+    _searchFocusNode.addListener(_onSearchFocusChanged);
+    _gridScrollController.addListener(_onGridScrolled);
   }
 
   @override
   void dispose() {
+    _searchFocusNode.removeListener(_onSearchFocusChanged);
+    _gridScrollController.removeListener(_onGridScrolled);
+    _searchFocusNode.dispose();
+    _gridScrollController.dispose();
+    _categoryScrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchFocusChanged() {
+    if (_searchFocusNode.hasFocus) {
+      widget.onRequestExpand?.call();
+    }
+  }
+
+  void _onGridScrolled() {
+    if (_isJumpingToSection || _searchQuery.trim().isNotEmpty) return;
+    final viewportBox =
+        _gridViewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.hasSize) return;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+
+    int activeIdx = _selectedCategoryIndex;
+    for (var i = 0; i < _sectionKeys.length; i++) {
+      final ctx = _sectionKeys[i].currentContext;
+      if (ctx == null) continue;
+      final box = ctx.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy - viewportTop;
+      if (top <= 24.0) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+
+    if (activeIdx != _selectedCategoryIndex && mounted) {
+      setState(() => _selectedCategoryIndex = activeIdx);
+      _centerCategoryChip(activeIdx);
+    }
+  }
+
+  void _centerCategoryChip(int index) {
+    if (!_categoryScrollController.hasClients) return;
+    const itemExtent = 44.0;
+    final viewportWidth = _categoryScrollController.position.viewportDimension;
+    final target = (index * itemExtent - (viewportWidth - itemExtent) / 2)
+        .clamp(0.0, _categoryScrollController.position.maxScrollExtent);
+    _categoryScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _jumpToCategory(int index) async {
+    HapticFeedback.selectionClick();
+    setState(() => _selectedCategoryIndex = index);
+    _centerCategoryChip(index);
+    final ctx = _sectionKeys[index].currentContext;
+    if (ctx == null) return;
+    _isJumpingToSection = true;
+    try {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: 0.0,
+      );
+    } finally {
+      _isJumpingToSection = false;
+    }
+  }
+
+  List<Emoji> _emojisForCategory(int index) {
+    final cat = _categories[index];
+    if (cat.group == null) {
+      return _recentEmojis
+          .map((char) => Emoji.byChar(char))
+          .whereType<Emoji>()
+          .toList();
+    }
+    return _groupCache.putIfAbsent(
+      cat.group!,
+      () => Emoji.byGroup(cat.group!).toList(),
+    );
   }
 
   Future<void> _loadPreferences() async {
@@ -217,7 +317,7 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(6),
-                  child: Text(v, style: const TextStyle(fontSize: 26)),
+                  child: ThemedEmoji(emoji: v, size: 28),
                 ),
               );
             }).toList(),
@@ -254,12 +354,16 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
             Expanded(
               child: StickerPickerTab(
                 onStickerSelected: widget.onMediaSelected!,
+                onSearchFocused: widget.onRequestExpand,
+                gridPhysics: widget.gridPhysics,
               ),
             )
           else if (_activePanelIndex == 2 && widget.onMediaSelected != null)
             Expanded(
               child: GifPickerTab(
                 onGifSelected: widget.onMediaSelected!,
+                onSearchFocused: widget.onRequestExpand,
+                gridPhysics: widget.gridPhysics,
               ),
             )
           else ...[
@@ -275,7 +379,10 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: TextField(
+                      focusNode: _searchFocusNode,
+                      textCapitalization: TextCapitalization.sentences,
                       controller: _searchController,
+                      onTap: widget.onRequestExpand,
                       onChanged: (v) => setState(() => _searchQuery = v),
                       style: TextStyle(color: colors.textPrimary, fontSize: 13),
                       decoration: InputDecoration(
@@ -305,6 +412,7 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
                     onPressed: _handleBackspace,
                   ),
                 ],
+                const EmojiStyleMenuButton(),
               ],
             ),
           ),
@@ -312,68 +420,115 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
             SizedBox(
               height: 38,
               child: ListView.builder(
+                controller: _categoryScrollController,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 itemCount: _categories.length,
                 itemBuilder: (context, index) {
                   final selected = index == _selectedCategoryIndex;
-                  return IconButton(
-                    tooltip: _categories[index].label,
-                    icon: Icon(
-                      _categories[index].icon,
-                      size: 18,
-                      color: selected ? colors.questBlue : colors.textMuted,
+                  return SizedBox(
+                    width: 44,
+                    child: IconButton(
+                      tooltip: _categories[index].label,
+                      icon: Icon(
+                        _categories[index].icon,
+                        size: 18,
+                        color: selected ? colors.questBlue : colors.textMuted,
+                      ),
+                      onPressed: () => _jumpToCategory(index),
                     ),
-                    onPressed: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _selectedCategoryIndex = index);
-                    },
                   );
                 },
               ),
             ),
           Expanded(
-            child: emojis.isEmpty
-                ? Center(
-                    child: Text(
-                      _searchQuery.isNotEmpty ? 'No emojis found' : 'No recent emojis yet',
-                      style: TextStyle(color: colors.textMuted, fontSize: 13),
-                    ),
-                  )
-                : GridView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 42,
-                      mainAxisSpacing: 4,
-                      crossAxisSpacing: 4,
-                    ),
-                    itemCount: emojis.length,
-                    itemBuilder: (context, index) {
-                      final emoji = emojis[index];
-                      final displayChar = _skinPreferences[emoji.char] ?? emoji.char;
-                      final canPickSkin =
-                          EmojiPickerHelpers.skinToneVariants(emoji).length > 1;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _handleSelect(displayChar),
-                        onLongPress: canPickSkin
-                            ? () => _showSkinToneMenu(context, emoji)
-                            : null,
-                        child: Center(
-                          child: Text(
-                            displayChar,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontFamilyFallback: AppTheme.emojiFontFallback,
+            key: _gridViewportKey,
+            child: _searchQuery.trim().isNotEmpty
+                ? (emojis.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No emojis found',
+                          style: TextStyle(color: colors.textMuted, fontSize: 13),
+                        ),
+                      )
+                    : GridView.builder(
+                        physics: widget.gridPhysics,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 42,
+                          mainAxisSpacing: 4,
+                          crossAxisSpacing: 4,
+                        ),
+                        itemCount: emojis.length,
+                        itemBuilder: (context, index) =>
+                            _buildEmojiCell(context, emojis[index]),
+                      ))
+                : CustomScrollView(
+                    controller: _gridScrollController,
+                    physics: widget.gridPhysics,
+                    slivers: [
+                      for (var i = 0; i < _categories.length; i++) ...[
+                        if (_emojisForCategory(i).isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: Container(
+                              key: _sectionKeys[i],
+                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                              child: Text(
+                                _categories[i].label,
+                                style: TextStyle(
+                                  color: colors.textMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            sliver: SliverGrid(
+                              gridDelegate:
+                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 42,
+                                mainAxisSpacing: 4,
+                                crossAxisSpacing: 4,
+                              ),
+                              delegate: SliverChildBuilderDelegate(
+                                (context, idx) => _buildEmojiCell(
+                                  context,
+                                  _emojisForCategory(i)[idx],
+                                ),
+                                childCount: _emojisForCategory(i).length,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                      const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                    ],
                   ),
           ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildEmojiCell(BuildContext context, Emoji emoji) {
+    final displayChar = _skinPreferences[emoji.char] ?? emoji.char;
+    final canPickSkin = EmojiPickerHelpers.skinToneVariants(emoji).length > 1;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _handleSelect(displayChar),
+      onLongPress: canPickSkin ? () => _showSkinToneMenu(context, emoji) : null,
+      child: Center(
+        child: ThemedEmoji(
+          emoji: displayChar,
+          size: 28,
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_history_store.dart';
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_state_store.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
@@ -148,6 +149,11 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
 
   Future<void> _swapMarks() async {
     HapticFeedback.selectionClick();
+    final isBoardEmpty = _board.every((c) => c == null);
+    if (!isBoardEmpty || _winner != null) {
+      _showMessage('You can only switch sides before the first move.');
+      return;
+    }
     if (widget.isOnlineMatch) {
       if (_isSendingOnlineEvent) return;
       if (!_isOnlineReady) {
@@ -172,12 +178,11 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       return;
     }
 
-    final isBoardEmpty = _board.every((c) => c == null);
     setState(() {
       _localMark = _localMark == 'X' ? 'O' : 'X';
     });
     _persistSavedState();
-    if (_vsAi && isBoardEmpty && _localMark == 'O' && _isXTurn) {
+    if (_vsAi && _localMark == 'O' && _isXTurn) {
       Future.delayed(const Duration(milliseconds: 260), _makeAiMove);
     }
   }
@@ -259,6 +264,26 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         )
         .onBroadcast(
           event: 'joined',
+          callback: (_) {
+            if (!mounted) return;
+            if (!_opponentJoined) {
+              setState(() {
+                _opponentJoined = true;
+                _joinAnnouncementTimer?.cancel();
+                _joinAnnouncementTimer = null;
+              });
+            }
+            // Acknowledge so the peer never stays stuck waiting
+            unawaited(
+              _broadcastOnlineEvent('joined_ack', {
+                'mark': _localMark,
+                'round': _roundNumber,
+              }),
+            );
+          },
+        )
+        .onBroadcast(
+          event: 'joined_ack',
           callback: (_) {
             if (mounted && !_opponentJoined) {
               setState(() {
@@ -472,7 +497,12 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       _winner = 'Draw';
       _draws++;
       if (widget.isOnlineMatch) {
-        ref.read(userProvider.notifier).addXp(5);
+        unawaited(() async {
+          final granted = await MiniGameXpGuard.claimXp(5);
+          if (granted > 0 && mounted) {
+            ref.read(userProvider.notifier).addXp(granted);
+          }
+        }());
       }
       _completeInvite();
       unawaited(_recordMatchHistory('Draw'));

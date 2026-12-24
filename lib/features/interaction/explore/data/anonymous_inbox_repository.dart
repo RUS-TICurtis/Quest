@@ -27,6 +27,10 @@ class AnonymousInboxRepository {
     );
   }
 
+  Future<void> deleteNote(String noteId) async {
+    await _client.from('anonymous_inbox_notes').delete().eq('id', noteId);
+  }
+
   RealtimeChannel subscribeToInbox({
     required String recipientId,
     required void Function(AnonymousInboxNote note) onNote,

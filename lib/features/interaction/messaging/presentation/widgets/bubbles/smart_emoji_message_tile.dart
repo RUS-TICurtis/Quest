@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:quest/core/emoji/noto_emoji_service.dart';
+import 'package:quest/core/widgets/fluent_3d_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/domain/emoji_message_helper.dart';
@@ -61,13 +62,20 @@ class SmartEmojiMessageTile extends StatelessWidget {
                 isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                text.trim(),
-                style: TextStyle(
-                  fontSize: analysis.fontSize,
-                  height: 1.15,
-                  fontFamilyFallback: fallbackFonts,
-                ),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: text
+                    .trim()
+                    .characters
+                    .where((c) => c.trim().isNotEmpty)
+                    .map(
+                      (c) => Fluent3dEmoji(
+                        emoji: c,
+                        size: analysis.fontSize + 4,
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 2),
               BubbleMetaRow(
@@ -100,13 +108,9 @@ class SmartEmojiMessageTile extends StatelessWidget {
                   ),
                 ),
               )
-            : Text(
-                text.trim(),
-                style: TextStyle(
-                  fontSize: analysis.fontSize,
-                  height: 1.1,
-                  fontFamilyFallback: fallbackFonts,
-                ),
+            : Fluent3dEmoji(
+                emoji: text.trim(),
+                size: analysis.fontSize + 8,
               );
 
     return Align(

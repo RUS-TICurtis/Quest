@@ -138,7 +138,7 @@ class AppAvatar extends StatelessWidget {
     final effectiveFontSize = fontSize ?? (radius * 0.85);
 
     final hasNetworkImage = avatarUrl != null && avatarUrl!.trim().isNotEmpty;
-    final cachePx = (radius * 3).round().clamp(64, 512);
+    const cachePx = 256;
 
     Widget fallbackWidget() => Container(
           width: radius * 2,
@@ -188,6 +188,8 @@ class AppAvatar extends StatelessWidget {
                       fit: BoxFit.cover,
                       memCacheWidth: cachePx,
                       memCacheHeight: cachePx,
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
                       placeholder: (_, _) => fallbackWidget(),
                       errorWidget: (_, _, _) => fallbackWidget(),
                     ),

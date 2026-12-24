@@ -288,6 +288,7 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
   Widget build(BuildContext context) {
     final fg = widget.isMe ? Colors.white : context.colors.textPrimary;
     final accent = widget.isMe ? Colors.white : context.colors.questBlue;
+    final isSending = widget.isMe && widget.status == MessageStatus.pending;
 
     if (_localPath != null && _localPath!.isNotEmpty) {
       final maxMs = _duration.inMilliseconds > 0
@@ -339,7 +340,7 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
                   clipBehavior: Clip.none,
                   children: [
                     AppAvatar(
-                      name: widget.senderName ?? (widget.isMe ? 'You' : 'User'),
+                      name: widget.senderName ?? 'User',
                       avatarUrl: widget.senderAvatarUrl,
                       radius: 21,
                     ),
@@ -522,7 +523,7 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
                     color: accent.withValues(alpha: widget.isMe ? 0.22 : 0.14),
                   ),
                 ),
-                if (_isDownloading) ...[
+                if (_isDownloading || isSending) ...[
                   SizedBox(
                     width: 36,
                     height: 36,
@@ -531,7 +532,8 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
                       color: accent,
                     ),
                   ),
-                  Icon(LucideIcons.x, size: 16, color: accent),
+                  if (_isDownloading && !isSending)
+                    Icon(LucideIcons.x, size: 16, color: accent),
                 ] else if (_downloadFailed) ...[
                   Icon(LucideIcons.rotateCcw, size: 16, color: Colors.amberAccent),
                 ] else ...[
@@ -563,9 +565,11 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
         ),
         const SizedBox(width: 10),
         Text(
-          _isDownloading
-              ? 'Downloading...'
-              : (_downloadFailed ? 'Retry download' : _formatDuration(_duration)),
+          isSending
+              ? 'Sending...'
+              : (_isDownloading
+                  ? 'Downloading...'
+                  : (_downloadFailed ? 'Retry' : _formatDuration(_duration))),
           style: TextStyle(
             color: fg,
             fontSize: 12.5,

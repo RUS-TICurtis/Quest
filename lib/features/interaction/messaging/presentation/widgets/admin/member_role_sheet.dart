@@ -133,6 +133,7 @@ class _MemberRoleSheetState extends State<MemberRoleSheet> {
               ),
               const SizedBox(height: 12),
               TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: _titleController,
                 maxLength: 32,
                 style: TextStyle(color: colors.textPrimary),

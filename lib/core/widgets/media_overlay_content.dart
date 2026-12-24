@@ -1,6 +1,8 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/theme/app_colors.dart';
+import 'package:quest/core/widgets/fluent_3d_emoji.dart';
 import 'package:quest/core/widgets/per_line_pill_painter.dart';
 
 /// Pure stateless renderer for a single [MediaOverlayItem] (caption or emoji
@@ -24,16 +26,22 @@ class MediaOverlayContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (item.type == MediaOverlayType.sticker) {
-      return Text(
-        item.text,
-        style: const TextStyle(
-          fontSize: 56,
-          height: 1.05,
-          shadows: [
-            Shadow(blurRadius: 10, color: Colors.black38, offset: Offset(0, 2)),
-          ],
-        ),
-      );
+      if (item.text.startsWith('http://') || item.text.startsWith('https://')) {
+        return SizedBox(
+          width: 116,
+          height: 116,
+          child: CachedNetworkImage(
+            imageUrl: item.text,
+            fit: BoxFit.contain,
+            errorWidget: (_, _, _) => const Icon(
+              Icons.broken_image_outlined,
+              color: Colors.white54,
+              size: 32,
+            ),
+          ),
+        );
+      }
+      return Fluent3dEmoji(emoji: item.text, size: 60);
     }
 
     switch (item.styleMode) {

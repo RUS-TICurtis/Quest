@@ -27,7 +27,9 @@ enum _MediaFilterTab { all, photos, videos }
 ///   video duration badges, and a "Browse" fallback.
 /// - On Desktop & Web: seamlessly falls back to [ImagePicker.pickMedia].
 class CreateMediaPickerSheet extends StatefulWidget {
-  const CreateMediaPickerSheet({super.key});
+  final bool photosOnly;
+
+  const CreateMediaPickerSheet({super.key, this.photosOnly = false});
 
   static bool get _supportsNativeGallery =>
       !kIsWeb &&
@@ -55,8 +57,17 @@ class CreateMediaPickerSheet extends StatefulWidget {
   }
 
   /// Opens the bottom sheet gallery grid on mobile, or the OS picker on desktop/web.
-  static Future<PickedMediaResult?> show(BuildContext context) async {
+  static Future<PickedMediaResult?> show(
+    BuildContext context, {
+    bool photosOnly = false,
+  }) async {
     if (!_supportsNativeGallery) {
+      if (photosOnly) {
+        final picker = ImagePicker();
+        final file = await picker.pickImage(source: ImageSource.gallery);
+        if (file == null) return null;
+        return PickedMediaResult(path: file.path, isVideo: false);
+      }
       return _pickViaOsFallback();
     }
 
@@ -65,7 +76,7 @@ class CreateMediaPickerSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const CreateMediaPickerSheet(),
+      builder: (_) => CreateMediaPickerSheet(photosOnly: photosOnly),
     );
   }
 
@@ -91,6 +102,9 @@ class _CreateMediaPickerSheetState extends State<CreateMediaPickerSheet> {
   @override
   void initState() {
     super.initState();
+    if (widget.photosOnly) {
+      _filter = _MediaFilterTab.photos;
+    }
     _loadAlbumsAndFirstPage();
   }
 
@@ -327,17 +341,21 @@ class _CreateMediaPickerSheetState extends State<CreateMediaPickerSheet> {
                 ),
               ),
 
-              // Filter Chips: All / Photos / Videos
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
-                child: Row(
-                  children: [
-                    _FilterChipPill(
-                      label: 'All',
-                      selected: _filter == _MediaFilterTab.all,
-                      onTap: () => _selectFilter(_MediaFilterTab.all),
-                    ),
-                    const SizedBox(width: 8),
+              // Filter Tabs: All / Photos / Videos (hidden in photosOnly mode)
+              if (!widget.photosOnly)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
+                  child: Row(
+                    children: [
+                      _FilterChipPill(
+                        label: 'All',
+                        selected: _filter == _MediaFilterTab.all,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _selectFilter(_MediaFilterTab.all);
+                        },
+                      ),
+                      const SizedBox(width: 8),
                     _FilterChipPill(
                       label: 'Photos',
                       selected: _filter == _MediaFilterTab.photos,

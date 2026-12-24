@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatThreadActionsPart on _ChatRepoBase {
+  @override
   Future<void> markThreadRead(String threadId) async {
     await _localStorage.setThreadUnread(threadId, false);
     final existingRoom = _localDb.getChatRoom(threadId);
@@ -110,6 +111,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
     _notifyLocalChange(userId);
   }
 
+  @override
   String _lastMessagePreview(
     MessageType type,
     String text,
@@ -367,4 +369,5 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
   @override
   Future<void> createChatRoom(String otherUserId) async {
     await getOrCreateRoomForUser(otherUserId);
+  }
 }

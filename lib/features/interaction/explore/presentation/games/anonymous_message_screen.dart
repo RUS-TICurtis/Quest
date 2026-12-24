@@ -357,6 +357,7 @@ class _AnonymousMessageScreenState
               )
             else ...[
               TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: _msgController,
                 maxLines: 4,
                 maxLength: 500,

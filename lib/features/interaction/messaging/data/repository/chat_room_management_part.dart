@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatRoomManagementPart on _ChatRepoBase {
+  @override
   Future<String> getOrCreateRoomForUser(String otherUserId) async {
     final currentUserId = _supabase.auth.currentUser?.id;
     if (currentUserId == null || otherUserId.isEmpty || otherUserId == 'ai_coach') {
@@ -430,6 +431,7 @@ mixin _ChatRoomManagementPart on _ChatRepoBase {
           currentUserRole: 'creator',
         ),
       );
+      _notifyLocalChange(currentUserId);
 
       return newRoomId;
     } catch (e) {
@@ -569,7 +571,15 @@ mixin _ChatRoomManagementPart on _ChatRepoBase {
       _notifyLocalChange(currentUserId);
       return newRoomId;
     } catch (e) {
-      debugPrint('[ChatRepository] create_chat_container fallback: $e');
+      final errStr = e.toString();
+      final isMissingRpc = errStr.contains('PGRST202') ||
+          errStr.contains('42883') ||
+          errStr.contains('Could not find the function');
+      if (!isMissingRpc) {
+        debugPrint('[ChatRepository] create_chat_container error: $e');
+        rethrow;
+      }
+      debugPrint('[ChatRepository] create_chat_container RPC missing, using fallback: $e');
       if (config.type == ContainerType.channel) {
         return createChannel(
           name: config.title.trim(),
@@ -586,6 +596,4 @@ mixin _ChatRoomManagementPart on _ChatRepoBase {
       );
     }
   }
-
-  @override
 }

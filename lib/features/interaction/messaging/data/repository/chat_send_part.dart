@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatSendPart on _ChatRepoBase {
+  @override
   Future<void> sendMessage({
     required String threadId,
     required String text,
@@ -227,6 +228,7 @@ mixin _ChatSendPart on _ChatRepoBase {
     }
   }
 
+  @override
   Future<void> sendVoiceNote(
     String threadId, {
     int durationSeconds = 5,
@@ -354,6 +356,4 @@ mixin _ChatSendPart on _ChatRepoBase {
       waveform: waveform,
     );
   }
-
-  @override
 }

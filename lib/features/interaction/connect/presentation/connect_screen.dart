@@ -308,7 +308,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
                 Expanded(
               child: NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  if (!isOnChats) return false;
+                  if (!isOnChats || isDesktopSplitChats) return false;
                   if (notification.metrics.axis != Axis.vertical) {
                     return false;
                   }

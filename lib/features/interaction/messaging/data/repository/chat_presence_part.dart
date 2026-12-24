@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatPresencePart on _ChatRepoBase {
+  @override
   void recordPresenceActivity() {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null || userId != _presenceUserId) return;
@@ -12,6 +13,7 @@ mixin _ChatPresencePart on _ChatRepoBase {
     );
   }
 
+  @override
   Future<void> _ensureGlobalPresence(String userId) async {
     if (_presenceUserId == userId && _userPresenceChannel != null) return;
     _presenceIdleTimer?.cancel();
@@ -150,4 +152,6 @@ mixin _ChatPresencePart on _ChatRepoBase {
       _localPresenceStatus = status;
     } catch (error) {
       debugPrint('[ChatRepository] Presence update failed: $error');
+    }
+  }
 }

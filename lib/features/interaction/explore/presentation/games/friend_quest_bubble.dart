@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FriendQuestBubble extends ConsumerStatefulWidget {
   final String threadId;
@@ -25,6 +26,22 @@ class _FriendQuestBubbleState extends ConsumerState<FriendQuestBubble> {
   bool _accepted = false;
   bool _isSubmitting = false;
 
+  String get _storageKey =>
+      'friend_quest_done_${widget.threadId}_${widget.questText.hashCode}';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCompletionState();
+  }
+
+  Future<void> _loadCompletionState() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted && (prefs.getBool(_storageKey) ?? false)) {
+      setState(() => _accepted = true);
+    }
+  }
+
   String get _cleanTitle =>
       widget.questText.replaceFirst('🎯 Friend quest:', '').trim();
 
@@ -35,6 +52,7 @@ class _FriendQuestBubbleState extends ConsumerState<FriendQuestBubble> {
       builder: (ctx) => AlertDialog(
         title: const Text('Submit proof'),
         content: TextField(
+          textCapitalization: TextCapitalization.sentences,
           controller: proofController,
           autofocus: true,
           maxLines: 3,
@@ -66,6 +84,8 @@ class _FriendQuestBubbleState extends ConsumerState<FriendQuestBubble> {
       await ref
           .read(chatProvider.notifier)
           .sendMessage(threadId: widget.threadId, text: summary);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_storageKey, true);
       if (mounted) {
         setState(() => _accepted = true);
       }

@@ -97,7 +97,7 @@ class DropBeaconSheet {
                     ),
                     const SizedBox(height: 20),
                     TextField(
-                      textCapitalization: TextCapitalization.words,
+                      textCapitalization: TextCapitalization.sentences,
                       controller: titleController,
                       style: const TextStyle(
                         color: AppColors.textPrimary,

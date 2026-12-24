@@ -75,6 +75,7 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
+                textCapitalization: TextCapitalization.sentences,
                 controller: labelController,
                 style: TextStyle(color: colors.textPrimary),
                 decoration: InputDecoration(

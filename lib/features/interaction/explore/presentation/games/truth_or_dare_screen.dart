@@ -10,6 +10,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
+import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
 import 'package:quest/features/interaction/explore/presentation/games/online_game_invite_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/game_realtime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -106,6 +107,20 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
         .onBroadcast(
           event: 'joined',
           callback: (_) {
+            if (!mounted) return;
+            if (!_peerJoined) {
+              setState(() {
+                _peerJoined = true;
+                _joinAnnouncementTimer?.cancel();
+                _joinAnnouncementTimer = null;
+              });
+            }
+            unawaited(_broadcast(event: 'joined_ack', payload: {}));
+          },
+        )
+        .onBroadcast(
+          event: 'joined_ack',
+          callback: (_) {
             if (mounted && !_peerJoined) {
               setState(() {
                 _peerJoined = true;
@@ -113,6 +128,16 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                 _joinAnnouncementTimer = null;
               });
             }
+          },
+        )
+        .onBroadcast(
+          event: 'round_completed',
+          callback: (_) {
+            if (!mounted || _roundCompleted) return;
+            setState(() {
+              _roundsCompleted++;
+              _roundCompleted = true;
+            });
           },
         )
         .subscribe((status, _) {
@@ -230,7 +255,7 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
     return true;
   }
 
-  void _completeRound() {
+  Future<void> _completeRound() async {
     if (_roundCompleted) return;
     if (widget.isOnlineMatch && !_peerJoined) {
       _showMessage('Waiting for your friend.');
@@ -241,9 +266,18 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
       _roundsCompleted++;
       _roundCompleted = true;
     });
-    ref.read(userProvider.notifier).addXp(10);
+    if (widget.isOnlineMatch) {
+      unawaited(_broadcast(event: 'round_completed', payload: {}));
+    }
+    final granted = await MiniGameXpGuard.claimXp(10);
+    if (!mounted) return;
+    if (granted > 0) {
+      ref.read(userProvider.notifier).addXp(granted);
+      _showMessage('Nice! +$granted XP');
+    } else {
+      _showMessage('Nice! Daily mini-game XP limit reached.');
+    }
     _completeInvite();
-    _showMessage('Nice! +10 XP');
   }
 
   void _completeInvite() {
@@ -444,6 +478,7 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                 children: [
                   Expanded(
                     child: TextField(
+                      textCapitalization: TextCapitalization.sentences,
                       controller: _customController,
                       readOnly: _isBroadcasting,
                       inputFormatters: [LengthLimitingTextInputFormatter(280)],

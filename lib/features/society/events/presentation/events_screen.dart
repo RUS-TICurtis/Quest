@@ -367,14 +367,14 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
             ),
             SizedBox(height: 20),
             TextField(
-              textCapitalization: TextCapitalization.words,
+              textCapitalization: TextCapitalization.sentences,
               controller: titleCtrl,
               style: TextStyle(color: context.colors.textPrimary),
               decoration: InputDecoration(hintText: 'Event Title...'),
             ),
             SizedBox(height: 12),
             TextField(
-              textCapitalization: TextCapitalization.words,
+              textCapitalization: TextCapitalization.sentences,
               controller: locCtrl,
               style: TextStyle(color: context.colors.textPrimary),
               decoration: InputDecoration(

@@ -9,6 +9,8 @@ import 'package:quest/features/interaction/messaging/presentation/actions/chat_m
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_pinned_banner.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/channel_read_only_footer.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/chat_scroll_sync.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/composer/expandable_emoji_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/mention_autocomplete_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/whatsapp_text_field.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/messages/chat_messages_list.dart';
@@ -82,6 +84,7 @@ class ChatScreenBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    KeyboardHeightTracker.record(context);
     final colors = context.colors;
     final mediaActions = ChatMediaActions(
       context: context,
@@ -393,22 +396,34 @@ class ChatScreenBody extends ConsumerWidget {
               onSubmitted: (_) => onSend(),
             ),
             if (showEmojiPicker)
-              AppEmojiPicker(
-                height: 280,
-                textEditingController: textController,
-                onEmojiSelected: (emoji) {},
-                onMediaSelected: (item) {
-                  ref
-                      .read(chatProvider.notifier)
-                      .sendMessage(
-                        threadId: threadId,
-                        text: '',
-                        type: item.isSticker
-                            ? MessageType.sticker
-                            : MessageType.gif,
-                        mediaUrl: item.mediaUrl,
-                      );
+              ExpandableEmojiSheet(
+                onDismiss: () {
+                  ChatScrollSync.preservePositionOnHeightDelta(
+                    scrollController,
+                    -KeyboardHeightTracker.compactHeight,
+                  );
+                  onToggleEmojiPicker();
                 },
+                builder: (context, expandToFullView, gridPhysics) =>
+                    AppEmojiPicker(
+                  height: null,
+                  onRequestExpand: expandToFullView,
+                  gridPhysics: gridPhysics,
+                  textEditingController: textController,
+                  onEmojiSelected: (emoji) {},
+                  onMediaSelected: (item) {
+                    ref
+                        .read(chatProvider.notifier)
+                        .sendMessage(
+                          threadId: threadId,
+                          text: '',
+                          type: item.isSticker
+                              ? MessageType.sticker
+                              : MessageType.gif,
+                          mediaUrl: item.mediaUrl,
+                        );
+                  },
+                ),
               ),
           ],
         ],

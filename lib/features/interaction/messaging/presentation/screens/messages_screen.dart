@@ -1,6 +1,8 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -58,6 +60,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
           curve: Curves.easeOutCubic,
         );
       }
+      if (mounted) setState(() {});
     });
   }
 
@@ -248,7 +251,13 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                               _selectedRecipientName = thread.name;
                             });
                           } else {
-                            context.push('/connect/${thread.id}');
+                            final useV2 = kDebugMode &&
+                                ref.read(chatV2EnabledProvider);
+                            context.push(
+                              useV2
+                                  ? '/connect/v2/${thread.id}'
+                                  : '/connect/${thread.id}',
+                            );
                           }
                         },
                         onLongPress: () => _showThreadOptions(context, thread),
@@ -294,20 +303,68 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: 'new_message',
-                backgroundColor: context.colors.questBlue,
-                elevation: 3,
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  context.push('/connect/new_message');
+              Builder(
+                builder: (context) {
+                  final isStoriesTab =
+                      ChatFolder.values[_folderTabController.index] ==
+                          ChatFolder.stories;
+                  return FloatingActionButton.small(
+                    heroTag: 'new_message',
+                    tooltip: isStoriesTab ? 'New story' : 'New chat',
+                    backgroundColor: context.colors.questBlue,
+                    elevation: 3,
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      context.push(
+                        isStoriesTab ? '/create' : '/connect/new_message',
+                      );
+                    },
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 160),
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.82, end: 1.0)
+                              .animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: Icon(
+                        isStoriesTab
+                            ? LucideIcons.camera
+                            : LucideIcons.pencil,
+                        key: ValueKey(isStoriesTab ? 'story_cam' : 'chat_pen'),
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  );
                 },
-                child: const Icon(
-                  LucideIcons.pencil,
-                  color: Colors.white,
-                  size: 18,
-                ),
               ),
+              if (kDebugMode) ...[
+                const SizedBox(height: 10),
+                FloatingActionButton.small(
+                  heroTag: 'chat_v2_debug_toggle',
+                  tooltip: 'Toggle Chat Engine v2',
+                  backgroundColor: ref.watch(chatV2EnabledProvider)
+                      ? context.colors.emerald
+                      : context.colors.surface,
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(chatV2EnabledProvider.notifier).toggle();
+                  },
+                  child: Text(
+                    ref.watch(chatV2EnabledProvider) ? 'V2' : 'V1',
+                    style: TextStyle(
+                      color: ref.watch(chatV2EnabledProvider)
+                          ? Colors.white
+                          : context.colors.textPrimary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

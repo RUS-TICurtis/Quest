@@ -94,7 +94,7 @@ class _CreateTopicSheetState extends State<CreateTopicSheet> {
             TextField(
               controller: _titleController,
               maxLength: 100,
-              textCapitalization: TextCapitalization.words,
+              textCapitalization: TextCapitalization.sentences,
               style: TextStyle(color: colors.textPrimary),
               decoration: InputDecoration(
                 hintText: 'Topic title',

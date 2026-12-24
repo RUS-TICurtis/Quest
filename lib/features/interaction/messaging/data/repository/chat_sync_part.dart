@@ -1,6 +1,7 @@
 part of '../chat_repository.dart';
 
 mixin _ChatSyncPart on _ChatRepoBase {
+  @override
   Future<void> _hydrateSingleRoom(String roomId, String userId) async {
     try {
       final pData = await _supabase
@@ -184,6 +185,7 @@ mixin _ChatSyncPart on _ChatRepoBase {
     }
   }
 
+  @override
   Future<void> _syncThreads(String userId, {bool flushOutbox = true}) async {
     final isOnline = await _networkInfo.isConnected;
     if (!isOnline) {
@@ -294,6 +296,7 @@ mixin _ChatSyncPart on _ChatRepoBase {
     }
   }
 
+  @override
   Future<String?> _sendPayloadToRemote({
     required String roomId,
     required String senderId,
@@ -372,6 +375,7 @@ mixin _ChatSyncPart on _ChatRepoBase {
     }
   }
 
+  @override
   Future<void> _syncOutbox(String userId) async {
     if (_isSyncingOutbox) return;
     // Clear any legacy local-only ai_coach messages mistakenly marked pending
@@ -453,6 +457,4 @@ mixin _ChatSyncPart on _ChatRepoBase {
       _isSyncingOutbox = false;
     }
   }
-
-  @override
 }

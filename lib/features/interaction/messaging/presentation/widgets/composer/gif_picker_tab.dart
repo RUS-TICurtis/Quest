@@ -10,8 +10,15 @@ import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 /// GIF browser tab for the unified [AppEmojiPicker] panel.
 class GifPickerTab extends StatefulWidget {
   final ValueChanged<KlipyMediaItem> onGifSelected;
+  final VoidCallback? onSearchFocused;
+  final ScrollPhysics? gridPhysics;
 
-  const GifPickerTab({super.key, required this.onGifSelected});
+  const GifPickerTab({
+    super.key,
+    required this.onGifSelected,
+    this.onSearchFocused,
+    this.gridPhysics,
+  });
 
   @override
   State<GifPickerTab> createState() => _GifPickerTabState();
@@ -65,7 +72,9 @@ class _GifPickerTabState extends State<GifPickerTab> {
           child: SizedBox(
             height: 36,
             child: TextField(
+              textCapitalization: TextCapitalization.sentences,
               controller: _searchController,
+              onTap: widget.onSearchFocused,
               onChanged: _onSearchChanged,
               style: TextStyle(color: colors.textPrimary, fontSize: 13),
               decoration: InputDecoration(
@@ -116,6 +125,7 @@ class _GifPickerTabState extends State<GifPickerTab> {
                       ),
                     )
                   : GridView.builder(
+                      physics: widget.gridPhysics,
                       padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(

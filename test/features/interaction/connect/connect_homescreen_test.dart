@@ -128,7 +128,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('typing…'), findsOneWidget);
+      expect(find.text('typing'), findsOneWidget);
       expect(find.byIcon(LucideIcons.checkCheck), findsOneWidget);
 
       // 2. When not typing, Draft overrides lastMessage

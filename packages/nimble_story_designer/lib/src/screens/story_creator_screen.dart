@@ -103,6 +103,10 @@ class StoryCreatorScreen extends StatefulWidget {
   final Future<List<Map<String, dynamic>>> Function(String)? onSearchProfiles;
   final Future<List<Map<String, dynamic>>> Function(String)? onSearchUsers;
   final Future<List<Map<String, dynamic>>> Function()? onGetInitialProfiles;
+  final Future<String?> Function(BuildContext)? onPickGalleryImage;
+  final Future<List<String>> Function(String)? onSearchStickers;
+  final ValueChanged<bool>? onTextEditingChanged;
+  final double bottomBarExtraPadding;
 
   const StoryCreatorScreen({
     super.key,
@@ -117,6 +121,10 @@ class StoryCreatorScreen extends StatefulWidget {
     this.onSearchProfiles,
     this.onSearchUsers,
     this.onGetInitialProfiles,
+    this.onPickGalleryImage,
+    this.onSearchStickers,
+    this.onTextEditingChanged,
+    this.bottomBarExtraPadding = 0.0,
   });
 
   @override
@@ -179,6 +187,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
         _editingOverlayId = null;
       }
     });
+    widget.onTextEditingChanged?.call(val);
   }
 
   // Gesture Tracker Variables
@@ -280,6 +289,63 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
     '👋', '🙏', '🤝', '✌️', '🤞', '🤟', '🤘', '🤙',
     '👈', '👉', '👆', '👇', '☝️', '💪', '✊', '👊',
   ];
+
+  static const Map<String, String> _emojiKeywords = {
+    '😀': 'smile happy grin face',
+    '😂': 'laugh joy cry lol funny',
+    '😍': 'love heart eyes crush',
+    '👍': 'thumbs up ok yes like',
+    '🔥': 'fire lit hot flame',
+    '👏': 'clap applause bravo',
+    '🎉': 'party celebrate confetti',
+    '❤️': 'heart love red',
+    '🙌': 'hands praise celebrate',
+    '✨': 'sparkles magic shine star',
+    '💡': 'idea bulb light',
+    '🌟': 'star glow bright',
+    '🚀': 'rocket launch space fast',
+    '💯': '100 hundred perfect',
+    '🤔': 'think hmm wonder',
+    '😎': 'cool sunglasses',
+    '🥳': 'party birthday celebrate',
+    '🥰': 'love hearts cute',
+    '🥺': 'plead puppy eyes cute',
+    '💖': 'sparkling heart pink love',
+    '💘': 'cupid heart love',
+    '😭': 'cry sob sad tears',
+    '🙈': 'monkey shy see no evil',
+    '👀': 'eyes look watch',
+    '📚': 'books study read',
+    '📖': 'book open read',
+    '🧠': 'brain smart think',
+    '🎓': 'graduate school cap',
+    '✍️': 'write pen',
+    '🎨': 'art paint palette',
+    '🎵': 'music note song',
+    '🍿': 'popcorn movie',
+    '🌹': 'rose flower',
+    '🌸': 'cherry blossom flower',
+    '🌻': 'sunflower',
+    '⚡': 'lightning bolt energy',
+    '🌈': 'rainbow',
+    '☀️': 'sun sunny',
+    '🌙': 'moon night',
+    '👋': 'wave hello hi bye',
+    '🙏': 'pray please thank you',
+    '🤝': 'handshake deal',
+    '✌️': 'peace victory',
+    '💪': 'muscle strong gym flex',
+  };
+
+  List<String> _filterEmojis(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return _emojis;
+    return _emojis.where((e) {
+      if (e.contains(q)) return true;
+      final kw = _emojiKeywords[e];
+      return kw != null && kw.contains(q);
+    }).toList();
+  }
 
   Offset _getCanvasCenter() {
     final renderBox = _boundaryKey.currentContext?.findRenderObject() as RenderBox?;
@@ -414,10 +480,16 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picker = ImagePicker();
-      final file = await picker.pickImage(source: source, imageQuality: 85);
-      if (file != null && mounted) {
-        final imgFile = File(file.path);
+      String? pickedPath;
+      if (source == ImageSource.gallery && widget.onPickGalleryImage != null) {
+        pickedPath = await widget.onPickGalleryImage!(context);
+      } else {
+        final picker = ImagePicker();
+        final file = await picker.pickImage(source: source, imageQuality: 85);
+        pickedPath = file?.path;
+      }
+      if (pickedPath != null && pickedPath.isNotEmpty && mounted) {
+        final imgFile = File(pickedPath);
         
         setState(() {
           _overlays.add(StoryOverlay(
@@ -429,7 +501,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
         });
 
         // Trigger dynamic color extraction in background
-        _extractColors(file.path);
+        _extractColors(pickedPath);
       }
     } catch (e) {
       debugPrint('[NimbleCreator._pickImage] $e');
@@ -730,6 +802,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
     setState(() {
       _isTextEditing = true;
     });
+    widget.onTextEditingChanged?.call(true);
 
     final initialIndex = _fontStylePresets.indexOf(_editorFont);
     if (initialIndex >= 0) {
@@ -851,6 +924,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
       _isTextEditing = false;
       _editingOverlayId = null;
     });
+    widget.onTextEditingChanged?.call(false);
   }
 
   //  Build Tree 
@@ -1009,8 +1083,12 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                 return true;
               }).map((o) => _buildOverlayItem(o)),
 
-              // Center Placeholder
-              if (_overlays.isEmpty && !_isDrawingMode && !_isTextEditing)
+              // Center Placeholder (hides once any overlay OR drawing stroke exists)
+              if (_overlays.isEmpty &&
+                  _paths.isEmpty &&
+                  _currentPath == null &&
+                  !_isDrawingMode &&
+                  !_isTextEditing)
                 Center(
                   child: GestureDetector(
                     onTap: () => _openTextEditor(),
@@ -1019,7 +1097,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          'Start Creating Your Nimble',
+                          'Start creating',
                           style: GoogleFonts.outfit(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -2170,6 +2248,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
   Widget _buildTextEditorView(double topPadding, double bottomPadding, BuildContext routeContext) {
     final bg = getEffectiveBgColor(_editorColor, _editorBgStyle);
     final tc = getEffectiveTextColor(_editorColor, _editorBgStyle);
+    final isKeyboardOpen = MediaQuery.viewInsetsOf(routeContext).bottom > 0;
 
     return Material(
       color: Colors.transparent,
@@ -2179,14 +2258,14 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
           Column(
             children: [
               SizedBox(height: topPadding + 8),
-              // Top control row
+              // Top control row (keeps icons clean and accessible)
               _buildEditorTopBar(routeContext),
 
-              // Keyboard spacing placeholder / center align
+              // Borderless floating text input
               Expanded(
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final maxWidth = constraints.maxWidth;
@@ -2199,13 +2278,17 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                         }
                         _lastFittedFontSize = fittedFontSize;
 
-                        Widget textFieldWidget = TextField(
+                        final textFieldWidget = TextField(
                           controller: _editorController,
                           autofocus: true,
                           maxLines: null,
                           keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
                           textAlign: _editorAlign,
                           cursorColor: tc,
+                          cursorWidth: 2.0,
+                          cursorHeight: 24.0,
+                          cursorRadius: const Radius.circular(1),
                           style: GoogleFonts.getFont(
                             _editorFont,
                             fontSize: fittedFontSize,
@@ -2227,20 +2310,23 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                           ),
                           decoration: InputDecoration(
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            errorBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            isCollapsed: true,
                             contentPadding: EdgeInsets.zero,
-                            hintText: 'Tap to type',
+                            hintText: 'Type something…',
                             hintStyle: GoogleFonts.getFont(
                               _editorFont,
-                              color: tc.withOpacity(0.35),
-                              fontSize: math.max(fittedFontSize * 0.7, 14.0),
+                              color: tc.withValues(alpha: 0.4),
+                              fontSize: math.max(fittedFontSize * 0.7, 16.0),
                               fontWeight: FontWeight.w600,
                             ),
                             filled: false,
                             fillColor: Colors.transparent,
                           ),
                         );
-
-                        // No Hero wrapper to prevent transition touch issues
 
                         return Column(
                           mainAxisSize: MainAxisSize.min,
@@ -2251,24 +2337,24 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                             if (_mentionQuery != null) _buildMentionSuggestions(),
                           ],
                         );
-                      }
+                      },
                     ),
                   ),
                 ),
               ),
 
-              // Font family styles select row
-              _buildEditorFontCarousel(),
-              const SizedBox(height: 12),
-
-              // Color picker palette
-              _buildEditorColorPalette(),
+              // Colors & font carousel only appear when keyboard is hidden
+              if (!isKeyboardOpen) ...[
+                _buildEditorFontCarousel(),
+                const SizedBox(height: 12),
+                _buildEditorColorPalette(),
+              ],
               SizedBox(height: bottomPadding + 16),
             ],
           ),
 
-          // Font size vertical slider left side
-          _buildEditorFontSizeSlider(),
+          // Font size vertical slider only visible when keyboard is hidden
+          if (!isKeyboardOpen) _buildEditorFontSizeSlider(),
         ],
       ),
     );
@@ -2279,7 +2365,14 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          const SizedBox(width: 80),
+          // Exit / Cancel Typing Button (Left)
+          _topIconButton(
+            icon: Icons.close_rounded,
+            onTap: () {
+              FocusScope.of(routeContext).unfocus();
+              Navigator.of(routeContext).pop();
+            },
+          ),
           const Spacer(),
 
           // Alignment Toggle (Centered)
@@ -2334,9 +2427,7 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
           GestureDetector(
             onTap: () => _closeAndSaveTextEditor(routeContext),
             child: Container(
-              width: 80,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -2515,16 +2606,16 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
         left: 20,
         right: 20,
         top: 6,
-        bottom: math.max(12.0, bottomPadding),
+        bottom: math.max(12.0, bottomPadding) + widget.bottomBarExtraPadding,
       ),
       child: Row(
         children: [
-          // Bottom Left: Selected Delete OR Gallery Image Picker
+          // Bottom Left: Gallery Image Picker
           _buildBottomLeftButton(),
 
           const Spacer(),
 
-          // Bottom Right: Share White Nimble Button
+          // Bottom Right: Clean Quest-Blue Next Pill Button
           _buildPostButton(),
         ],
       ),
@@ -2551,43 +2642,30 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
   }
 
   Widget _buildPostButton() {
-    final currentUserName = widget.ownUserName ?? 'User';
-    final currentUserAvatar = widget.ownUserAvatar ?? '';
     return GestureDetector(
       onTap: _postNimble,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: const Color(0xFF2563EB),
           borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.white.withOpacity(0.1),
-              blurRadius: 8,
-            )
-          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(
-              radius: 11,
-              backgroundImage: currentUserAvatar.isNotEmpty
-                  ? NetworkImage(currentUserAvatar)
-                  : null,
-              child: currentUserAvatar.isEmpty
-                  ? Text(currentUserName.isNotEmpty ? currentUserName.substring(0, 1).toUpperCase() : 'U',
-                      style: const TextStyle(fontSize: 9, color: Colors.white))
-                  : null,
-            ),
-            const SizedBox(width: 8),
             Text(
-              'Share',
+              'Next',
               style: GoogleFonts.outfit(
-                color: Colors.black,
-                fontWeight: FontWeight.w900,
-                fontSize: 14,
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
               ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white,
+              size: 20,
             ),
           ],
         ),
@@ -2604,6 +2682,11 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
 
     int activeTab = 0; // 0 for Stickers, 1 for GIFs, 2 for Emojis
     String selectedGifCategory = 'Trending';
+    final searchCtrl = TextEditingController();
+    String searchQuery = '';
+    List<String>? searchedStickers;
+    bool isSearchingStickers = false;
+    Timer? searchDebounce;
     
     showModalBottomSheet(
       context: context,
@@ -2823,7 +2906,92 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 16),
+
+                            // Search bar for Stickers & Emojis
+                            if (activeTab == 0 || activeTab == 2) ...[
+                              TextField(
+                                controller: searchCtrl,
+                                textCapitalization: TextCapitalization.sentences,
+                                style: const TextStyle(color: Colors.white, fontSize: 14),
+                                cursorColor: const Color(0xFF2563EB),
+                                decoration: InputDecoration(
+                                  hintText: activeTab == 0
+                                      ? 'Search stickers…'
+                                      : 'Search emojis…',
+                                  hintStyle: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                    fontSize: 14,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    color: Colors.white.withValues(alpha: 0.6),
+                                    size: 20,
+                                  ),
+                                  suffixIcon: searchQuery.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            color: Colors.white54,
+                                            size: 18,
+                                          ),
+                                          onPressed: () {
+                                            searchCtrl.clear();
+                                            setModalState(() {
+                                              searchQuery = '';
+                                              searchedStickers = null;
+                                              isSearchingStickers = false;
+                                            });
+                                          },
+                                        )
+                                      : null,
+                                  filled: true,
+                                  fillColor: Colors.white.withValues(alpha: 0.08),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                onChanged: (val) {
+                                  final q = val.trim();
+                                  setModalState(() => searchQuery = q);
+                                  if (activeTab == 0 && widget.onSearchStickers != null) {
+                                    searchDebounce?.cancel();
+                                    if (q.isEmpty) {
+                                      setModalState(() {
+                                        searchedStickers = null;
+                                        isSearchingStickers = false;
+                                      });
+                                    } else {
+                                      setModalState(() => isSearchingStickers = true);
+                                      searchDebounce = Timer(
+                                        const Duration(milliseconds: 350),
+                                        () async {
+                                          try {
+                                            final res = await widget.onSearchStickers!(q);
+                                            if (context.mounted) {
+                                              setModalState(() {
+                                                searchedStickers = res;
+                                                isSearchingStickers = false;
+                                              });
+                                            }
+                                          } catch (_) {
+                                            if (context.mounted) {
+                                              setModalState(() => isSearchingStickers = false);
+                                            }
+                                          }
+                                        },
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 16),
+                            ],
 
                             // Tab view content
                             if (activeTab == 0) ...[
@@ -2831,11 +2999,24 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                               Builder(
                                 builder: (context) {
                                   final storyController = context.watch<StoryController>();
-                                  final List<String> stickerPaths = storyController.stickers;
+                                  final List<String> stickerPaths =
+                                      searchedStickers ?? storyController.stickers;
                                   
                                   final List<String> paths = stickerPaths.isNotEmpty
                                       ? stickerPaths
                                       : const [];
+
+                                  if (isSearchingStickers) {
+                                    return const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 32),
+                                      child: Center(
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    );
+                                  }
 
                                   if (paths.isEmpty &&
                                       !storyController.isLoadingStickers) {
@@ -3091,9 +3272,9 @@ class _StoryCreatorScreenState extends State<StoryCreatorScreen> {
                                   mainAxisSpacing: 10,
                                   childAspectRatio: 1.0,
                                 ),
-                                itemCount: _emojis.length,
+                                itemCount: _filterEmojis(searchQuery).length,
                                 itemBuilder: (context, index) {
-                                  final emoji = _emojis[index];
+                                  final emoji = _filterEmojis(searchQuery)[index];
                                   return GestureDetector(
                                     onTap: () {
                                       Navigator.pop(context);

@@ -6,9 +6,13 @@ class EditTopBar extends StatelessWidget {
   final bool isVideo;
   final bool isMuted;
   final bool isCaptionActive;
+  final bool isDrawingActive;
+  final bool isFilterActive;
   final VoidCallback onDiscard;
   final VoidCallback onToggleMute;
   final VoidCallback onToggleCaption;
+  final VoidCallback onToggleDrawing;
+  final VoidCallback onToggleFilters;
   final VoidCallback onOpenStickers;
 
   const EditTopBar({
@@ -16,9 +20,13 @@ class EditTopBar extends StatelessWidget {
     required this.isVideo,
     required this.isMuted,
     required this.isCaptionActive,
+    this.isDrawingActive = false,
+    this.isFilterActive = false,
     required this.onDiscard,
     required this.onToggleMute,
     required this.onToggleCaption,
+    required this.onToggleDrawing,
+    required this.onToggleFilters,
     required this.onOpenStickers,
   });
 
@@ -53,19 +61,43 @@ class EditTopBar extends StatelessWidget {
             // Text / Caption Overlay Tool
             _TopCircleButton(
               icon: LucideIcons.type,
-              tooltip: 'Add Caption',
+              tooltip: 'Add Text',
               isActive: isCaptionActive,
               onPressed: () {
                 HapticFeedback.lightImpact();
                 onToggleCaption();
               },
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
 
-            // Emoji / Sticker Drawer
+            // Freehand Drawing / Pencil Tool
+            _TopCircleButton(
+              icon: LucideIcons.pencil,
+              tooltip: 'Draw',
+              isActive: isDrawingActive,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                onToggleDrawing();
+              },
+            ),
+            const SizedBox(width: 10),
+
+            // Color Filters Tool
+            _TopCircleButton(
+              icon: LucideIcons.sparkles,
+              tooltip: 'Filters',
+              isActive: isFilterActive,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                onToggleFilters();
+              },
+            ),
+            const SizedBox(width: 10),
+
+            // Searchable Emoji / Sticker Drawer
             _TopCircleButton(
               icon: LucideIcons.smile,
-              tooltip: 'Add Stickers',
+              tooltip: 'Stickers & Emojis',
               onPressed: () {
                 HapticFeedback.lightImpact();
                 onOpenStickers();

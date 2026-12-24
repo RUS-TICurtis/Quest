@@ -162,7 +162,14 @@ void main() {
       await tester.tap(find.text('HD'));
       await tester.tap(find.text('Spoiler'));
       await tester.pump();
-      await tester.tap(find.byIcon(LucideIcons.send));
+      await tester.tap(
+        find
+            .ancestor(
+              of: find.byIcon(LucideIcons.send),
+              matching: find.byType(GestureDetector),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
 
       expect(sent, isNotNull);

@@ -80,9 +80,11 @@ abstract class _ChatRepoBase implements ChatRepository {
     this._networkInfo,
     this._localDb,
     this._localStorage, {
-    @visibleForTesting this._remoteMuteSyncOverride,
-    @visibleForTesting this._currentUserIdOverride,
-  }) {
+    @visibleForTesting Future<void> Function(String roomId, String userId, bool isMuted)?
+        remoteMuteSyncOverride,
+    @visibleForTesting String? Function()? currentUserIdOverride,
+  })  : _remoteMuteSyncOverride = remoteMuteSyncOverride, // ignore: prefer_initializing_formals
+        _currentUserIdOverride = currentUserIdOverride { // ignore: prefer_initializing_formals
     _deltaHandler = ChatDeltaHandler(
       localDb: _localDb,
       localStorage: _localStorage,
@@ -94,33 +96,42 @@ abstract class _ChatRepoBase implements ChatRepository {
   }
 
 
-  final Map<String, List<ScheduledMessage>> _localScheduledFallback = {};
-  String? _resolveUserId() => _supabase.auth.currentUser?.id;
+  final List<ScheduledMessage> _localScheduledFallback = [];
+  String _resolveUserId() =>
+      _currentUserIdOverride?.call() ?? _supabase.auth.currentUser?.id ?? 'me';
 
   Future<void> _hydrateSingleRoom(String roomId, String userId);
-  void _notifyIncomingChatIfNeeded({
-    required String roomId,
-    required String senderId,
-    required String content,
-    required String messageId,
+  void _notifyIncomingChatIfNeeded(
+    Map<String, dynamic> row, {
+    required String currentUserId,
   });
   Future<void> _ensureGlobalPresence(String userId);
+  // ignore: unused_element_parameter
   Future<void> _syncThreads(String userId, {bool flushOutbox = true});
   Future<void> _syncOutbox(String userId);
-  String _lastMessagePreview(String content, String type);
-  Future<void> _handleCortexInteraction(String roomId, String prompt, String userId);
+  String _lastMessagePreview(MessageType type, String text, String? fileName);
+  Future<void> _handleCortexInteraction(
+    String roomId,
+    String prompt, {
+    String? audioFilePath,
+  });
   Future<String?> _sendPayloadToRemote({
     required String roomId,
     required String senderId,
-    required String content,
-    required String type,
+    required String text,
+    required String typeStr,
+    required String timeIso,
     String? mediaUrl,
-    Map<String, dynamic>? metadata,
-    String? replyToId,
-    String? localId,
+    String? localMediaPath,
+    String? fileName,
+    int? fileSize,
+    String? linkTitle,
+    String? linkSubtitle,
+    String? linkTargetRoute,
+    String? clientId,
+    Map<String, dynamic> metadata = const {},
   });
 
-  @override
   void dispose() {
     _syncDebounce?.cancel();
     _connectivitySub?.cancel();
@@ -238,7 +249,6 @@ abstract class _ChatRepoBase implements ChatRepository {
     }
   }
 
-  @override
   static String _formatMessageTime(String raw) {
     final dt = DateTime.tryParse(raw)?.toLocal();
     if (dt == null) return raw;
@@ -636,6 +646,8 @@ class SupabaseChatRepository extends _ChatRepoBase
     super._supabase,
     super._networkInfo,
     super._localDb,
-    super._localStorage,
-  );
+    super._localStorage, {
+    @visibleForTesting super.remoteMuteSyncOverride,
+    @visibleForTesting super.currentUserIdOverride,
+  });
 }

@@ -177,6 +177,11 @@ class AppTheme {
           ),
         ),
       ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: colors.questBlue,
+        selectionColor: colors.questBlue.withValues(alpha: 0.25),
+        selectionHandleColor: colors.questBlue,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surface,
@@ -186,21 +191,42 @@ class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.border),
+          borderSide: BorderSide(color: colors.border.withValues(alpha: 0.5)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.border),
+          borderSide: BorderSide(color: colors.border.withValues(alpha: 0.5)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.questBlue, width: 2),
+          borderSide: BorderSide(color: colors.questBlue, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.crimson),
+          borderSide: BorderSide(color: colors.crimson, width: 1.5),
         ),
-        hintStyle: TextStyle(color: colors.textMuted),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colors.crimson, width: 1.5),
+        ),
+        labelStyle: TextStyle(
+          color: colors.textSecondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: TextStyle(
+          color: colors.questBlue,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+        errorStyle: TextStyle(
+          color: colors.crimson,
+          fontSize: 12,
+        ),
+        hintStyle: TextStyle(
+          color: colors.textMuted,
+          fontSize: 15,
+        ),
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: colors.surface,

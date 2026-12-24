@@ -114,7 +114,7 @@ class AppNotificationService {
       return;
     }
 
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('@drawable/ic_stat_quest');
     const darwinInit = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
@@ -205,7 +205,7 @@ class AppNotificationService {
         maxProgress: 100,
         progress: 0,
         indeterminate: true,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_stat_quest',
         ticker: statusText,
       ),
     );
@@ -265,7 +265,7 @@ class AppNotificationService {
         channelDescription: 'Upload complete',
         importance: Importance.high,
         priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_stat_quest',
       ),
     );
     await _plugin.show(uploadCompleteId, '🎉 Upload Complete', body, details);
@@ -290,7 +290,7 @@ class AppNotificationService {
         channelDescription: 'Upload failed',
         importance: Importance.high,
         priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_stat_quest',
       ),
     );
     await _plugin.show(
@@ -311,7 +311,7 @@ class AppNotificationService {
         defaultTargetPlatform == TargetPlatform.windows) {
       return;
     }
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('@drawable/ic_stat_quest');
     const darwinInit = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -362,7 +362,7 @@ class AppNotificationService {
         channelDescription: 'New message',
         importance: Importance.high,
         priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_stat_quest',
         tag: tag,
         groupKey: groupKey,
       ),
@@ -420,7 +420,7 @@ class AppNotificationService {
         channelDescription: 'General updates',
         importance: Importance.defaultImportance,
         priority: Priority.defaultPriority,
-        icon: '@mipmap/ic_launcher',
+        icon: '@drawable/ic_stat_quest',
       ),
     );
     await _plugin.show(generalId, title, body, details, payload: payload);

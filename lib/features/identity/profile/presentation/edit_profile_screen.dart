@@ -353,6 +353,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       controller: _bioController,
                       label: 'Bio',
                       icon: LucideIcons.fileText,
+                      textCapitalization: TextCapitalization.sentences,
                       maxLines: 3,
                       maxLength: 150,
                     ),

@@ -13,8 +13,15 @@ import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 /// emoji-category quick filter chips.
 class StickerPickerTab extends StatefulWidget {
   final ValueChanged<KlipyMediaItem> onStickerSelected;
+  final VoidCallback? onSearchFocused;
+  final ScrollPhysics? gridPhysics;
 
-  const StickerPickerTab({super.key, required this.onStickerSelected});
+  const StickerPickerTab({
+    super.key,
+    required this.onStickerSelected,
+    this.onSearchFocused,
+    this.gridPhysics,
+  });
 
   @override
   State<StickerPickerTab> createState() => _StickerPickerTabState();
@@ -81,7 +88,9 @@ class _StickerPickerTabState extends State<StickerPickerTab> {
           child: SizedBox(
             height: 36,
             child: TextField(
+              textCapitalization: TextCapitalization.sentences,
               controller: _searchController,
+              onTap: widget.onSearchFocused,
               onChanged: _onSearchChanged,
               style: TextStyle(color: colors.textPrimary, fontSize: 13),
               decoration: InputDecoration(
@@ -171,6 +180,7 @@ class _StickerPickerTabState extends State<StickerPickerTab> {
                       ),
                     )
                   : GridView.builder(
+                      physics: widget.gridPhysics,
                       padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
