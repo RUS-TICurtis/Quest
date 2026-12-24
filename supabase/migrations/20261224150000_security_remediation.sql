@@ -23,7 +23,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   NEW.created_by := auth.uid();
   NEW."attendeesCount" := 0;
@@ -31,7 +31,7 @@ BEGIN
   NEW."createdAt" := now();
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_guard_event_insert_fields ON public.events;
 CREATE TRIGGER trg_guard_event_insert_fields
@@ -93,7 +93,7 @@ BEGIN
 
   RETURN NULL; -- AFTER trigger; the return value is ignored.
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_refresh_event_attendee_count ON public.event_rsvps;
 CREATE TRIGGER trg_refresh_event_attendee_count
@@ -175,7 +175,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 BEGIN
   IF auth.role() = 'authenticated'
      AND current_setting('app.beacon_attendance_update', true) IS DISTINCT FROM '1'
@@ -190,7 +190,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_guard_beacon_security_fields ON public.beacons;
 CREATE TRIGGER trg_guard_beacon_security_fields
@@ -206,7 +206,7 @@ RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-AS $
+AS $$
 DECLARE
   v_uid UUID := auth.uid();
 BEGIN
@@ -228,7 +228,7 @@ BEGIN
   WHERE id = p_beacon_id
     AND expires_at > now();
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.join_beacon(UUID, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.join_beacon(UUID, TEXT) TO authenticated;
