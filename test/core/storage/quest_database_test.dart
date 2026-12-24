@@ -66,6 +66,7 @@ void main() {
     final page = await service.getMessagesPage('room_accra', limit: 1, offset: 0);
     expect(page.length, 1);
     expect(page.first.messageId, 'm2');
+
   });
 
   test('enforces 100-entry cap on FeedVideos and prunes expired Stories', () async {

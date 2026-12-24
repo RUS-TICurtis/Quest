@@ -21,93 +21,212 @@ import 'core/storage/quest_storage_directories.dart';
 import 'core/storage/storage_migration_service.dart';
 import 'features/interaction/stories/data/story_cache_manager.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  VideoPlayerMediaKit.ensureInitialized(
-    windows: true,
-    linux: true,
-    macOS: true,
-  );
-
-  await Env.init();
-
-  // Non-blocking initialization for offline-first resilience (4s cap)
   try {
-    await Supabase.initialize(
-      url: Env.supabaseUrl,
-      publishableKey: Env.supabaseAnonKey,
-    ).timeout(const Duration(seconds: 4));
-  } catch (e) {
-    debugPrint('Supabase offline/timeout initialization fallback: $e');
+    VideoPlayerMediaKit.ensureInitialized(
+      windows: true,
+      linux: true,
+      macOS: true,
+    );
+  } catch (error, stackTrace) {
+    // Media playback must not prevent the core application from starting.
+    debugPrint('[Startup] MediaKit initialization failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
   }
 
-  // Run independent local & platform initializers in parallel
-  late final SharedPreferences sharedPreferences;
-  final storageDirectories = QuestStorageDirectories();
-  await Future.wait([
-    AppNotificationService().initialize(),
-    PushDeviceService.ensureFirebaseInitialized().then((ready) {
-      if (ready) {
-        FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
-      }
-    }),
-    SharedPreferences.getInstance().then((p) => sharedPreferences = p),
-    storageDirectories.ensureInitialized(),
-  ]);
+  await _bootstrapQuest();
+}
 
-  final localStorageService = LocalStorageService(sharedPreferences);
+/// Initializes required application services before exposing providers that
+/// depend on them. Optional platform services are deliberately best-effort.
+Future<void> _bootstrapQuest() async {
+  try {
+    await Env.init();
 
-  // Unified Drift (SQLite WAL + FTS5) database
-  final questDatabase = QuestDatabase();
-  final localDatabaseService = LocalDatabaseService(
-    database: questDatabase,
-    directories: storageDirectories,
-  );
-  await localDatabaseService.init();
+    // Supabase client construction is required by authRepositoryProvider.
+    // Do not continue into runApp with an uninitialized singleton, and do not
+    // apply a timeout that can leave initialization running in the background.
+    if (!_hasSupabaseClient()) {
+      await Supabase.initialize(
+        url: Env.supabaseUrl,
+        publishableKey: Env.supabaseAnonKey,
+      );
+    }
 
-  final mediaStorageService = QuestMediaStorageService(
-    directories: storageDirectories,
-    database: questDatabase,
-    prefs: localStorageService,
-  );
+    final storageDirectories = QuestStorageDirectories();
+    late final SharedPreferences sharedPreferences;
 
-  final backupService = QuestBackupService(
-    directories: storageDirectories,
-    database: questDatabase,
-    prefs: localStorageService,
-  );
+    await Future.wait<void>([
+      SharedPreferences.getInstance().then((prefs) {
+        sharedPreferences = prefs;
+      }),
+      storageDirectories.ensureInitialized(),
+    ]);
 
-  final garbageCollector = QuestGarbageCollector(
-    directories: storageDirectories,
-    database: questDatabase,
-  );
+    // Notifications and FCM are optional. Their native setup must not hold
+    // the first frame hostage or prevent offline use of the core app.
+    unawaited(
+      AppNotificationService()
+          .initialize()
+          .timeout(const Duration(seconds: 5))
+          .catchError((Object error, StackTrace stackTrace) {
+        debugPrint('[Startup] Notifications unavailable: $error');
+      }),
+    );
 
-  // Non-blocking post-startup maintenance (legacy migration, TTL GC, daily backup)
-  unawaited(
-    Future<void>.delayed(const Duration(seconds: 3), () async {
-      await StorageMigrationService(
-        directories: storageDirectories,
-        prefs: localStorageService,
-      ).runIfNeeded();
-      await garbageCollector.runMaintenance();
-      await StoryStorageManager.sweepExpiredTempExports();
-      await backupService.createBackup();
-    }),
-  );
+    unawaited(
+      PushDeviceService.ensureFirebaseInitialized().then((ready) {
+        if (ready) {
+          FirebaseMessaging.onBackgroundMessage(
+            firebaseMessagingBackgroundHandler,
+          );
+        }
+      }).catchError((Object error, StackTrace stackTrace) {
+        debugPrint('[Startup] Firebase messaging unavailable: $error');
+      }),
+    );
 
-  runApp(
-    ProviderScope(
-      overrides: [
-        localStorageServiceProvider.overrideWithValue(localStorageService),
-        questStorageDirectoriesProvider.overrideWithValue(storageDirectories),
-        questDatabaseProvider.overrideWithValue(questDatabase),
-        localDatabaseProvider.overrideWithValue(localDatabaseService),
-        questMediaStorageProvider.overrideWithValue(mediaStorageService),
-        questBackupServiceProvider.overrideWithValue(backupService),
-        questGarbageCollectorProvider.overrideWithValue(garbageCollector),
-      ],
-      child: QuestApp(),
-    ),
-  );
+    final localStorageService = LocalStorageService(sharedPreferences);
+
+    // The local database is required by several core providers. If it cannot
+    // be opened or migrated, show a retry screen instead of building a
+    // partially initialized provider graph.
+    final questDatabase = QuestDatabase();
+    final localDatabaseService = LocalDatabaseService(
+      database: questDatabase,
+      directories: storageDirectories,
+    );
+    await localDatabaseService.init();
+
+    final mediaStorageService = QuestMediaStorageService(
+      directories: storageDirectories,
+      database: questDatabase,
+      prefs: localStorageService,
+    );
+
+    final backupService = QuestBackupService(
+      directories: storageDirectories,
+      database: questDatabase,
+      prefs: localStorageService,
+    );
+
+    final garbageCollector = QuestGarbageCollector(
+      directories: storageDirectories,
+      database: questDatabase,
+    );
+
+    // Maintenance is intentionally deferred and isolated from startup.
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        try {
+          await StorageMigrationService(
+            directories: storageDirectories,
+            prefs: localStorageService,
+          ).runIfNeeded();
+          await garbageCollector.runMaintenance();
+          await StoryStorageManager.sweepExpiredTempExports();
+          await backupService.createBackup();
+        } catch (error, stackTrace) {
+          debugPrint('[Startup] Deferred maintenance failed: $error');
+          debugPrintStack(stackTrace: stackTrace);
+        }
+      }),
+    );
+
+    runApp(
+      ProviderScope(
+        overrides: [
+          localStorageServiceProvider.overrideWithValue(localStorageService),
+          questStorageDirectoriesProvider.overrideWithValue(storageDirectories),
+          questDatabaseProvider.overrideWithValue(questDatabase),
+          localDatabaseProvider.overrideWithValue(localDatabaseService),
+          questMediaStorageProvider.overrideWithValue(mediaStorageService),
+          questBackupServiceProvider.overrideWithValue(backupService),
+          questGarbageCollectorProvider.overrideWithValue(garbageCollector),
+        ],
+        child: const QuestApp(),
+      ),
+    );
+  } catch (error, stackTrace) {
+    debugPrint('[Startup] Required initialization failed: $error');
+    debugPrintStack(stackTrace: stackTrace);
+    runApp(_StartupFailureApp(onRetry: _bootstrapQuest));
+  }
+}
+
+bool _hasSupabaseClient() {
+  try {
+    Supabase.instance.client;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// A recoverable startup state for required initialization failures. This
+/// avoids constructing the app's provider graph with missing dependencies.
+class _StartupFailureApp extends StatefulWidget {
+  const _StartupFailureApp({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  State<_StartupFailureApp> createState() => _StartupFailureAppState();
+}
+
+class _StartupFailureAppState extends State<_StartupFailureApp> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    await widget.onRetry();
+    if (mounted) {
+      setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, size: 48),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Quest could not start',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'A required service did not initialize. Check your '
+                      'device and configuration, then try again.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: _retrying ? null : _retry,
+                      child: Text(_retrying ? 'Retrying…' : 'Try again'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

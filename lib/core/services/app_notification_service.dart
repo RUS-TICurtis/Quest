@@ -104,7 +104,8 @@ class AppNotificationService {
   static const int chatId = 3;
   static const int generalId = 4;
 
-  /// Must be called once during [main] before [runApp].
+  /// Initializes notification channels and tap handling without requesting permission.
+  /// Permission should be requested later in a user-facing context.
   Future<void> initialize() async {
     if (_initialized) return;
 
@@ -116,9 +117,9 @@ class AppNotificationService {
 
     const androidInit = AndroidInitializationSettings('@drawable/ic_stat_quest');
     const darwinInit = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
     );
     const initSettings = InitializationSettings(
       android: androidInit,
@@ -180,8 +181,6 @@ class AppNotificationService {
         ),
       );
 
-      // Request POST_NOTIFICATIONS permission (Android 13+)
-      await androidPlugin?.requestNotificationsPermission();
     }
 
     _initialized = true;

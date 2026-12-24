@@ -1,8 +1,15 @@
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Firebase is optional for local/offline startup. Apply the Google Services
+// plugin only when the app's private native configuration is present. This
+// allows CI and contributors without Firebase credentials to build the app;
+// Firebase-dependent features remain guarded at runtime.
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
