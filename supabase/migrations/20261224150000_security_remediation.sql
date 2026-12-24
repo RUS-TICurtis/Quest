@@ -17,6 +17,27 @@ CREATE POLICY "Members create events as themselves"
   FOR INSERT TO authenticated
   WITH CHECK (NOT public.is_guest() AND created_by = auth.uid());
 
+-- Server-owned event fields must not be accepted from client-supplied JSON.
+CREATE OR REPLACE FUNCTION public.guard_event_insert_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  NEW.created_by := auth.uid();
+  NEW."attendeesCount" := 0;
+  NEW."isRsvpd" := false;
+  NEW."createdAt" := now();
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_guard_event_insert_fields ON public.events;
+CREATE TRIGGER trg_guard_event_insert_fields
+  BEFORE INSERT ON public.events
+  FOR EACH ROW EXECUTE FUNCTION public.guard_event_insert_fields();
+
 -- Intentionally no authenticated UPDATE policy on events.
 -- Server-side service_role workflows remain able to manage imported/approved events.
 
