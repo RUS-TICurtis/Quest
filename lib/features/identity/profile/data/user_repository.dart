@@ -31,7 +31,7 @@ abstract class UserRepository {
   Future<void> leaveCommunity(String userId, String communityId);
   Future<void> rsvpEvent(String userId, String eventId, {String status = 'going'});
   Future<void> cancelRsvpEvent(String userId, String eventId);
-  Future<void> awardXp(String userId, int amount, String reason);
+  Future<void> awardXp(String referenceId, String action);
 }
 
 class SupabaseUserRepository implements UserRepository {
@@ -203,12 +203,11 @@ class SupabaseUserRepository implements UserRepository {
   }
 
   @override
-  Future<void> awardXp(String userId, int amount, String reason) async {
+  Future<void> awardXp(String referenceId, String action) async {
     try {
-      await _supabase.rpc('award_xp', params: {
-        'p_user_id': userId,
-        'p_amount': amount,
-        'p_reason': reason,
+      await _supabase.rpc('award_participation_xp', params: {
+        'p_reference_id': referenceId,
+        'p_action': action,
       });
     } catch (e) {
       debugPrint('[SupabaseUserRepository] awardXp notice: $e');
