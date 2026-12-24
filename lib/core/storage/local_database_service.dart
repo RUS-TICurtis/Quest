@@ -50,45 +50,68 @@ class LocalDatabaseService {
   Stream<void> get onChatMessagesChanged => _chatMessagesChanged.stream;
 
   /// Initializes Drift (`queststore.db`) and hydrates the write-through cache.
+  ///
+  /// Reads are started together so independent cache tables do not incur five
+  /// sequential query round-trips. All caches are still fully hydrated before
+  /// this method completes, preserving the synchronous stale-while-revalidate
+  /// contract used by chat, feed, profile, and story repositories.
   Future<void> init() async {
-    final rooms = await db.select(db.chatRooms).get();
-    _chatRoomsCache
-      ..clear()
-      ..addEntries(
-        rooms.map((r) => MapEntry(r.roomId, QuestDriftMappers.roomFromRow(r))),
-      );
-
-    final messages = await db.select(db.chatMessages).get();
-    _chatMessagesCache
-      ..clear()
-      ..addEntries(
-        messages.map(
-          (m) => MapEntry(m.messageId, QuestDriftMappers.messageFromRow(m)),
-        ),
-      );
-
-    final videos = await db.select(db.feedVideos).get();
-    _feedVideosCache
-      ..clear()
-      ..addEntries(
-        videos.map((v) => MapEntry(v.videoId, QuestDriftMappers.feedFromRow(v))),
-      );
-
-    final profiles = await db.select(db.memberProfiles).get();
-    _profilesCache
-      ..clear()
-      ..addEntries(
-        profiles.map(
-          (pr) => MapEntry(pr.userId, QuestDriftMappers.profileFromRow(pr)),
-        ),
-      );
-
-    final stories = await db.select(db.stories).get();
-    _storiesCache
-      ..clear()
-      ..addEntries(
-        stories.map((s) => MapEntry(s.storyId, QuestDriftMappers.storyFromRow(s))),
-      );
+    await Future.wait<void>([
+      db.select(db.chatRooms).get().then((rooms) {
+        _chatRoomsCache
+          ..clear()
+          ..addEntries(
+            rooms.map(
+              (r) => MapEntry(r.roomId, QuestDriftMappers.roomFromRow(r)),
+            ),
+          );
+      }),
+      db.select(db.chatMessages).get().then((messages) {
+        _chatMessagesCache
+          ..clear()
+          ..addEntries(
+            messages.map(
+              (m) => MapEntry(
+                m.messageId,
+                QuestDriftMappers.messageFromRow(m),
+              ),
+            ),
+          );
+      }),
+      db.select(db.feedVideos).get().then((videos) {
+        _feedVideosCache
+          ..clear()
+          ..addEntries(
+            videos.map(
+              (v) => MapEntry(v.videoId, QuestDriftMappers.feedFromRow(v)),
+            ),
+          );
+      }),
+      db.select(db.memberProfiles).get().then((profiles) {
+        _profilesCache
+          ..clear()
+          ..addEntries(
+            profiles.map(
+              (profile) => MapEntry(
+                profile.userId,
+                QuestDriftMappers.profileFromRow(profile),
+              ),
+            ),
+          );
+      }),
+      db.select(db.stories).get().then((stories) {
+        _storiesCache
+          ..clear()
+          ..addEntries(
+            stories.map(
+              (story) => MapEntry(
+                story.storyId,
+                QuestDriftMappers.storyFromRow(story),
+              ),
+            ),
+          );
+      }),
+    ]);
   }
 
   // ── Chat Room helpers ─────────────────────────────────────────────────────
