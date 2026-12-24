@@ -28,16 +28,47 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_event_id UUID := COALESCE(NEW.event_id, OLD.event_id);
+  v_old_event_id UUID;
+  v_new_event_id UUID;
 BEGIN
-  UPDATE public.events e
-  SET "attendeesCount" = (
-    SELECT COUNT(*)::INT
-    FROM public.event_rsvps r
-    WHERE r.event_id = v_event_id
-      AND r.status = 'going'
-  )
-  WHERE e.id = v_event_id;
+  IF TG_OP <> 'INSERT' THEN
+    v_old_event_id := OLD.event_id;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    v_new_event_id := NEW.event_id;
+  END IF;
+
+  IF v_old_event_id IS NOT NULL THEN
+    UPDATE public.events e
+    SET "attendeesCount" = (
+      SELECT COUNT(*)::INT
+      FROM public.event_rsvps r
+      WHERE r.event_id = v_old_event_id
+        AND r.status = 'going'
+    )
+    WHERE e.id = v_old_event_id;
+  END IF;
+
+  IF v_new_event_id IS NOT NULL
+     AND v_new_event_id IS DISTINCT FROM v_old_event_id THEN
+    UPDATE public.events e
+    SET "attendeesCount" = (
+      SELECT COUNT(*)::INT
+      FROM public.event_rsvps r
+      WHERE r.event_id = v_new_event_id
+        AND r.status = 'going'
+    )
+    WHERE e.id = v_new_event_id;
+  ELSIF v_new_event_id IS NOT NULL AND TG_OP = 'UPDATE' THEN
+    UPDATE public.events e
+    SET "attendeesCount" = (
+      SELECT COUNT(*)::INT
+      FROM public.event_rsvps r
+      WHERE r.event_id = v_new_event_id
+        AND r.status = 'going'
+    )
+    WHERE e.id = v_new_event_id;
+  END IF;
 
   RETURN NULL; -- AFTER trigger; the return value is ignored.
 END;
