@@ -15,7 +15,11 @@ class SupabaseEventsRepository implements EventsRepository {
   @override
   Future<List<Event>> getEvents() async {
     try {
-      final data = await _client.from('events').select();
+      final data = await _client
+          .from('events')
+          .select()
+          .order('createdAt', ascending: false)
+          .limit(100);
       return (data as List<dynamic>)
           .map((json) => Event.fromJson(json as Map<String, dynamic>))
           .toList();

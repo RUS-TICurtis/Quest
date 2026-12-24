@@ -26,6 +26,15 @@ class EmojiStyleResolver {
 
   static final Set<String> _missingCache = {};
 
+  static const List<String> popularEmojis = [
+    '😀', '😂', '🤣', '😊', '😍', '🥰', '😘', '😎',
+    '🤩', '🥳', '🤔', '😅', '😭', '🥺', '😡', '🤯',
+    '😱', '😴', '🤗', '🤭', '🫡', '🫠', '💀', '👀',
+    '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🔥',
+    '✨', '💯', '🎉', '🚀', '⚡', '🏆', '👑', '💎',
+    '👍', '👎', '👏', '🙌', '🙏', '🤝', '✌️', '💪',
+  ];
+
   static bool isKnownMissing(EmojiStylePack pack, String emoji) =>
       _missingCache.contains('${pack.storageKey}:$emoji');
 

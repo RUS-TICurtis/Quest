@@ -104,6 +104,7 @@ class _StageScreenState extends ConsumerState<StageScreen>
                   child: Row(
                     children: [
                       IconButton(
+                        tooltip: 'Minimize',
                         icon: Icon(
                           LucideIcons.chevronDown,
                           color: context.colors.textPrimary,
@@ -277,6 +278,7 @@ class _StageScreenState extends ConsumerState<StageScreen>
                       ),
                       const SizedBox(width: 4),
                       IconButton(
+                        tooltip: 'Share',
                         icon: Icon(
                           LucideIcons.share2,
                           color: context.colors.textPrimary,

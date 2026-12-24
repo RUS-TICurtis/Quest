@@ -47,6 +47,7 @@ class SearchEventCard extends StatelessWidget {
                   height: 120,
                   width: double.infinity,
                   child: CachedNetworkImage(
+                    memCacheWidth: 360,
                     imageUrl: event.imageUrl,
                     fit: BoxFit.cover,
                     placeholder: (context, url) => Container(

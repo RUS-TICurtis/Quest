@@ -43,6 +43,7 @@ class OrganizationDashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text('Host & Organization Portal'),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft),
           onPressed: () {
             HapticFeedback.lightImpact();

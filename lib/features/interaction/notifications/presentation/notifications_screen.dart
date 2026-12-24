@@ -45,6 +45,7 @@ class NotificationsScreen extends ConsumerWidget {
           ],
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();

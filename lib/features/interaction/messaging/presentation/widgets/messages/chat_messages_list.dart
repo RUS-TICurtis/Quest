@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,16 +16,19 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/container_empty_state.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/first_time_chat_welcome.dart';
 
-class ChatMessagesList extends ConsumerWidget {
+class ChatMessagesList extends ConsumerStatefulWidget {
   final ChatThread thread;
   final String threadId;
   final ScrollController scrollController;
   final String recipientName;
   final String searchQuery;
   final bool isSelectionMode;
+  final String? highlightedMessageId;
+  final Map<String, GlobalKey>? itemKeys;
   final ValueChanged<String> onSendGreeting;
   final ValueChanged<ChatMessage> onReply;
   final ValueChanged<ChatMessage> onBubbleTap;
+  final ValueChanged<ChatMessage>? onDoubleTapReact;
   final ValueChanged<ChatMessage> onRetryMessage;
   final ValueChanged<ChatMessage> onEnterSelection;
   final void Function(ChatMessage message, Rect? anchorRect) onShowContextMenu;
@@ -43,9 +48,12 @@ class ChatMessagesList extends ConsumerWidget {
     required this.recipientName,
     required this.searchQuery,
     required this.isSelectionMode,
+    this.highlightedMessageId,
+    this.itemKeys,
     required this.onSendGreeting,
     required this.onReply,
     required this.onBubbleTap,
+    this.onDoubleTapReact,
     required this.onRetryMessage,
     required this.onEnterSelection,
     required this.onShowContextMenu,
@@ -54,7 +62,55 @@ class ChatMessagesList extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatMessagesList> createState() => _ChatMessagesListState();
+}
+
+class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
+  bool _showDatePill = false;
+  String _floatingDateLabel = 'Today';
+  Timer? _dateHideTimer;
+
+  @override
+  void dispose() {
+    _dateHideTimer?.cancel();
+    super.dispose();
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification &&
+        widget.thread.messages.isNotEmpty) {
+      final latest = widget.thread.messages.last.sentAt;
+      if (!_showDatePill) {
+        setState(() {
+          _showDatePill = true;
+          _floatingDateLabel = _dateLabel(latest);
+        });
+      }
+      _dateHideTimer?.cancel();
+      _dateHideTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _showDatePill = false);
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final thread = widget.thread;
+    final threadId = widget.threadId;
+    final scrollController = widget.scrollController;
+    final recipientName = widget.recipientName;
+    final searchQuery = widget.searchQuery;
+    final isSelectionMode = widget.isSelectionMode;
+    final onSendGreeting = widget.onSendGreeting;
+    final onReply = widget.onReply;
+    final onBubbleTap = widget.onBubbleTap;
+    final onDoubleTapReact = widget.onDoubleTapReact;
+    final onRetryMessage = widget.onRetryMessage;
+    final onEnterSelection = widget.onEnterSelection;
+    final onShowContextMenu = widget.onShowContextMenu;
+    final onOpenImage = widget.onOpenImage;
+    final onOpenVideo = widget.onOpenVideo;
     final messages = thread.messages;
     final groupingInfos = messages.map((message) {
       return MessageGroupingInfo(
@@ -87,111 +143,174 @@ class ChatMessagesList extends ConsumerWidget {
       );
     }
 
-    return ListView.builder(
-      controller: scrollController,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-      itemCount: messages.length + (isPeerTyping ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (isPeerTyping && index == 0) {
-          if (thread.isAiGuide) {
-            return const CortexTypingBubble();
-          }
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              margin: const EdgeInsets.only(left: 4, top: 4, bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: context.colors.surface,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: WaveTypingIndicator(
-                label: 'Typing',
-                dotColor: context.colors.questBlue,
-                style: TextStyle(
-                  color: context.colors.textMuted,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          );
-        }
-
-        final messageIndex = isPeerTyping ? index - 1 : index;
-        final messageListIndex = messages.length - 1 - messageIndex;
-        final message = messages[messageListIndex];
-        final groupPosition = positions[messageListIndex];
-        final previousDate = messageListIndex > 0
-            ? messages[messageListIndex - 1].sentAt
-            : null;
-        final currentDate = message.sentAt;
-        final showDateChip =
-            messageListIndex == 0 ||
-            (previousDate != null &&
-                currentDate != null &&
-                (previousDate.year != currentDate.year ||
-                    previousDate.month != currentDate.month ||
-                    previousDate.day != currentDate.day));
-
-        return Column(
-          key: ValueKey(message.clientId ?? message.id),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (showDateChip) DateSeparatorChip(text: _dateLabel(currentDate)),
-            SwipeToReplyWrapper(
-              enabled: !isSelectionMode,
-              onReply: () => onReply(message),
-              child: Builder(
-                builder: (bubbleContext) => GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onLongPress: () => onEnterSelection(message),
-                  onTap: () => _handleTap(bubbleContext, message),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: message.isMe
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.start,
-                    children: [
-                      ChatMessageBubble(
-                        msg: message,
-                        groupPos: groupPosition,
-                        isAi: thread.isAiGuide,
-                        threadId: threadId,
-                        recipientName: recipientName,
-                        searchQuery: searchQuery,
-                        isSelectionMode: isSelectionMode,
-                        onTapMessage: () => onBubbleTap(message),
-                        onEnterSelection: () => onEnterSelection(message),
-                        onOpenImage: (url, category) =>
-                            onOpenImage(message, url, category),
-                        onOpenVideo: () => onOpenVideo(message),
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _onScrollNotification,
+          child: ListView.builder(
+            controller: scrollController,
+            reverse: true,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            itemCount: messages.length + (isPeerTyping ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (isPeerTyping && index == 0) {
+                if (thread.isAiGuide) {
+                  return const CortexTypingBubble();
+                }
+                return Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(left: 4, top: 4, bottom: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.colors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: WaveTypingIndicator(
+                      label: 'Typing',
+                      dotColor: context.colors.questBlue,
+                      style: TextStyle(
+                        color: context.colors.textMuted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
                       ),
-                      if (message.isMe && message.status == MessageStatus.error)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12, bottom: 4),
-                          child: Text(
-                            'Failed to send • Tap to retry',
-                            style: TextStyle(
-                              color: context.colors.crimson,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
+                    ),
+                  ),
+                );
+              }
+
+              final messageIndex = isPeerTyping ? index - 1 : index;
+              final messageListIndex = messages.length - 1 - messageIndex;
+              final message = messages[messageListIndex];
+              final groupPosition = positions[messageListIndex];
+              final previousDate = messageListIndex > 0
+                  ? messages[messageListIndex - 1].sentAt
+                  : null;
+              final currentDate = message.sentAt;
+              final showDateChip =
+                  messageListIndex == 0 ||
+                  (previousDate != null &&
+                      currentDate != null &&
+                      (previousDate.year != currentDate.year ||
+                          previousDate.month != currentDate.month ||
+                          previousDate.day != currentDate.day));
+              final isHighlighted =
+                  widget.highlightedMessageId == message.id;
+              final itemKey = widget.itemKeys?.putIfAbsent(
+                message.id,
+                () => GlobalKey(),
+              );
+
+              return AnimatedContainer(
+                key: itemKey ?? ValueKey(message.clientId ?? message.id),
+                duration: const Duration(milliseconds: 280),
+                color: isHighlighted
+                    ? context.colors.questBlue.withValues(alpha: 0.16)
+                    : Colors.transparent,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showDateChip)
+                      DateSeparatorChip(text: _dateLabel(currentDate)),
+                    SwipeToReplyWrapper(
+                      enabled: !isSelectionMode,
+                      onReply: () => onReply(message),
+                      child: Builder(
+                        builder: (bubbleContext) => GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onLongPress: () => onEnterSelection(message),
+                          onDoubleTap: !isSelectionMode && onDoubleTapReact != null
+                              ? () {
+                                  HapticFeedback.lightImpact();
+                                  onDoubleTapReact(message);
+                                }
+                              : null,
+                          onTap: () => _handleTap(
+                            bubbleContext,
+                            message,
+                            isSelectionMode: isSelectionMode,
+                            onBubbleTap: onBubbleTap,
+                            onRetryMessage: onRetryMessage,
+                            onShowContextMenu: onShowContextMenu,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: message.isMe
+                                ? CrossAxisAlignment.end
+                                : CrossAxisAlignment.start,
+                            children: [
+                              ChatMessageBubble(
+                                msg: message,
+                                groupPos: groupPosition,
+                                isAi: thread.isAiGuide,
+                                threadId: threadId,
+                                recipientName: recipientName,
+                                searchQuery: searchQuery,
+                                isSelectionMode: isSelectionMode,
+                                onTapMessage: () => onBubbleTap(message),
+                                onEnterSelection: () =>
+                                    onEnterSelection(message),
+                                onOpenImage: (url, category) =>
+                                    onOpenImage(message, url, category),
+                                onOpenVideo: () => onOpenVideo(message),
+                              ),
+                              if (message.isMe &&
+                                  message.status == MessageStatus.error)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    right: 12,
+                                    bottom: 4,
+                                  ),
+                                  child: Text(
+                                    'Failed to send • Tap to retry',
+                                    style: TextStyle(
+                                      color: context.colors.crimson,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
+              );
+            },
+          ),
+        ),
+        Positioned(
+          top: 10,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Center(
+              child: AnimatedOpacity(
+                opacity: _showDatePill ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                child: DateSeparatorChip(text: _floatingDateLabel),
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
-  void _handleTap(BuildContext context, ChatMessage message) {
+  void _handleTap(
+    BuildContext context,
+    ChatMessage message, {
+    required bool isSelectionMode,
+    required ValueChanged<ChatMessage> onBubbleTap,
+    required ValueChanged<ChatMessage> onRetryMessage,
+    required void Function(ChatMessage message, Rect? anchorRect)
+    onShowContextMenu,
+  }) {
     if (isSelectionMode) {
       onBubbleTap(message);
       return;

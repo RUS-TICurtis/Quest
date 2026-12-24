@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -34,36 +37,32 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    val keystorePropertiesFile = rootProject.file("key.properties")
+    val keystoreProperties = Properties()
+    val hasReleaseKeystore = keystorePropertiesFile.isFile
+    if (hasReleaseKeystore) {
+        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
         }
     }
 
-    // Exclude unused optional Agora AI/beauty/extension native libs (~35+ MB saved per ABI)
-    // Core RTC audio/video (libagora-rtc-sdk.so, libAgoraRtcWrapper.so, etc.) remain intact.
-    packaging {
-        jniLibs {
-            excludes += listOf(
-                "**/libagora_lip_sync_extension.so",
-                "**/libagora_clear_vision_extension.so",
-                "**/libagora_spatial_audio_extension.so",
-                "**/libagora_ai_noise_suppression_extension.so",
-                "**/libagora_ai_noise_suppression_ll_extension.so",
-                "**/libagora_face_capture_extension.so",
-                "**/libagora_segmentation_extension.so",
-                "**/libagora_ai_echo_cancellation_extension.so",
-                "**/libagora_ai_echo_cancellation_ll_extension.so",
-                "**/libagora_video_av1_encoder_extension.so",
-                "**/libagora_audio_beauty_extension.so",
-                "**/libagora_content_inspect_extension.so",
-                "**/libagora_video_quality_analyzer_extension.so",
-                "**/libagora_face_detection_extension.so",
-                "**/libagora_screen_capture_extension.so",
-            )
+    buildTypes {
+        release {
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

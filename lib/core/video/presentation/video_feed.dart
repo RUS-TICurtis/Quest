@@ -185,6 +185,7 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
                           children: [
                             if (thumbUrl != null && thumbUrl.isNotEmpty)
                               CachedNetworkImage(
+                                memCacheWidth: 720,
                                 imageUrl: thumbUrl,
                                 fit: BoxFit.cover,
                                 errorWidget: (_, _, _) => const SizedBox.shrink(),
@@ -230,6 +231,7 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
                     children: [
                       if (thumbUrl != null && thumbUrl.isNotEmpty)
                         CachedNetworkImage(
+                          memCacheWidth: 720,
                           imageUrl: thumbUrl,
                           fit: BoxFit.cover,
                           errorWidget: (_, _, _) => const SizedBox.shrink(),

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/fluent_3d_emoji.dart';
+import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 /// Long-press blurred reaction & action overlay for [ChatV2Screen].
@@ -14,7 +14,7 @@ class ChatV2ReactionOverlay {
   static Future<void> show({
     required BuildContext context,
     required ChatMessage message,
-    required bool isStarred,
+    bool isStarred = false,
     required bool canEdit,
     required bool canPin,
     required ValueChanged<String> onReact,
@@ -23,7 +23,7 @@ class ChatV2ReactionOverlay {
     required VoidCallback onCopy,
     required VoidCallback onEdit,
     required VoidCallback onPin,
-    required VoidCallback onStar,
+    VoidCallback? onStar,
     required VoidCallback onForward,
     required VoidCallback onSelect,
     required VoidCallback onDelete,
@@ -81,7 +81,7 @@ class ChatV2ReactionOverlay {
                                     horizontal: 6,
                                     vertical: 4,
                                   ),
-                                  child: Fluent3dEmoji(
+                                  child: ThemedEmoji(
                                     emoji: emoji,
                                     size: 26,
                                   ),
@@ -192,14 +192,15 @@ class ChatV2ReactionOverlay {
                                   onPin();
                                 },
                               ),
-                            _ActionRow(
-                              icon: LucideIcons.star,
-                              label: isStarred ? 'Unstar' : 'Star',
-                              onTap: () {
-                                Navigator.pop(dialogCtx);
-                                onStar();
-                              },
-                            ),
+                            if (onStar != null)
+                              _ActionRow(
+                                icon: LucideIcons.star,
+                                label: isStarred ? 'Unstar' : 'Star',
+                                onTap: () {
+                                  Navigator.pop(dialogCtx);
+                                  onStar();
+                                },
+                              ),
                             _ActionRow(
                               icon: LucideIcons.forward,
                               label: 'Forward',

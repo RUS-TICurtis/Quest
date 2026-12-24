@@ -294,6 +294,7 @@ class RoomMediaGridTab extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             CachedNetworkImage(
+              memCacheWidth: 360,
               imageUrl: item.mediaUrl!,
               fit: BoxFit.cover,
               errorWidget: (_, _, _) => Container(

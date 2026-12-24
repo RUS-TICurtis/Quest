@@ -151,6 +151,7 @@ class _StorageManagerScreenState extends ConsumerState<StorageManagerScreen> {
       appBar: AppBar(
         title: const Text('Storage & Backups'),
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(LucideIcons.arrowLeft),
           onPressed: () {
             HapticFeedback.lightImpact();

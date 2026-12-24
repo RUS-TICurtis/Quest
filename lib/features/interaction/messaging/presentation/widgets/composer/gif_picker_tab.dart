@@ -87,6 +87,7 @@ class _GifPickerTabState extends State<GifPickerTab> {
                 ),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Close',
                         icon: Icon(
                           LucideIcons.x,
                           size: 14,
@@ -145,6 +146,7 @@ class _GifPickerTabState extends State<GifPickerTab> {
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: CachedNetworkImage(
+                              memCacheWidth: 300,
                               imageUrl: item.previewUrl,
                               fit: BoxFit.cover,
                               placeholder: (_, _) => Container(

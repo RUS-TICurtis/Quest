@@ -125,6 +125,7 @@ class ReplyPreviewBanner extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Close',
             icon: Icon(LucideIcons.x, color: colors.textMuted, size: 18),
             onPressed: onCancel,
           ),
@@ -189,6 +190,7 @@ class EditPreviewBanner extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Close',
             icon: Icon(LucideIcons.x, color: colors.textMuted, size: 18),
             onPressed: onCancel,
           ),

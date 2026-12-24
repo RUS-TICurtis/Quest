@@ -15,7 +15,7 @@ class SupabaseCommunitiesRepository implements CommunitiesRepository {
   @override
   Future<List<Community>> getCommunities() async {
     try {
-      final data = await _client.from('communities').select();
+      final data = await _client.from('communities').select().limit(100);
       return (data as List<dynamic>)
           .map((json) => Community.fromJson(json as Map<String, dynamic>))
           .toList();

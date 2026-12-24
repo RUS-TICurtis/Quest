@@ -241,6 +241,7 @@ class _ForwardTargetSheetState extends ConsumerState<ForwardTargetSheet> {
                 ),
                 const Spacer(),
                 IconButton(
+                  tooltip: 'Close',
                   icon: Icon(LucideIcons.x, color: colors.textSecondary, size: 20),
                   onPressed: () => Navigator.of(context).pop(),
                 ),

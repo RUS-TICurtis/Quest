@@ -194,6 +194,7 @@ class _FullscreenImageViewerState extends ConsumerState<FullscreenImageViewer>
                   child: Hero(
                     tag: widget.heroTag ?? widget.imageUrl,
                     child: CachedNetworkImage(
+                      memCacheWidth: 1080,
                       imageUrl: widget.imageUrl,
                       fit: BoxFit.contain,
                       width: double.infinity,

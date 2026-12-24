@@ -194,6 +194,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   child: Row(
                     children: [
                       IconButton(
+                        tooltip: 'Minimize',
                         icon: Icon(LucideIcons.chevronDown, color: colors.textPrimary),
                         onPressed: () {
                           if (context.canPop()) context.pop();

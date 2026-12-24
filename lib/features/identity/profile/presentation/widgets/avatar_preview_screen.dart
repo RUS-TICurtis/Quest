@@ -143,6 +143,7 @@ class _AvatarPreviewScreenState extends ConsumerState<AvatarPreviewScreen> {
         backgroundColor: Colors.black,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(LucideIcons.arrowLeft, color: Colors.white),
           onPressed: () => Navigator.of(context).pop(),
         ),

@@ -145,7 +145,10 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      descController.dispose();
+    });
   }
 
   void _showVisibilitySheet(CreatorVideo video) {

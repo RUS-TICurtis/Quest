@@ -210,6 +210,7 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
           Container(color: Colors.black),
           if (thumbUrl != null)
             CachedNetworkImage(
+              memCacheWidth: 720,
               imageUrl: thumbUrl,
               fit: BoxFit.contain,
               errorWidget: (_, _, _) => const SizedBox.shrink(),

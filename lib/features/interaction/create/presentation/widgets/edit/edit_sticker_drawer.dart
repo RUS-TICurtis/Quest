@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/fluent_3d_emoji.dart';
+import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 
 /// Spatial Layered Depth searchable Stickers (Klipy) & Emojis sheet
@@ -237,6 +237,7 @@ class _EditStickerDrawerState extends State<EditStickerDrawer> {
                   ),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
+                          tooltip: 'Close',
                           icon: Icon(
                             LucideIcons.x,
                             color: colors.textMuted,
@@ -299,7 +300,7 @@ class _EditStickerDrawerState extends State<EditStickerDrawer> {
             widget.onStickerSelected(emoji);
           },
           child: Center(
-            child: Fluent3dEmoji(emoji: emoji, size: 30),
+            child: ThemedEmoji(emoji: emoji, size: 30),
           ),
         );
       },
@@ -346,6 +347,7 @@ class _EditStickerDrawerState extends State<EditStickerDrawer> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: CachedNetworkImage(
+              memCacheWidth: 240,
               imageUrl: url,
               fit: BoxFit.contain,
               errorWidget: (_, _, _) => Icon(

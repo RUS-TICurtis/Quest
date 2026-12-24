@@ -46,6 +46,7 @@ class NewMessageSearchBar extends StatelessWidget {
             ),
             suffixIcon: hasText
                 ? IconButton(
+                    tooltip: 'Close',
                     icon: Icon(LucideIcons.x, size: 18, color: colors.textMuted),
                     onPressed: onClear,
                   )

@@ -328,10 +328,19 @@ class ChatV2MessageBubble extends StatelessWidget {
       case MessageType.voiceNote:
         return Consumer(
           builder: (context, ref, _) {
-            final me = ref.watch(userProvider).value;
+            final me = message.isMe
+                ? ref.watch(
+                    userProvider.select(
+                      (u) => (
+                        name: u.value?.name,
+                        avatarUrl: u.value?.avatarUrl,
+                      ),
+                    ),
+                  )
+                : null;
             final resolvedName = message.isMe
-                ? ((me?.name.trim().isNotEmpty ?? false)
-                    ? me!.name.trim()
+                ? ((me?.name?.trim().isNotEmpty ?? false)
+                    ? me!.name!.trim()
                     : 'User')
                 : (message.senderName ?? thread.title);
             final resolvedAvatar = message.isMe

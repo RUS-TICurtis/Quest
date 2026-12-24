@@ -290,6 +290,7 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   IconButton(
+                    tooltip: 'Delete',
                     iconSize: 28,
                     style: IconButton.styleFrom(
                       backgroundColor: Colors.white12,

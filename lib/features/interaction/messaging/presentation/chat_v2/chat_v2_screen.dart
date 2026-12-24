@@ -10,6 +10,7 @@ import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/presentation/actions/chat_media_actions.dart';
 import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_app_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_composer.dart';
 import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_message_list.dart';
@@ -22,7 +23,6 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/compos
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/expandable_emoji_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/delete_message_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/hybrid_attachment_sheet.dart';
 
 /// Parallel v2 Hybrid WhatsApp + Telegram In-Chat Screen (`/chat-v2/:threadId`).
 class ChatV2Screen extends ConsumerStatefulWidget {
@@ -458,24 +458,50 @@ class _ChatV2ScreenState extends ConsumerState<ChatV2Screen> {
                 }
               },
               onOpenAttachmentSheet: () {
-                HybridAttachmentSheet.show(
+                ChatMediaActions(
                   context: context,
-                  onOpenCamera: () {},
-                  onPickSystemGallery: () {},
-                  onSelectCategory: (_) {},
-                  onSendMedia: (_) {},
-                );
+                  ref: ref,
+                  threadId: thread.id,
+                  onUploadingChanged: (_) {},
+                  scrollToBottom: () {
+                    if (_scrollController.hasClients) {
+                      _scrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                ).openAttachmentSheet();
               },
-              onOpenCamera: () {},
+              onOpenCamera: () {
+                ChatMediaActions(
+                  context: context,
+                  ref: ref,
+                  threadId: thread.id,
+                  onUploadingChanged: (_) {},
+                  scrollToBottom: () {},
+                ).captureFromCamera();
+              },
               onToggleMicVideoMode: ctrl.toggleVideoNoteMode,
               onStartVoiceRecording: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Recording voice note…'),
-                    behavior: SnackBarBehavior.floating,
-                    duration: Duration(seconds: 2),
-                  ),
-                );
+                if (uiState.isVideoNoteMode) {
+                  ChatMediaActions(
+                    context: context,
+                    ref: ref,
+                    threadId: thread.id,
+                    onUploadingChanged: (_) {},
+                    scrollToBottom: () {},
+                  ).recordAndSendRoundVideo();
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Recording voice note…'),
+                      behavior: SnackBarBehavior.floating,
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                }
               },
               onCancelReplyOrEdit: () {
                 ctrl.setReplyingTo(null);
@@ -501,6 +527,16 @@ class _ChatV2ScreenState extends ConsumerState<ChatV2Screen> {
                   setState(
                     () => _hasText = _composerController.text.trim().isNotEmpty,
                   );
+                },
+                onMediaSelected: (item) {
+                  ref.read(chatProvider.notifier).sendMessage(
+                        threadId: thread.id,
+                        text: '',
+                        type: item.isSticker
+                            ? MessageType.sticker
+                            : MessageType.gif,
+                        mediaUrl: item.mediaUrl,
+                      );
                 },
               ),
             ),

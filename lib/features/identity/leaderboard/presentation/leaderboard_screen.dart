@@ -39,6 +39,7 @@ class LeaderboardScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: 'Back',
                     icon: Icon(
                       LucideIcons.arrowLeft,
                       color: context.colors.textPrimary,

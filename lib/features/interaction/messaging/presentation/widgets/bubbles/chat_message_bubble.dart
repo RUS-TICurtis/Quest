@@ -351,10 +351,19 @@ class ChatMessageBubble extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Consumer(
             builder: (context, ref, _) {
-              final me = ref.watch(userProvider).value;
+              final me = msg.isMe
+                  ? ref.watch(
+                      userProvider.select(
+                        (u) => (
+                          name: u.value?.name,
+                          avatarUrl: u.value?.avatarUrl,
+                        ),
+                      ),
+                    )
+                  : null;
               final resolvedName = msg.isMe
-                  ? ((me?.name.trim().isNotEmpty ?? false)
-                      ? me!.name.trim()
+                  ? ((me?.name?.trim().isNotEmpty ?? false)
+                      ? me!.name!.trim()
                       : 'User')
                   : (msg.senderName ?? recipientName);
               final resolvedAvatar = msg.isMe

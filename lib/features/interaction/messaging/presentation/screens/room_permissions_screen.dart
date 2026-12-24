@@ -141,6 +141,7 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
           child: FlatHairlineDivider(),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () => context.pop(),
         ),

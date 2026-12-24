@@ -103,6 +103,7 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
               labelText: 'New Password',
               prefixIcon: const Icon(LucideIcons.lock),
               suffixIcon: IconButton(
+                tooltip: 'Toggle password visibility',
                 icon: Icon(_obscureNew ? LucideIcons.eyeOff : LucideIcons.eye),
                 onPressed: () => setState(() => _obscureNew = !_obscureNew),
               ),
@@ -120,6 +121,7 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
               labelText: 'Confirm New Password',
               prefixIcon: const Icon(LucideIcons.lock),
               suffixIcon: IconButton(
+                tooltip: 'Toggle password visibility',
                 icon: Icon(
                   _obscureConfirm ? LucideIcons.eyeOff : LucideIcons.eye,
                 ),

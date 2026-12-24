@@ -330,6 +330,7 @@ class _CreateMediaPickerSheetState extends State<CreateMediaPickerSheet> {
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Close',
                       icon: Icon(
                         LucideIcons.x,
                         size: 20,

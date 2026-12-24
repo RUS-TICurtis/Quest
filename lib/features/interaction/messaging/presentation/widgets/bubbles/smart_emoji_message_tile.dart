@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:quest/core/emoji/noto_emoji_service.dart';
-import 'package:quest/core/widgets/fluent_3d_emoji.dart';
+import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/domain/emoji_message_helper.dart';
@@ -70,7 +70,7 @@ class SmartEmojiMessageTile extends StatelessWidget {
                     .characters
                     .where((c) => c.trim().isNotEmpty)
                     .map(
-                      (c) => Fluent3dEmoji(
+                      (c) => ThemedEmoji(
                         emoji: c,
                         size: analysis.fontSize + 4,
                       ),
@@ -108,7 +108,7 @@ class SmartEmojiMessageTile extends StatelessWidget {
                   ),
                 ),
               )
-            : Fluent3dEmoji(
+            : ThemedEmoji(
                 emoji: text.trim(),
                 size: analysis.fontSize + 8,
               );

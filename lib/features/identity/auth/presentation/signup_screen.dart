@@ -514,6 +514,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                       color: context.colors.questBlue,
                                     ),
                                     suffixIcon: IconButton(
+                                      tooltip: 'Toggle password visibility',
                                       icon: Icon(
                                         _obscurePassword
                                             ? LucideIcons.eyeOff
@@ -578,6 +579,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                       color: context.colors.questBlue,
                                     ),
                                     suffixIcon: IconButton(
+                                      tooltip: 'Toggle password visibility',
                                       icon: Icon(
                                         _obscureConfirmPassword
                                             ? LucideIcons.eyeOff

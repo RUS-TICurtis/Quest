@@ -78,6 +78,7 @@ class _CommunitiesScreenState extends ConsumerState<CommunitiesScreen>
               ),
               actions: [
                 IconButton(
+                  tooltip: 'Search',
                   icon: Icon(LucideIcons.search, color: context.colors.textPrimary),
                   onPressed: () {
                     HapticFeedback.lightImpact();

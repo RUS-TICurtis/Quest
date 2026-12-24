@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'package:emojis/emoji.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:quest/core/emoji/fluent_3d_emoji_service.dart';
+import 'package:quest/core/emoji/emoji_style_provider.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
@@ -21,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - Live keyword search via `Emoji.byKeyword`
 /// - Long-press skin-tone selector with persisted preferences
 /// - Cursor-aware insertion & grapheme-safe backspace for [textEditingController]
-class AppEmojiPicker extends StatefulWidget {
+class AppEmojiPicker extends ConsumerStatefulWidget {
   final ValueChanged<String> onEmojiSelected;
   final ValueChanged<KlipyMediaItem>? onMediaSelected;
   final TextEditingController? textEditingController;
@@ -40,10 +41,10 @@ class AppEmojiPicker extends StatefulWidget {
   });
 
   @override
-  State<AppEmojiPicker> createState() => _AppEmojiPickerState();
+  ConsumerState<AppEmojiPicker> createState() => _AppEmojiPickerState();
 }
 
-class _AppEmojiPickerState extends State<AppEmojiPicker> {
+class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
   static const _recentPrefsKey = 'quest_recent_emojis_v1';
   static const _skinPrefsKey = 'quest_emoji_skin_tones_v1';
   static final Map<EmojiGroup, List<Emoji>> _groupCache = {};
@@ -79,7 +80,7 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
   void initState() {
     super.initState();
     _loadPreferences();
-    Fluent3dEmojiResolver.prewarmPopular();
+    EmojiCacheManager.prewarmPopular(ref.read(emojiStyleProvider));
     _searchFocusNode.addListener(_onSearchFocusChanged);
     _gridScrollController.addListener(_onGridScrolled);
   }
@@ -391,6 +392,7 @@ class _AppEmojiPickerState extends State<AppEmojiPicker> {
                         prefixIcon: Icon(LucideIcons.search, size: 16, color: colors.textMuted),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
+                                tooltip: 'Close',
                                 icon: Icon(LucideIcons.x, size: 14, color: colors.textMuted),
                                 onPressed: () {
                                   _searchController.clear();

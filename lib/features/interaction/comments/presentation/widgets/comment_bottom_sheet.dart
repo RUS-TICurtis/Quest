@@ -88,7 +88,7 @@ class _CommentBottomSheetState extends ConsumerState<CommentBottomSheet> {
 
   void _handleHashtagTap(String tag) {
     Navigator.pop(context);
-    context.push('/discover');
+    context.push('/explore/search');
   }
 
   Future<void> _submitComment() async {
@@ -263,6 +263,7 @@ class _CommentBottomSheetState extends ConsumerState<CommentBottomSheet> {
                           button: true,
                           label: 'Close comments',
                           child: IconButton(
+                            tooltip: 'Close',
                             icon: const Icon(LucideIcons.x, size: 20),
                             color: colors.textMuted,
                             onPressed: () => Navigator.pop(context),

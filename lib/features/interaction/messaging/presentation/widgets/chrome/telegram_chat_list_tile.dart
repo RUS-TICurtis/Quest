@@ -263,6 +263,7 @@ class TelegramChatListTile extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: CachedNetworkImage(
+              memCacheWidth: 160,
               imageUrl: lastMsg.mediaUrl!,
               width: 18,
               height: 18,

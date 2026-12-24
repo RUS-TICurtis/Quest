@@ -103,6 +103,7 @@ class _StickerPickerTabState extends State<StickerPickerTab> {
                 ),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Close',
                         icon: Icon(
                           LucideIcons.x,
                           size: 14,
@@ -203,6 +204,7 @@ class _StickerPickerTabState extends State<StickerPickerTab> {
                             ),
                             padding: const EdgeInsets.all(4),
                             child: CachedNetworkImage(
+                              memCacheWidth: 240,
                               imageUrl: item.previewUrl,
                               fit: BoxFit.contain,
                               placeholder: (_, _) => Center(

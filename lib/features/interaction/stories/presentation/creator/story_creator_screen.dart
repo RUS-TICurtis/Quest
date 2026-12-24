@@ -105,6 +105,7 @@ class _StoryCreatorScreenState extends ConsumerState<StoryCreatorScreen> {
         backgroundColor: context.colors.surface,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Close',
           icon: Icon(LucideIcons.x, color: context.colors.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();

@@ -46,6 +46,7 @@ class AvatarSourceModal extends StatelessWidget {
               Row(
                 children: [
                   IconButton(
+                    tooltip: 'Close',
                     icon: Icon(LucideIcons.x, color: colors.textPrimary, size: 20),
                     onPressed: () => Navigator.of(context).pop(),
                   ),

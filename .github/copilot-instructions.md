@@ -8,3 +8,8 @@ Mirrors `.agents/rules/prompt-governance.md`. Full protocol: `.agents/skills/pro
 - **Underspecified request** → ask 2–4 targeted multiple-choice questions; do not explore the codebase broadly first.
 - **Unmade architectural decision or no matching skill in `.agents/skills/`** → pause, name the gap, give a short Context Brief with options, and create `.agents/skills/<name>/SKILL.md` before implementing.
 - Otherwise proceed with lean reads, scoped `dart analyze`, and update `docs/CHANGELOG.md`.
+
+## On-Demand Role & Language Audit
+Mirrors `.agents/rules/role-language-audit-trigger.md`. Full skill: `.agents/skills/role-and-language-audit/SKILL.md`.
+- **Routine tasks:** Proceed normally; only add a brief, non-blocking note on obvious role permission conflicts or critical ambiguity.
+- **Audit call** (`"audit"`, `"/audit"`, `"role audit"`, `"check roles and language"`, `"audit this spec/feature"`): Run `.agents/skills/role-and-language-audit/SKILL.md` with flexible strictness (`[ASSUMED]` defaults for minor gaps; concise questions only for high-impact blind spots).

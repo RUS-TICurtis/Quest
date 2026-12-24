@@ -60,6 +60,7 @@ class CommunityDetailScreen extends ConsumerWidget {
               style: TextStyle(color: AppColors.textPrimary),
             ),
             leading: IconButton(
+              tooltip: 'Back',
               icon: Icon(LucideIcons.arrowLeft),
               onPressed: () {
                 HapticFeedback.lightImpact();

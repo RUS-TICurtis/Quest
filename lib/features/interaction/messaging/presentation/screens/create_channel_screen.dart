@@ -158,6 +158,7 @@ class _CreateChannelScreenState extends ConsumerState<CreateChannelScreen> {
           child: FlatHairlineDivider(),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () {
             if (_currentStep > 0) {

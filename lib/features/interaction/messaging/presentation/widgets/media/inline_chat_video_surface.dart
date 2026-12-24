@@ -115,6 +115,7 @@ class _InlineChatVideoSurfaceState extends State<InlineChatVideoSurface> {
             )
           else if (widget.thumbnailUrl != null)
             CachedNetworkImage(
+              memCacheWidth: 540,
               imageUrl: widget.thumbnailUrl!,
               fit: BoxFit.cover,
               placeholder: (_, _) => Container(color: Colors.black45),

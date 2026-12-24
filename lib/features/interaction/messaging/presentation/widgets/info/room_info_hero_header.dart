@@ -111,6 +111,7 @@ class RoomInfoHeroHeader extends StatelessWidget {
                 opacity: (1.0 - t * 1.4).clamp(0.0, 1.0),
                 child: hasImage
                     ? CachedNetworkImage(
+                        memCacheWidth: 320,
                         imageUrl: avatarUrl!,
                         fit: BoxFit.cover,
                         errorWidget: (_, _, _) => _fallbackHero(colors),

@@ -98,6 +98,7 @@ class _RoomJoinRequestsScreenState extends State<RoomJoinRequestsScreen> {
           child: FlatHairlineDivider(),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () => context.pop(),
         ),

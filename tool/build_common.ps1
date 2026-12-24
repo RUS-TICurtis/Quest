@@ -1,6 +1,66 @@
-# Shared build numbering and _iterative_development sync helpers for Quest build scripts.
+# Shared build helpers and _iterative_development sync for Quest build scripts.
 
-$script:IterativeDevDir = "C:\Users\Curtis\Desktop\_iterative_development"
+$desktopPath = [Environment]::GetFolderPath("Desktop")
+if ([string]::IsNullOrWhiteSpace($desktopPath)) {
+    $script:IterativeDevDir = Join-Path (Split-Path $PSScriptRoot -Parent) "build\iterative_dev"
+} else {
+    $script:IterativeDevDir = Join-Path $desktopPath "_iterative_development"
+}
+
+function Set-AndroidJavaHome {
+    $studioJbr = "C:\Program Files\Android\Android Studio\jbr"
+    if (Test-Path $studioJbr) {
+        $env:JAVA_HOME = $studioJbr
+        $env:PATH = "$studioJbr\bin;$env:PATH"
+    }
+}
+
+function Get-PubspecAppVersion {
+    param(
+        [string]$PubspecPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "pubspec.yaml")
+    )
+    $semVer = "1.0.0"
+    $full = "1.0.0+1"
+    if (Test-Path $PubspecPath) {
+        $match = Select-String -Path $PubspecPath -Pattern '^\s*version:\s*([^\s#]+)' | Select-Object -First 1
+        if ($match) {
+            $full = $match.Matches[0].Groups[1].Value.Trim()
+            $semVer = ($full -split '\+')[0]
+        }
+    }
+    $parts = @($semVer -split '\.')
+    while ($parts.Count -lt 3) { $parts += "0" }
+    $msiVer = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+    return @{
+        Full       = $full
+        SemVer     = $semVer
+        MsiVersion = $msiVer
+    }
+}
+
+function Test-NeedsPubGet {
+    param(
+        [switch]$DidClean = $false,
+        [string]$ProjectRoot = (Get-Location).Path
+    )
+    if ($DidClean) { return $true }
+    $buildDir = Join-Path $ProjectRoot "build"
+    $pkgConfig = Join-Path $ProjectRoot ".dart_tool\package_config.json"
+    $pubspecYaml = Join-Path $ProjectRoot "pubspec.yaml"
+    $pubspecLock = Join-Path $ProjectRoot "pubspec.lock"
+
+    if (-not (Test-Path $buildDir)) { return $true }
+    if (-not (Test-Path $pkgConfig)) { return $true }
+
+    $pkgTime = (Get-Item $pkgConfig).LastWriteTimeUtc
+    if ((Test-Path $pubspecYaml) -and (Get-Item $pubspecYaml).LastWriteTimeUtc -gt $pkgTime) {
+        return $true
+    }
+    if ((Test-Path $pubspecLock) -and (Get-Item $pubspecLock).LastWriteTimeUtc -gt $pkgTime) {
+        return $true
+    }
+    return $false
+}
 
 function Get-NextBuildNumber {
     param(
@@ -25,7 +85,6 @@ function Get-NextBuildNumber {
             $nextNum = $parsed + 1
         }
     } else {
-        # Seed only from existing artifacts belonging to this app if counter file doesn't exist yet
         $existing = Get-ChildItem -Path $TargetDir -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -like "$safeAppName-*" -or $_.Name -like "${safeAppName}_*" }
         $maxFound = 0
@@ -76,10 +135,17 @@ function Publish-IterativeBuild {
         [string[]]$SourcePaths,
         [Parameter(Mandatory = $true)]
         [string[]]$CleanupPatterns,
-        [string]$TargetDir = $script:IterativeDevDir
+        [string]$TargetDir = $script:IterativeDevDir,
+        [switch]$PruneOld = $false
     )
 
-    Remove-IterativeArtifacts -CleanupPatterns $CleanupPatterns -TargetDir $TargetDir
+    if (-not (Test-Path $TargetDir)) {
+        New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+    }
+
+    if ($PruneOld) {
+        Remove-IterativeArtifacts -CleanupPatterns $CleanupPatterns -TargetDir $TargetDir
+    }
 
     foreach ($src in $SourcePaths) {
         if (Test-Path $src) {

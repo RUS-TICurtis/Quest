@@ -84,6 +84,7 @@ class MyStatusModal extends ConsumerWidget {
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: 'Back',
                     icon: Icon(
                       LucideIcons.arrowLeft,
                       color: context.colors.textPrimary,
@@ -376,6 +377,7 @@ class MyStatusModal extends ConsumerWidget {
         story.muxPlaybackId != null &&
         story.muxPlaybackId!.isNotEmpty) {
       return CachedNetworkImage(
+        memCacheWidth: 720,
         imageUrl: 'https://image.mux.com/${story.muxPlaybackId}/thumbnail.jpg',
         fit: BoxFit.cover,
         errorWidget: (_, _, _) => Container(
@@ -389,6 +391,7 @@ class MyStatusModal extends ConsumerWidget {
       );
     } else if (hasImage) {
       return CachedNetworkImage(
+        memCacheWidth: 720,
         imageUrl: story.content!,
         fit: BoxFit.cover,
         errorWidget: (_, _, _) => Container(

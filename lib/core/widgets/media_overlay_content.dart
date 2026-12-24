@@ -2,7 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
 import 'package:quest/core/theme/app_colors.dart';
-import 'package:quest/core/widgets/fluent_3d_emoji.dart';
+import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/core/widgets/per_line_pill_painter.dart';
 
 /// Pure stateless renderer for a single [MediaOverlayItem] (caption or emoji
@@ -31,6 +31,7 @@ class MediaOverlayContent extends StatelessWidget {
           width: 116,
           height: 116,
           child: CachedNetworkImage(
+            memCacheWidth: 240,
             imageUrl: item.text,
             fit: BoxFit.contain,
             errorWidget: (_, _, _) => const Icon(
@@ -41,7 +42,7 @@ class MediaOverlayContent extends StatelessWidget {
           ),
         );
       }
-      return Fluent3dEmoji(emoji: item.text, size: 60);
+      return ThemedEmoji(emoji: item.text, size: 60);
     }
 
     switch (item.styleMode) {

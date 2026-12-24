@@ -168,6 +168,7 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: context.colors.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();

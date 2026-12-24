@@ -1,52 +1,59 @@
-param(
-    [switch]$release = $true
+﻿param(
+    [switch]$release = $true,
+    [switch]$DebugBuild = $false,
+    [switch]$Offline = $false,
+    [switch]$PruneOld = $false
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
+Set-AndroidJavaHome
 
-Write-Host "Building Flutter Split APKs..." -ForegroundColor Cyan
+$isRelease = $release -and (-not $DebugBuild)
+$modeLabel = if ($isRelease) { "release" } else { "debug" }
 
-if ($release) {
-    flutter build apk --release --split-per-abi
+Write-Host "Building Flutter Split APKs ($modeLabel)..." -ForegroundColor Cyan
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
+$flutterArgs = @("build", "apk", "--$modeLabel", "--split-per-abi")
+if ($Offline -or -not (Test-NeedsPubGet)) {
+    $flutterArgs += "--no-pub"
+    Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
 } else {
-    flutter build apk --debug --split-per-abi
+    Write-Host "Dependencies changed or build directory missing — running pub get." -ForegroundColor DarkGray
 }
 
+& flutter @flutterArgs
+$stopwatch.Stop()
+$elapsed = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
+
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Flutter build failed. Exiting." -ForegroundColor Red
+    Write-Host "Flutter build failed after ${elapsed}s. Exiting." -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
 $appName = "Quest"
 $targetDir = "build\app\outputs\flutter-apk"
-$modeLabel = if ($release) { "release" } else { "debug" }
-
-Write-Host "Build successful! Cleaning up old builds..." -ForegroundColor Cyan
-
-$oldApks = Get-ChildItem -Path $targetDir -Filter "$appName-*.apk" -ErrorAction SilentlyContinue
-foreach ($apk in $oldApks) {
-    Remove-Item $apk.FullName -Force
-    Write-Host "Deleted old build: $($apk.Name)" -ForegroundColor DarkGray
-}
-
-$buildNum = Get-NextBuildNumber
 $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-$modeLabel.apk" -ErrorAction SilentlyContinue
 
 if ($generatedApks.Count -gt 0) {
+    $buildNum = Get-NextBuildNumber
     $renamedApks = @()
+
     Write-Host "`n=======================================================" -ForegroundColor Green
-    Write-Host "SUCCESS: Split APKs renamed and ready! (Build #$buildNum)" -ForegroundColor Green
+    Write-Host "SUCCESS: Split APKs ready! (Build #$buildNum, ${elapsed}s)" -ForegroundColor Green
 
     foreach ($apk in $generatedApks) {
         $newName = ($apk.Name -replace '^app-', "$appName-") -replace '\.apk$', "-$buildNum.apk"
-        $newApkPath = "$targetDir\$newName"
+        $newApkPath = Join-Path $targetDir $newName
         Copy-Item -Path $apk.FullName -Destination $newApkPath -Force
+        $sizeMB = [math]::Round((Get-Item $newApkPath).Length / 1MB, 2)
         $renamedApks += $newApkPath
-        Write-Host "Location: $newApkPath" -ForegroundColor White
+        Write-Host "Location: $newApkPath ($sizeMB MB)" -ForegroundColor White
     }
 
-    Publish-IterativeBuild -SourcePaths $renamedApks -CleanupPatterns @("Quest-*.apk", "Quest_*.apk")
+    Publish-IterativeBuild -SourcePaths $renamedApks -CleanupPatterns @("Quest-*.apk", "Quest_*.apk") -PruneOld:$PruneOld
     Write-Host "=======================================================" -ForegroundColor Green
 } else {
-    Write-Host "Could not find any split APKs. Make sure the build succeeded." -ForegroundColor Red
+    Write-Host "Could not find any split APKs for mode '$modeLabel'. Make sure the build succeeded." -ForegroundColor Red
+    exit 1
 }

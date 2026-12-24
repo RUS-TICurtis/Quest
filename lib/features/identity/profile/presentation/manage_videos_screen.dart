@@ -35,6 +35,7 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
         backgroundColor: colors.surface,
         elevation: 0.5,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () => context.pop(),
         ),

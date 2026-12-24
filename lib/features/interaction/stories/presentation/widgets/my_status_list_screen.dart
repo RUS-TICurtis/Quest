@@ -365,6 +365,7 @@ class MyStatusListScreen extends StatelessWidget {
                                   ),
                                 ),
                                 IconButton(
+                                  tooltip: 'More options',
                                   icon: Icon(
                                     LucideIcons.ellipsisVertical,
                                     color: colors.textSecondary,
@@ -423,6 +424,7 @@ class _StatusThumbnail extends StatelessWidget {
         color: item.backgroundColor ?? colors.background,
         child: hasImage
             ? CachedNetworkImage(
+                memCacheWidth: 180,
                 imageUrl: item.thumbnailUrl!,
                 cacheManager: StoryStorageManager.boundedStoryCache,
                 fit: BoxFit.cover,

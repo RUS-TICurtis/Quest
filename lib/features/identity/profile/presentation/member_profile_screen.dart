@@ -102,6 +102,7 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
         appBar: AppBar(
           backgroundColor: colors.background,
           leading: IconButton(
+            tooltip: 'Back',
             icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
             onPressed: () {
               if (context.canPop()) {
@@ -134,6 +135,7 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
               style: TextStyle(color: colors.textPrimary),
             ),
             leading: IconButton(
+              tooltip: 'Back',
               icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
               onPressed: () {
                 HapticFeedback.lightImpact();

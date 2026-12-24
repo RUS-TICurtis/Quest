@@ -11,7 +11,7 @@ Future<void> showWindowsToast({
   required String title,
   required String body,
 }) async {
-  if (!Platform.isWindows) return;
+  if (kIsWeb || !Platform.isWindows) return;
 
   const script = r'''
 $ErrorActionPreference = 'Stop'

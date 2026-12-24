@@ -255,6 +255,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                           color: Colors.black,
                           child: Center(
                             child: CachedNetworkImage(
+                              memCacheWidth: 720,
                               imageUrl: imageUrl,
                               fit: BoxFit.contain,
                               width: double.infinity,

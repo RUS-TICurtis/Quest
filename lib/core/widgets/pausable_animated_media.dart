@@ -87,6 +87,7 @@ class _PausableAnimatedMediaState extends State<PausableAnimatedMedia> {
           TickerMode(
             enabled: _isPlaying,
             child: CachedNetworkImage(
+              memCacheWidth: 360,
               imageUrl: widget.imageUrl,
               fit: widget.fit,
               placeholder: widget.placeholder,

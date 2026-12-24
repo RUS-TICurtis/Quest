@@ -39,7 +39,7 @@ class SupabaseRadarRepository implements RadarRepository {
   @override
   Future<List<HubLocation>> getHubs() async {
     try {
-      final response = await _supabase.from('radar_nodes').select();
+      final response = await _supabase.from('radar_nodes').select().limit(100);
       final list = (response as List<dynamic>)
           .map((node) => HubLocation.fromJson(node))
           .toList();

@@ -55,6 +55,7 @@ class ExploreScreen extends ConsumerWidget {
 
             actions: [
               IconButton(
+                tooltip: 'Search',
                 icon: Icon(LucideIcons.search, color: context.colors.textPrimary),
                 onPressed: () => context.push('/explore/search'),
               ),

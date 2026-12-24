@@ -117,6 +117,7 @@ class TagPeoplePickerSheet {
                       ),
                       const SizedBox(width: 8),
                       IconButton(
+                        tooltip: 'Add',
                         style: IconButton.styleFrom(
                           backgroundColor: context.colors.questBlue,
                           foregroundColor: Colors.white,
@@ -160,6 +161,6 @@ class TagPeoplePickerSheet {
           },
         );
       },
-    );
+    ).whenComplete(textController.dispose);
   }
 }

@@ -109,15 +109,16 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
       ),
     );
 
+    final label = labelController.text.trim();
+    labelController.dispose();
+
     if (confirmed != true) return;
     try {
       await _supabase.from('chat_invite_links').insert({
         'room_id': widget.roomId,
         'creator_id': _supabase.auth.currentUser?.id,
         'invite_code': _generateCode(),
-        'label': labelController.text.trim().isEmpty
-            ? null
-            : labelController.text.trim(),
+        'label': label.isEmpty ? null : label,
         'requires_approval': requireApproval,
       });
       await _loadLinks();
@@ -162,6 +163,7 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
           child: FlatHairlineDivider(),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () => context.pop(),
         ),

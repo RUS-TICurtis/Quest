@@ -1,47 +1,54 @@
-param(
-    [switch]$release = $true
+﻿param(
+    [switch]$release = $true,
+    [switch]$DebugBuild = $false,
+    [switch]$Offline = $false,
+    [switch]$PruneOld = $false
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
+Set-AndroidJavaHome
 
-Write-Host "Building Flutter APK..." -ForegroundColor Cyan
+$isRelease = $release -and (-not $DebugBuild)
+$modeLabel = if ($isRelease) { "release" } else { "debug" }
 
-if ($release) {
-    flutter build apk --release
+Write-Host "Building Flutter Universal APK ($modeLabel)..." -ForegroundColor Cyan
+$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
+$flutterArgs = @("build", "apk", "--$modeLabel")
+if ($Offline -or -not (Test-NeedsPubGet)) {
+    $flutterArgs += "--no-pub"
+    Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
 } else {
-    flutter build apk --debug
+    Write-Host "Dependencies changed or build directory missing — running pub get." -ForegroundColor DarkGray
 }
 
+& flutter @flutterArgs
+$stopwatch.Stop()
+$elapsed = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
+
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Flutter build failed. Exiting." -ForegroundColor Red
+    Write-Host "Flutter build failed after ${elapsed}s. Exiting." -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
 $appName = "Quest"
 $targetDir = "build\app\outputs\flutter-apk"
-$modeLabel = if ($release) { "release" } else { "debug" }
 $originalApk = "$targetDir\app-$modeLabel.apk"
 
 if (Test-Path $originalApk) {
-    Write-Host "Build successful! Cleaning up old builds..." -ForegroundColor Cyan
-
-    $oldApks = Get-ChildItem -Path $targetDir -Filter "$appName-*.apk" -ErrorAction SilentlyContinue
-    foreach ($apk in $oldApks) {
-        Remove-Item $apk.FullName -Force
-        Write-Host "Deleted old build: $($apk.Name)" -ForegroundColor DarkGray
-    }
-
     $buildNum = Get-NextBuildNumber
     $newApkName = "$appName-$modeLabel-$buildNum.apk"
     $newApkPath = "$targetDir\$newApkName"
 
     Copy-Item -Path $originalApk -Destination $newApkPath -Force
-    Publish-IterativeBuild -SourcePaths @($newApkPath) -CleanupPatterns @("Quest-*.apk", "Quest_*.apk")
+    $sizeMB = [math]::Round((Get-Item $newApkPath).Length / 1MB, 2)
+    Publish-IterativeBuild -SourcePaths @($newApkPath) -CleanupPatterns @("Quest-*.apk", "Quest_*.apk") -PruneOld:$PruneOld
 
     Write-Host "`n=======================================================" -ForegroundColor Green
-    Write-Host "SUCCESS: APK renamed and ready! (Build #$buildNum)" -ForegroundColor Green
+    Write-Host "SUCCESS: Universal APK ready! (Build #$buildNum, ${elapsed}s, $sizeMB MB)" -ForegroundColor Green
     Write-Host "Location: $newApkPath" -ForegroundColor White
     Write-Host "=======================================================" -ForegroundColor Green
 } else {
-    Write-Host "Could not find the original $originalApk. Make sure the build succeeded." -ForegroundColor Red
+    Write-Host "Could not find $originalApk. Make sure the build succeeded." -ForegroundColor Red
+    exit 1
 }

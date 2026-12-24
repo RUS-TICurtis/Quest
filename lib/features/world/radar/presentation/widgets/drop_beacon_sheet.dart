@@ -264,6 +264,9 @@ class DropBeaconSheet {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      descController.dispose();
+    });
   }
 }

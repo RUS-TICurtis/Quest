@@ -401,6 +401,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                         },
                       ),
                       IconButton(
+                        tooltip: 'Close',
                         icon: const Icon(LucideIcons.x, color: Colors.white),
                         onPressed: () => Navigator.pop(context),
                       ),

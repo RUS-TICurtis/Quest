@@ -212,6 +212,7 @@ class ImageMessageBubble extends StatelessWidget {
             Hero(
               tag: 'media_$messageId',
               child: CachedNetworkImage(
+                memCacheWidth: 480,
                 imageUrl: imageUrl,
                 width: 240,
                 height: 180,

@@ -12,7 +12,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_image_viewer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_video_player.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/chat_message_context_menu.dart';
+import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_reaction_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/delete_message_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
 
@@ -115,14 +115,22 @@ class ChatMessageActions {
   }
 
   void showContextMenu(ChatMessage message, {Rect? anchorRect}) {
-    final storage = ref.read(localStorageServiceProvider);
-    ChatMessageContextMenu.show(
+    final canEdit =
+        message.isMe &&
+        (message.type == MessageType.text ||
+            message.type == MessageType.image ||
+            message.type == MessageType.video);
+    ChatV2ReactionOverlay.show(
       context: context,
-      msg: message,
-      anchorRect: anchorRect,
-      recentReactions: storage.getRecentReactionEmojis(),
-      defaultReaction: storage.getDefaultReactionEmoji(),
-      onReaction: (emoji) {
+      message: message,
+      canEdit: canEdit,
+      canPin: true,
+      onReact: (emoji) {
+        unawaited(
+          ref
+              .read(localStorageServiceProvider)
+              .addRecentReactionEmoji(emoji),
+        );
         ref
             .read(chatProvider.notifier)
             .toggleReaction(
@@ -131,32 +139,7 @@ class ChatMessageActions {
               emoji: emoji,
             );
       },
-      onSetDefaultReaction: (emoji) async {
-        await storage.setDefaultReactionEmoji(emoji);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Default quick reaction set to $emoji')),
-        );
-      },
-      onReply: () => onReply(message),
-      onEdit:
-          message.isMe &&
-              (message.type == MessageType.text ||
-                  message.type == MessageType.image ||
-                  message.type == MessageType.video)
-          ? () {
-              textController.text = message.text;
-              onEdit(message);
-              focusNode.requestFocus();
-            }
-          : null,
-      onRetry: message.isMe && message.status == MessageStatus.error
-          ? () => ref
-                .read(chatProvider.notifier)
-                .retryMessage(threadId: threadId, messageId: message.id)
-          : null,
-      onForward: () => ForwardTargetSheet.show(context, messages: [message]),
-      onMoreReactions: () {
+      onOpenEmojiPicker: () {
         showModalBottomSheet<void>(
           context: context,
           backgroundColor: context.colors.surface,
@@ -186,11 +169,18 @@ class ChatMessageActions {
           ),
         );
       },
+      onReply: () => onReply(message),
       onCopy: () {
         Clipboard.setData(ClipboardData(text: message.text));
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
+      },
+      onEdit: () {
+        if (!canEdit) return;
+        textController.text = message.text;
+        onEdit(message);
+        focusNode.requestFocus();
       },
       onPin: () {
         ref
@@ -206,6 +196,7 @@ class ChatMessageActions {
           ),
         );
       },
+      onForward: () => ForwardTargetSheet.show(context, messages: [message]),
       onSelect: () => selectMessage(message),
       onDelete: () async {
         final choice = await DeleteMessageDialog.show(

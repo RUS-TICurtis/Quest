@@ -6,7 +6,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_media_actions.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_message_actions.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_pinned_banner.dart';
+import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_pinned_banner.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/channel_read_only_footer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/chat_scroll_sync.dart';
@@ -30,6 +30,9 @@ class ChatScreenBody extends ConsumerWidget {
   final bool showEmojiPicker;
   final bool showAiSuggestions;
   final int unreadCount;
+  final int activePinnedIndex;
+  final String? highlightedMessageId;
+  final Map<String, GlobalKey>? itemKeys;
   final ScrollController scrollController;
   final TextEditingController textController;
   final FocusNode focusNode;
@@ -38,6 +41,8 @@ class ChatScreenBody extends ConsumerWidget {
   final ChatMessageActions messageActions;
   final VoidCallback onScrollToBottom;
   final VoidCallback onClearUnread;
+  final ValueChanged<String>? onJumpToMessage;
+  final ValueChanged<int>? onCyclePinned;
   final VoidCallback onToggleAiSuggestions;
   final VoidCallback onCancelReply;
   final VoidCallback onCancelEdit;
@@ -62,6 +67,9 @@ class ChatScreenBody extends ConsumerWidget {
     required this.showEmojiPicker,
     required this.showAiSuggestions,
     required this.unreadCount,
+    this.activePinnedIndex = 0,
+    this.highlightedMessageId,
+    this.itemKeys,
     required this.scrollController,
     required this.textController,
     required this.focusNode,
@@ -70,6 +78,8 @@ class ChatScreenBody extends ConsumerWidget {
     required this.messageActions,
     required this.onScrollToBottom,
     required this.onClearUnread,
+    this.onJumpToMessage,
+    this.onCyclePinned,
     required this.onToggleAiSuggestions,
     required this.onCancelReply,
     required this.onCancelEdit,
@@ -94,13 +104,26 @@ class ChatScreenBody extends ConsumerWidget {
       scrollToBottom: onScrollToBottom,
     );
 
+    final pinnedMessages = thread.messages
+        .where((m) => m.isPinned)
+        .toList(growable: false);
+    final isChannelReadOnly = thread.isChannel && !thread.canSendMessages;
+
     return TelegramWallpaper(
       isDark: isDark,
       child: Column(
         children: [
-          if (thread.pinnedMessageText != null &&
-              thread.pinnedMessageText!.isNotEmpty)
-            ChatPinnedBanner(pinnedText: thread.pinnedMessageText!),
+          ChatV2PinnedBanner(
+            pinnedMessages: pinnedMessages,
+            activeIndex: activePinnedIndex,
+            onTapJump: (m) => onJumpToMessage?.call(m.id),
+            onCycle: () => onCyclePinned?.call(pinnedMessages.length),
+            onUnpin: isChannelReadOnly
+                ? null
+                : (m) => ref
+                      .read(chatProvider.notifier)
+                      .pinMessage(threadId: threadId, messageId: m.id),
+          ),
           Expanded(
             child: Builder(
               builder: (context) {
@@ -114,6 +137,8 @@ class ChatScreenBody extends ConsumerWidget {
                       recipientName: recipientName,
                       searchQuery: searchQuery,
                       isSelectionMode: isSelectionMode,
+                      highlightedMessageId: highlightedMessageId,
+                      itemKeys: itemKeys,
                       onSendGreeting: (text) {
                         ref
                             .read(chatProvider.notifier)
@@ -121,6 +146,15 @@ class ChatScreenBody extends ConsumerWidget {
                       },
                       onReply: onReply,
                       onBubbleTap: messageActions.onBubbleTap,
+                      onDoubleTapReact: (message) {
+                        ref
+                            .read(chatProvider.notifier)
+                            .toggleReaction(
+                              threadId: threadId,
+                              messageId: message.id,
+                              emoji: '❤️',
+                            );
+                      },
                       onRetryMessage: (message) {
                         ref
                             .read(chatProvider.notifier)

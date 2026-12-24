@@ -43,6 +43,7 @@ extension _StoryViewerSheetsPart on _StoryViewerModalV2State {
                 ),
                 const Spacer(),
                 IconButton(
+                  tooltip: 'Close',
                   icon: const Icon(LucideIcons.x, color: Colors.white54, size: 18),
                   onPressed: () => Navigator.pop(sheetCtx),
                 ),
@@ -113,7 +114,7 @@ extension _StoryViewerSheetsPart on _StoryViewerModalV2State {
           ],
         ),
       ),
-    );
+    ).whenComplete(textCtrl.dispose);
   }
 
   bool _isStoryOwner(sp.StoryItem story) {

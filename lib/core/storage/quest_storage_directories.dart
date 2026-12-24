@@ -146,7 +146,7 @@ class QuestStorageDirectories {
     if (customRootOverride != null) {
       return Directory(p.join(customRootOverride!.path, 'Quest'));
     }
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       final externalMedia = await _channel.getAndroidExternalMediaDir();
       if (externalMedia != null && externalMedia.isNotEmpty) {
         return Directory(p.join(externalMedia, 'Quest'));
@@ -154,7 +154,7 @@ class QuestStorageDirectories {
       final docs = await getApplicationDocumentsDirectory();
       return Directory(p.join(docs.path, 'Quest'));
     }
-    if (Platform.isIOS) {
+    if (!kIsWeb && Platform.isIOS) {
       final docs = await getApplicationDocumentsDirectory();
       return Directory(p.join(docs.path, 'Quest'));
     }

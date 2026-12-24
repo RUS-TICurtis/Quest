@@ -1,8 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -251,13 +249,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                               _selectedRecipientName = thread.name;
                             });
                           } else {
-                            final useV2 = kDebugMode &&
-                                ref.read(chatV2EnabledProvider);
-                            context.push(
-                              useV2
-                                  ? '/connect/v2/${thread.id}'
-                                  : '/connect/${thread.id}',
-                            );
+                            context.push('/connect/${thread.id}');
                           }
                         },
                         onLongPress: () => _showThreadOptions(context, thread),
@@ -341,30 +333,6 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   );
                 },
               ),
-              if (kDebugMode) ...[
-                const SizedBox(height: 10),
-                FloatingActionButton.small(
-                  heroTag: 'chat_v2_debug_toggle',
-                  tooltip: 'Toggle Chat Engine v2',
-                  backgroundColor: ref.watch(chatV2EnabledProvider)
-                      ? context.colors.emerald
-                      : context.colors.surface,
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    ref.read(chatV2EnabledProvider.notifier).toggle();
-                  },
-                  child: Text(
-                    ref.watch(chatV2EnabledProvider) ? 'V2' : 'V1',
-                    style: TextStyle(
-                      color: ref.watch(chatV2EnabledProvider)
-                          ? Colors.white
-                          : context.colors.textPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

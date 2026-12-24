@@ -96,6 +96,7 @@ class _CortexProfileScreenState extends ConsumerState<CortexProfileScreen> {
           ),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: () {
             HapticFeedback.lightImpact();

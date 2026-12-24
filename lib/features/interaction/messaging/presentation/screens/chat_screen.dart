@@ -66,11 +66,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _hasMoreOlder = true;
   Timer? _typingDebounce;
   Timer? _draftDebounce;
+  Timer? _highlightTimer;
+  DateTime? _lastTypingBroadcast;
   bool _isTypingLocal = false;
   bool _draftHydrated = false;
   bool _isScrolledUp = false;
   int _unreadWhileScrolledUp = 0;
   int _lastKnownMessageCount = 0;
+  int _activePinnedIndex = 0;
+  String? _highlightedMessageId;
+  final Map<String, GlobalKey> _itemKeys = {};
   bool _showAiSuggestions = false;
   late final ChatNotifier _chatNotifier;
 
@@ -133,19 +138,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     if (_activeThreadId.isEmpty || _activeThreadId == 'ai_coach') return;
     final hasText = _textController.text.trim().isNotEmpty;
-    if (hasText && !_isTypingLocal) {
-      _isTypingLocal = true;
-      unawaited(_chatNotifier.setTyping(_activeThreadId, true));
-    }
-    _typingDebounce?.cancel();
+    final now = DateTime.now();
     if (hasText) {
-      _typingDebounce = Timer(const Duration(seconds: 2), () {
+      if (!_isTypingLocal ||
+          _lastTypingBroadcast == null ||
+          now.difference(_lastTypingBroadcast!) >=
+              const Duration(milliseconds: 3500)) {
+        _isTypingLocal = true;
+        _lastTypingBroadcast = now;
+        unawaited(_chatNotifier.setTyping(_activeThreadId, true));
+      }
+      _typingDebounce?.cancel();
+      _typingDebounce = Timer(const Duration(seconds: 5), () {
         if (_isTypingLocal) {
           _isTypingLocal = false;
           unawaited(_chatNotifier.setTyping(_activeThreadId, false));
         }
       });
     } else if (_isTypingLocal) {
+      _typingDebounce?.cancel();
       _isTypingLocal = false;
       unawaited(_chatNotifier.setTyping(_activeThreadId, false));
     }
@@ -183,10 +194,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  void _jumpToMessage(String messageId) {
+    _highlightTimer?.cancel();
+    setState(() => _highlightedMessageId = messageId);
+    _highlightTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _highlightedMessageId = null);
+    });
+    final targetContext = _itemKeys[messageId]?.currentContext;
+    if (targetContext != null) {
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        alignment: 0.4,
+      );
+    }
+  }
+
   @override
   void dispose() {
     _typingDebounce?.cancel();
     _draftDebounce?.cancel();
+    _highlightTimer?.cancel();
     if (_activeThreadId.isNotEmpty && _editingMessage == null) {
       unawaited(_chatNotifier.saveDraft(_activeThreadId, _textController.text));
     }
@@ -418,6 +447,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             style: TextStyle(color: colors.textPrimary, fontSize: 17),
           ),
           leading: IconButton(
+            tooltip: 'Back',
             icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
             onPressed: () => context.pop(),
           ),
@@ -506,6 +536,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         showEmojiPicker: _showEmojiPicker,
         showAiSuggestions: _showAiSuggestions,
         unreadCount: _unreadWhileScrolledUp,
+        activePinnedIndex: _activePinnedIndex,
+        highlightedMessageId: _highlightedMessageId,
+        itemKeys: _itemKeys,
         scrollController: _scrollController,
         textController: _textController,
         focusNode: _focusNode,
@@ -514,6 +547,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         messageActions: _messageActions,
         onScrollToBottom: _scrollToBottom,
         onClearUnread: () => setState(() => _unreadWhileScrolledUp = 0),
+        onJumpToMessage: _jumpToMessage,
+        onCyclePinned: (total) {
+          if (total <= 1) return;
+          setState(() => _activePinnedIndex = (_activePinnedIndex + 1) % total);
+        },
         onToggleAiSuggestions: () {
           HapticFeedback.selectionClick();
           setState(() => _showAiSuggestions = !_showAiSuggestions);

@@ -116,6 +116,7 @@ class _ChatNotificationBannerState extends State<ChatNotificationBanner> {
                 ),
               ),
               IconButton(
+                tooltip: 'Close',
                 icon: Icon(LucideIcons.x, size: 16, color: colors.textMuted),
                 onPressed: () => setState(() => _current = null),
               ),

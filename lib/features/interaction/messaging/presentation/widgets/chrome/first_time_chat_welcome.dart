@@ -100,6 +100,7 @@ class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
                 height: 96,
                 child: _stickerUrl != null
                     ? CachedNetworkImage(
+                        memCacheWidth: 240,
                         imageUrl: _stickerUrl!,
                         fit: BoxFit.contain,
                         errorWidget: (_, _, _) => _emojiFallback(colors),

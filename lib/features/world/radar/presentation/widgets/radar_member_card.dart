@@ -104,6 +104,7 @@ class RadarMemberCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: 'Close',
                 icon: const Icon(
                   LucideIcons.x,
                   color: AppColors.textPrimary54,

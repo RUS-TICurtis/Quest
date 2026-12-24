@@ -137,6 +137,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         backgroundColor: colors.surface,
         elevation: 1,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
           onPressed: onCloseSearch,
         ),
@@ -156,6 +157,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         actions: [
           if (searchQuery.isNotEmpty)
             IconButton(
+              tooltip: 'Close',
               icon: Icon(LucideIcons.x, color: colors.textSecondary),
               onPressed: () {
                 searchController.clear();
@@ -171,6 +173,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         backgroundColor: colors.surface,
         elevation: 1,
         leading: IconButton(
+          tooltip: 'Close',
           icon: Icon(LucideIcons.x, color: colors.textPrimary),
           onPressed: onCloseSelection,
         ),
@@ -184,10 +187,12 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
         actions: [
           IconButton(
+            tooltip: 'Delete',
             icon: Icon(LucideIcons.forward, color: colors.textPrimary),
             onPressed: onForwardSelected,
           ),
           IconButton(
+            tooltip: 'Delete',
             icon: const Icon(
               LucideIcons.trash2,
               color: AppColors.crimson,
@@ -226,6 +231,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
       leading: embedded
           ? null
           : IconButton(
+              tooltip: 'Back',
               padding: const EdgeInsets.only(left: 8),
               icon: Icon(LucideIcons.arrowLeft, color: colors.textPrimary),
               onPressed: () {
