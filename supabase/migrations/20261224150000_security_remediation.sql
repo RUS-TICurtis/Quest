@@ -39,9 +39,9 @@ BEGIN
   )
   WHERE e.id = v_event_id;
 
-  RETURN COALESCE(NEW, OLD);
+  RETURN NULL; -- AFTER trigger; the return value is ignored.
 END;
-$$;
+$;
 
 DROP TRIGGER IF EXISTS trg_refresh_event_attendee_count ON public.event_rsvps;
 CREATE TRIGGER trg_refresh_event_attendee_count
@@ -128,6 +128,9 @@ DECLARE
   v_uid UUID := auth.uid();
   v_amount INT;
   v_awarded INT;
+  v_current_xp INT;
+  v_current_level INT;
+  v_needed_xp INT;
 BEGIN
   IF v_uid IS NULL OR public.is_guest() THEN
     RAISE EXCEPTION 'Authenticated membership required';
@@ -179,8 +182,32 @@ BEGIN
     RETURN 0;
   END IF;
 
+  SELECT COALESCE("currentXp", 0), COALESCE("level", 1)
+    INTO v_current_xp, v_current_level
+  FROM public.profiles
+  WHERE id = v_uid
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Profile not found';
+  END IF;
+
+  v_current_xp := v_current_xp + v_amount;
+  LOOP
+    v_needed_xp := (100 * power(1.25, v_current_level - 1))::INT;
+    EXIT WHEN v_current_xp < v_needed_xp;
+    v_current_xp := v_current_xp - v_needed_xp;
+    v_current_level := v_current_level + 1;
+  END LOOP;
+  v_needed_xp := (100 * power(1.25, v_current_level - 1))::INT;
+
+  -- Coordinate with protect_profile_columns(), which permits this scoped
+  -- transaction-local flag for trusted server-side reward mutations.
+  PERFORM set_config('app.xp_update', '1', true);
   UPDATE public.profiles
-  SET "currentXp" = COALESCE("currentXp", 0) + v_amount
+  SET "currentXp" = v_current_xp,
+      "level" = v_current_level,
+      "xpToNextLevel" = v_needed_xp
   WHERE id = v_uid;
 
   RETURN v_amount;
