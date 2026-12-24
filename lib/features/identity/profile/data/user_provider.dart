@@ -548,6 +548,45 @@ class UserNotifier extends AsyncNotifier<UserState> {
     );
   }
 
+  /// Applies an XP award already committed by the server.
+  /// Unlike addXp(), this must not write XP back through the client repository.
+  Future<void> applyServerAwardLocally(int amount) async {
+    final currentState = state.value;
+    if (currentState == null || amount <= 0) return;
+
+    var newXp = currentState.currentXp + amount;
+    var currentLevel = currentState.level;
+    var needed = currentState.xpToNextLevel;
+    var leveledUp = false;
+
+    while (newXp >= needed) {
+      newXp -= needed;
+      currentLevel++;
+      needed = (needed * 1.25).toInt();
+      leveledUp = true;
+    }
+
+    final updated = currentState.copyWith(
+      currentXp: newXp,
+      level: currentLevel,
+      xpToNextLevel: needed,
+      recentlyLeveledUp: leveledUp,
+    );
+    state = AsyncData(updated);
+
+    final localStorage = ref.read(localStorageServiceProvider);
+    final currentUserId = ref.read(authProvider).user?.id;
+    await localStorage.saveProfile(
+      userId: currentUserId,
+      name: updated.name,
+      avatarUrl: updated.avatarUrl ?? '',
+      xp: updated.currentXp,
+      level: updated.level,
+      username: updated.username,
+      bio: updated.bio,
+    );
+  }
+
   Future<void> toggleQuest(String questId) async {
     final currentState = state.value;
     if (currentState == null) return;
@@ -602,7 +641,7 @@ class UserNotifier extends AsyncNotifier<UserState> {
         try {
           await _repository.joinCommunity(userId, communityId);
           final awarded = await _repository.awardXp(communityId, 'community_join');
-          if (awarded > 0) await addXp(awarded);
+          if (awarded > 0) await applyServerAwardLocally(awarded);
         } catch (e) {
           list.remove(communityId);
           state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
@@ -639,7 +678,7 @@ class UserNotifier extends AsyncNotifier<UserState> {
         try {
           await _repository.rsvpEvent(userId, eventId);
           final awarded = await _repository.awardXp(eventId, 'event_rsvp');
-          if (awarded > 0) await addXp(awarded);
+          if (awarded > 0) await applyServerAwardLocally(awarded);
         } catch (e) {
           list.remove(eventId);
           state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
