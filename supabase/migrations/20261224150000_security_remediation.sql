@@ -167,6 +167,33 @@ ON CONFLICT DO NOTHING;
 REVOKE ALL ON FUNCTION public.award_xp(UUID, INT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.award_xp(UUID, INT, TEXT) TO service_role;
 
+-- The legacy creator UPDATE policy on beacons remains useful for editing text,
+-- but must not permit forging attendee membership or reward state.
+CREATE OR REPLACE FUNCTION public.guard_beacon_security_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $
+BEGIN
+  IF auth.role() = 'authenticated' AND (
+    NEW.creator_id IS DISTINCT FROM OLD.creator_id OR
+    NEW.attendee_ids IS DISTINCT FROM OLD.attendee_ids OR
+    NEW.attendee_avatars IS DISTINCT FROM OLD.attendee_avatars OR
+    NEW.xp_reward IS DISTINCT FROM OLD.xp_reward OR
+    NEW.created_at IS DISTINCT FROM OLD.created_at
+  ) THEN
+    RAISE EXCEPTION 'Beacon ownership, attendance, and reward fields are server-managed';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_guard_beacon_security_fields ON public.beacons;
+CREATE TRIGGER trg_guard_beacon_security_fields
+  BEFORE UPDATE ON public.beacons
+  FOR EACH ROW EXECUTE FUNCTION public.guard_beacon_security_fields();
+
 CREATE OR REPLACE FUNCTION public.award_participation_xp(
   p_reference_id UUID,
   p_action TEXT
