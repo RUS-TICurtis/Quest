@@ -38,10 +38,15 @@ class FeedRepository {
             .from('video_reactions')
             .select('video_id')
             .eq('user_id', currentUserId);
+        final remoteLiked = <String>{};
         for (final r in (reactions as List<dynamic>)) {
           final vid = r['video_id']?.toString();
-          if (vid != null) likedSet.add(vid);
+          if (vid != null) remoteLiked.add(vid);
         }
+        // Authoritative server replace so unlikes on other devices sync cleanly
+        likedSet
+          ..clear()
+          ..addAll(remoteLiked);
         await _localStorage.setLikedVideoIds(likedSet);
       } catch (_) {}
     }
@@ -213,6 +218,8 @@ class FeedRepository {
 
     if (liked) {
       unawaited(_localDb.incrementLikeCount(videoId));
+    } else {
+      unawaited(_localDb.decrementLikeCount(videoId));
     }
 
     // 1. Primary path: idempotent like-video edge function with explicit action
@@ -261,8 +268,13 @@ class FeedRepository {
         !missingRemoteRecord &&
         currentUserId != null &&
         currentUserId.isNotEmpty) {
-      // Revert local preference so UI & caller can roll back cleanly
+      // Revert local preference & cached counter so UI & caller can roll back cleanly
       await _localStorage.setVideoLiked(videoId, !liked);
+      if (liked) {
+        unawaited(_localDb.decrementLikeCount(videoId));
+      } else {
+        unawaited(_localDb.incrementLikeCount(videoId));
+      }
       throw Exception('Unable to update like right now');
     }
   }

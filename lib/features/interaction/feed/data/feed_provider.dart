@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/features/interaction/feed/data/feed_repository.dart';
 import 'package:quest/features/interaction/feed/presentation/controller/feed_controller.dart';
 import 'package:quest/core/models/creator_video.dart';
@@ -47,10 +50,33 @@ final feedControllerProvider = Provider.autoDispose<FeedController>((ref) {
     onSilentPrefetch: () => doFetch(silent: true),
   );
 
-  // Register dispose callback so ValueNotifiers are released when the
-  // feedControllerProvider is invalidated or disposed (e.g., on sign-out).
+  // Subscribe to live counter updates (likes, comments, shares) on loaded feed videos.
+  final realtimeChannel = Supabase.instance.client
+      .channel('feed_video_counters')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'videos',
+        callback: (payload) {
+          if (disposed) return;
+          final rec = payload.newRecord;
+          final videoId = rec['id']?.toString();
+          if (videoId == null || videoId.isEmpty) return;
+          controller.applyRealtimeCounts(
+            videoId,
+            likeCount: (rec['like_count'] as num?)?.toInt(),
+            commentCount: (rec['comment_count'] as num?)?.toInt(),
+            shareCount: (rec['share_count'] as num?)?.toInt(),
+          );
+        },
+      )
+      .subscribe();
+
+  // Register dispose callback so ValueNotifiers & Realtime channel are released
+  // when feedControllerProvider is invalidated or disposed (e.g., on sign-out).
   ref.onDispose(() {
     disposed = true;
+    unawaited(Supabase.instance.client.removeChannel(realtimeChannel));
     controller.dispose();
   });
 

@@ -115,11 +115,22 @@ class _VoiceVideoRecorderBarState extends State<VoiceVideoRecorderBar> {
 
     if (widget.enablePlatformRecorder && _mode == NoteCaptureMode.audio) {
       final ok = await _startNativeAudioRecorder();
-      if (!ok) {
-        if (mounted) {
-          _setPhase(RecordingPhase.idle);
-          widget.onCancelRecording?.call();
+      // Guard against quick press-and-release while native recorder was starting
+      if (!mounted || _phase == RecordingPhase.idle || _isFinalizing) {
+        if (ok && _recorder != null) {
+          try {
+            final leaked = await _recorder!.stop();
+            if (!kIsWeb && leaked != null && leaked.isNotEmpty) {
+              final f = File(leaked);
+              if (await f.exists()) await f.delete();
+            }
+          } catch (_) {}
         }
+        return;
+      }
+      if (!ok) {
+        _setPhase(RecordingPhase.idle);
+        widget.onCancelRecording?.call();
         return;
       }
     }

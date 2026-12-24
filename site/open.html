@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open in Quest</title>
+  <meta name="description" content="Open this link directly in the Quest app." />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="nav">
+      <a class="brand" href="/">
+        <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
+        <span>Quest</span>
+      </a>
+      <a href="/support">Support</a>
+    </header>
+
+    <main class="hero">
+      <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
+      <h1 id="link-title">Open in Quest</h1>
+      <p id="link-desc">Tap below to open this content directly inside the Quest app.</p>
+      <div>
+        <a class="btn" id="open-app-btn" href="quest://launch/home">Open Quest App</a>
+        <a class="btn btn-secondary" href="/downloads">Get Quest</a>
+      </div>
+      <p id="invite-copy-wrap" style="display:none; margin-top:16px;">
+        <button class="btn btn-secondary" style="margin-left:0; cursor:pointer;" id="copy-code-btn" type="button">Copy Invite Code</button>
+      </p>
+    </main>
+  </div>
+
+  <footer>
+    <nav>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/delete-account">Delete Account</a>
+      <a href="/support">Support</a>
+    </nav>
+    <p>&copy; 2026 Quest.</p>
+  </footer>
+
+  <script>
+    (function () {
+      var raw = window.location.pathname.replace(/^\/+|\/+$/g, "");
+      var parts = raw.split("/");
+      var section = parts[0] || "";
+      var id = parts[1] || "";
+      var labels = {
+        experience: "Open this experience in Quest",
+        stage: "Join this live stage in Quest",
+        story: "View this story in Quest",
+        communities: "Explore this community in Quest",
+        invite: "Accept this invite in Quest"
+      };
+      var safeId = /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : "";
+      if (labels[section] && safeId) {
+        document.getElementById("link-title").textContent = labels[section];
+        var encSection = encodeURIComponent(section);
+        var encId = encodeURIComponent(safeId);
+        var isAndroid = /Android/i.test(navigator.userAgent || "");
+        var deepLink = isAndroid
+          ? "intent://launch/" + encSection + "/" + encId + "#Intent;scheme=quest;package=com.quest.quest;S.browser_fallback_url=" + encodeURIComponent("https://questrun-one.vercel.app/downloads") + ";end"
+          : "quest://launch/" + encSection + "/" + encId;
+        document.getElementById("open-app-btn").setAttribute("href", deepLink);
+        if (section === "invite" && navigator.clipboard) {
+          document.getElementById("invite-copy-wrap").style.display = "block";
+          document.getElementById("copy-code-btn").addEventListener("click", function () {
+            navigator.clipboard.writeText(safeId).then(function () {
+              document.getElementById("copy-code-btn").textContent = "Copied!";
+            });
+          });
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

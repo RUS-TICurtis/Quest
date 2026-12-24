@@ -1,0 +1,9 @@
+{
+  "queuePaused": false,
+  "autoAdvance": true,
+  "autoStartOnOpen": false,
+  "runnerMode": "ide",
+  "preferredIde": "antigravity",
+  "preferredCli": "gemini",
+  "items": []
+}

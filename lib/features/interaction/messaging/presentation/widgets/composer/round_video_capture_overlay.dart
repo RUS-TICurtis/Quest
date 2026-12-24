@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -51,7 +52,8 @@ class RoundVideoCaptureOverlay extends StatefulWidget {
       _RoundVideoCaptureOverlayState();
 }
 
-class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
+class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay>
+    with WidgetsBindingObserver {
   static const int _maxSeconds = 60;
 
   List<CameraDescription> _cameras = const [];
@@ -67,7 +69,16 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initCamera();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      unawaited(_discard());
+    }
   }
 
   Future<void> _initCamera() async {
@@ -92,7 +103,14 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
   }
 
   Future<void> _bindController(int idx) async {
-    await _controller?.dispose();
+    final old = _controller;
+    _controller = null;
+    if (mounted && _initialized) {
+      setState(() => _initialized = false);
+    } else {
+      _initialized = false;
+    }
+    await old?.dispose();
     final ctrl = CameraController(
       _cameras[idx],
       ResolutionPreset.medium,
@@ -128,10 +146,19 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
   }
 
   Future<void> _flipCamera() async {
-    if (_cameras.length < 2 || _isRecording) return;
+    if (_cameras.length < 2) return;
     HapticFeedback.selectionClick();
-    _cameraIndex = (_cameraIndex + 1) % _cameras.length;
-    setState(() => _initialized = false);
+    final nextIndex = (_cameraIndex + 1) % _cameras.length;
+    if (_isRecording && _controller != null) {
+      try {
+        await _controller!.setDescription(_cameras[nextIndex]);
+        _cameraIndex = nextIndex;
+      } catch (e) {
+        debugPrint('[RoundVideoCaptureOverlay] Mid-recording flip failed: $e');
+      }
+      return;
+    }
+    _cameraIndex = nextIndex;
     await _bindController(_cameraIndex);
   }
 
@@ -142,7 +169,11 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
     HapticFeedback.lightImpact();
     try {
       if (_controller != null && _controller!.value.isRecordingVideo) {
-        await _controller!.stopVideoRecording();
+        final file = await _controller!.stopVideoRecording();
+        if (!kIsWeb && file.path.isNotEmpty) {
+          final f = File(file.path);
+          if (await f.exists()) await f.delete();
+        }
       }
     } catch (_) {}
     if (mounted) Navigator.of(context).pop(null);
@@ -178,8 +209,11 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    _controller?.dispose();
+    final old = _controller;
+    _controller = null;
+    old?.dispose();
     super.dispose();
   }
 

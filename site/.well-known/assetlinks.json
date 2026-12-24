@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.quest.quest",
+      "sha256_cert_fingerprints": [
+        "1A:99:2B:24:C6:9D:B3:56:E2:55:92:C1:A7:91:0E:53:AD:37:4F:1E:B8:9D:09:96:14:55:85:B5:03:89:2F:31"
+      ]
+    }
+  }
+]

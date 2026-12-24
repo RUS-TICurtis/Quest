@@ -8,8 +8,7 @@ import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 
-class InAppShareSheet extends ConsumerWidget {
-  static final Set<String> _selectedTargetIds = {};
+class InAppShareSheet extends ConsumerStatefulWidget {
   final String title;
   final String subtitle;
   final String? thumbnailUrl;
@@ -60,7 +59,14 @@ class InAppShareSheet extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<InAppShareSheet> createState() => _InAppShareSheetState();
+}
+
+class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
+  final Set<String> _selectedTargetIds = {};
+
+  @override
+  Widget build(BuildContext context) {
     final chatState = ref.watch(chatProvider).value;
     final localDb = ref.read(localDatabaseProvider);
     final localRooms = localDb.allChatRooms.toList();
@@ -106,8 +112,8 @@ class InAppShareSheet extends ConsumerWidget {
             Row(
               children: [
                 AppAvatar(
-                  name: authorName ?? 'Creator',
-                  avatarUrl: authorAvatarUrl,
+                  name: widget.authorName ?? 'Creator',
+                  avatarUrl: widget.authorAvatarUrl,
                   radius: 22,
                 ),
                 const SizedBox(width: 12),
@@ -116,7 +122,7 @@ class InAppShareSheet extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        title,
+                        widget.title,
                         style: TextStyle(
                           color: context.colors.textPrimary,
                           fontWeight: FontWeight.bold,
@@ -125,9 +131,9 @@ class InAppShareSheet extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (subtitle.isNotEmpty)
+                      if (widget.subtitle.isNotEmpty)
                         Text(
-                          subtitle,
+                          widget.subtitle,
                           style: TextStyle(
                             color: context.colors.textMuted,
                             fontSize: 12,
@@ -269,9 +275,16 @@ class InAppShareSheet extends ConsumerWidget {
                               final messenger = ScaffoldMessenger.of(context);
                               final router = GoRouter.of(context);
                               final emerald = context.colors.emerald;
+                              final chatNotifier =
+                                  ref.read(chatProvider.notifier);
                               final targets = chatTargets
                                   .where((t) => selectedIds.contains(t.id))
                                   .toList();
+                              final shareUrl = widget.shareUrl;
+                              final thumbnailUrl = widget.thumbnailUrl;
+                              final title = widget.title;
+                              final subtitle = widget.subtitle;
+                              final onShared = widget.onShared;
                               selectedIds.clear();
                               Navigator.pop(context);
 
@@ -285,19 +298,17 @@ class InAppShareSheet extends ConsumerWidget {
                               }
 
                               for (final target in targets) {
-                                await ref
-                                    .read(chatProvider.notifier)
-                                    .sendMessage(
-                                      threadId: target.id,
-                                      text: '',
-                                      type: MessageType.linkPreview,
-                                      mediaUrl: thumbnailUrl,
-                                      linkTitle: title,
-                                      linkSubtitle: subtitle.isNotEmpty
-                                          ? subtitle
-                                          : 'Tap to watch in Quest',
-                                      linkTargetRoute: targetRoute,
-                                    );
+                                await chatNotifier.sendMessage(
+                                  threadId: target.id,
+                                  text: '',
+                                  type: MessageType.linkPreview,
+                                  mediaUrl: thumbnailUrl,
+                                  linkTitle: title,
+                                  linkSubtitle: subtitle.isNotEmpty
+                                      ? subtitle
+                                      : 'Tap to watch in Quest',
+                                  linkTargetRoute: targetRoute,
+                                );
                               }
                               onShared?.call();
 
@@ -349,19 +360,21 @@ class InAppShareSheet extends ConsumerWidget {
                   icon: LucideIcons.link,
                   label: 'Copy Link',
                   onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final emerald = context.colors.emerald;
+                    final shareUrl = widget.shareUrl;
+                    final onShared = widget.onShared;
                     Navigator.pop(context);
                     await Clipboard.setData(ClipboardData(text: shareUrl));
                     HapticFeedback.lightImpact();
                     onShared?.call();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: const Text('📋 Link copied to clipboard!'),
-                          backgroundColor: context.colors.emerald,
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    }
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: const Text('Link copied to clipboard'),
+                        backgroundColor: emerald,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
                   },
                 ),
                 _buildOption(
@@ -369,10 +382,12 @@ class InAppShareSheet extends ConsumerWidget {
                   icon: LucideIcons.messageCircle,
                   label: 'All Chats',
                   onTap: () {
+                    final router = GoRouter.of(context);
+                    final onShared = widget.onShared;
                     Navigator.pop(context);
                     HapticFeedback.lightImpact();
                     onShared?.call();
-                    context.push('/connect?tab=messages');
+                    router.push('/connect');
                   },
                 ),
                 _buildOption(
@@ -380,10 +395,12 @@ class InAppShareSheet extends ConsumerWidget {
                   icon: LucideIcons.users,
                   label: 'Guild Post',
                   onTap: () {
+                    final router = GoRouter.of(context);
+                    final onShared = widget.onShared;
                     Navigator.pop(context);
                     HapticFeedback.lightImpact();
                     onShared?.call();
-                    context.push('/connect?tab=communities');
+                    router.push('/guilds');
                   },
                 ),
               ],

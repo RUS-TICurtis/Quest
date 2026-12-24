@@ -18,3 +18,15 @@ Mirrors `.agents/rules/role-language-audit-trigger.md`. Full skill: `.agents/ski
 Mirrors `.agents/rules/architecture-selection-gate.md`. Full skill: `.agents/skills/universal-stack-selector/SKILL.md`.
 - **Inspect manifest first** (`pubspec.yaml`, `package.json`, `Cargo.toml`, `build.gradle`, `pyproject.toml`, `Package.swift`, etc.) or `ARCHITECTURE.md` / ADRs. If state management and local DB are already established, follow them.
 - **If undecided** for a new project/module: stop before writing application code, run `.agents/skills/universal-stack-selector/SKILL.md`, ask 3–5 concise scope questions, recommend a primary pick + lightweight alternative, wait for approval, then log the choice in `ARCHITECTURE.md` (or `.agents/project-stack.md`).
+
+## Inline Code & Bug-Fix Guard (Flutter-Lean Integrated)
+Mirrors `.agents/rules/inline-bugfix-guard.md`. Full skill: `.agents/skills/flutter-surgical-bugfix/SKILL.md`.
+- Obey `flutter-lean`: targeted line-range reads only, zero full-file rewrites, zero unapproved `flutter build`/`flutter run` on 8GB RAM, sequential CLI checks only, terse 1–3 sentence replies.
+- Read only failing stack-trace lines, target symbol, and immediate caller; apply the smallest root-cause patch (no blind `!`, empty `catch (_) {}`, or unjustified `// ignore:`).
+- Escalate multi-layer, lifecycle/race-condition, or failed-after-1-attempt bugs to `.agents/skills/flutter-surgical-bugfix/SKILL.md` (with a 2-strike token cap).
+
+## Coding Agent Prompt Queue & Sequence Guard (IDE + CLI)
+Mirrors `.agents/rules/agent-prompt-queue-guard.md`. Full skill: `.agents/skills/agent-task-sequencer/SKILL.md`.
+- Maintain `.agents/queue.json` as the single shared queue across Antigravity IDE, Antigravity 2.0, VS Code, and CLI agents.
+- Checkpoint atomically (`in_progress` before edits, `completed` with summary + files after scoped verification passes) so rate limits, quota resets, and account switches resume cleanly.
+- Respect `scheduledAfter` timestamps; use `.agents/scripts/wake_ide_queue.ps1` for closed-IDE scheduled wake-up or headless CLI execution.

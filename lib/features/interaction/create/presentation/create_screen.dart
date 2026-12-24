@@ -54,15 +54,18 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final CameraController? cameraController = _cameraController;
-    if (cameraController == null || !cameraController.value.isInitialized) {
-      return;
-    }
-    if (state == AppLifecycleState.inactive) {
-      cameraController.dispose();
-      _isCameraInitialized = false;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      if (_cameraController != null || _isCameraInitialized) {
+        _disposeCamera();
+        if (mounted) setState(() {});
+      }
     } else if (state == AppLifecycleState.resumed) {
-      _initCameraWithIndex(_selectedCameraIndex);
+      if (_selectedOptionIndex != 0 &&
+          !_isCameraInitialized &&
+          !_isInitializingCamera) {
+        _initCameraWithIndex(_selectedCameraIndex);
+      }
     }
   }
 
@@ -84,6 +87,7 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   List<CameraDescription>? _cameras;
   int _selectedCameraIndex = 0;
   bool _isCameraInitialized = false;
+  bool _isInitializingCamera = false;
   bool _isRecording = false;
   String? _cameraErrorMessage;
 

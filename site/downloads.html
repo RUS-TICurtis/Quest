@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Downloads — Quest</title>
+  <meta name="description" content="Download Quest for Android, iOS (sideload), Windows, and Linux." />
+  <meta property="og:title" content="Download Quest" />
+  <meta property="og:description" content="Get the latest Quest builds for Android, iOS, Windows, and Linux." />
+  <meta property="og:image" content="https://questrun-one.vercel.app/assets/quest_logo_transparent.png" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="nav">
+      <a class="brand" href="/">
+        <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
+        <span>Quest</span>
+      </a>
+      <a href="/support">Support</a>
+    </header>
+
+    <main class="card">
+      <h1>Download Quest</h1>
+      <p class="meta" id="release-meta">Fetching latest release from GitHub…</p>
+
+      <div id="downloads-grid">
+        <p><a class="btn" id="android-arm64" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-arm64.apk" rel="noopener noreferrer">Android (ARM64 APK)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="android-uni" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-universal.apk" rel="noopener noreferrer">Android (Universal APK)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="ios-ipa" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-ios-unsigned.ipa" rel="noopener noreferrer">iOS (Unsigned .ipa)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="windows-zip" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-windows-x64.zip" rel="noopener noreferrer">Windows (Portable .zip)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="linux-tar" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-linux-x64.tar.gz" rel="noopener noreferrer">Linux (x64 .tar.gz)</a></p>
+      </div>
+
+      <h2>Verify Checksums</h2>
+      <p>Each release includes a <a href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/SHA256SUMS.txt" rel="noopener noreferrer">SHA256SUMS.txt</a> file so you can verify download integrity before installing.</p>
+
+      <h2>iOS Sideload Instructions (Unsigned .ipa)</h2>
+      <ol style="padding-left: 20px; color: var(--text-secondary);">
+        <li style="margin-bottom: 6px;">Download <strong>Quest-ios-unsigned.ipa</strong> above.</li>
+        <li style="margin-bottom: 6px;">Open <strong>Sideloadly</strong> or <strong>AltStore</strong> on your computer with your iPhone connected.</li>
+        <li style="margin-bottom: 6px;">Sign with your free Apple ID and install (re-sign every 7 days on free accounts).</li>
+      </ol>
+
+      <h2>Release Notes</h2>
+      <p id="release-notes">View all builds and notes on <a href="https://github.com/RUS-TICurtis/Quest/releases" rel="noopener noreferrer">GitHub Releases</a>.</p>
+    </main>
+  </div>
+
+  <footer>
+    <nav>
+      <a href="/downloads">Downloads</a>
+      <a href="/guidelines">Guidelines</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/delete-account">Delete Account</a>
+      <a href="/support">Support</a>
+    </nav>
+    <p>&copy; 2026 Quest.</p>
+  </footer>
+
+  <script>
+    (function () {
+      var repo = "RUS-TICurtis/Quest";
+      fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" }
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          var meta = document.getElementById("release-meta");
+          if (!data || !data.tag_name) {
+            meta.textContent = "Direct links point to the latest public GitHub Release.";
+            return;
+          }
+          meta.textContent = "Latest release: " + data.tag_name;
+          if (data.body) {
+            var notes = document.getElementById("release-notes");
+            notes.textContent = data.body.slice(0, 400) + (data.body.length > 400 ? "…" : "");
+          }
+          var map = {
+            "Quest-android-arm64.apk": "android-arm64",
+            "Quest-android-universal.apk": "android-uni",
+            "Quest-ios-unsigned.ipa": "ios-ipa",
+            "Quest-windows-x64.zip": "windows-zip",
+            "Quest-linux-x64.tar.gz": "linux-tar"
+          };
+          (data.assets || []).forEach(function (asset) {
+            var id = map[asset.name];
+            var el = id ? document.getElementById(id) : null;
+            if (el && asset.browser_download_url && /^https:\/\/github\.com\//.test(asset.browser_download_url)) {
+              el.setAttribute("href", asset.browser_download_url);
+              var mb = (asset.size / (1024 * 1024)).toFixed(1);
+              el.textContent = el.textContent + " (" + mb + " MB)";
+            }
+          });
+        })
+        .catch(function () {
+          document.getElementById("release-meta").textContent =
+            "Direct links point to the latest public GitHub Release.";
+        });
+    })();
+  </script>
+</body>
+</html>

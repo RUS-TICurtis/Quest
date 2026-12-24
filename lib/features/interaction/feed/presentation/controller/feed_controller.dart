@@ -78,19 +78,19 @@ class FeedController {
   }
 
   void insertVideoTop(CreatorVideo video) {
+    if (_disposed) return;
     videos.value = [video, ...videos.value];
-    // If the feed was empty, or if we want to ensure the newly added video plays immediately,
-    // we can reset the currentIndex, but usually the user will just pull to refresh or
-    // PageView will maintain index 0 if they are at the top.
   }
 
   void appendVideos(List<CreatorVideo> moreVideos) {
+    if (_disposed) return;
     videos.value = [...videos.value, ...moreVideos];
     _isFetchingMore = false;
     isLoadingMore.value = false;
   }
 
   void toggleLike(String videoId) {
+    if (_disposed) return;
     final list = List<CreatorVideo>.from(videos.value);
     final idx = list.indexWhere((v) => v.id == videoId);
     if (idx == -1) return;
@@ -140,6 +140,7 @@ class FeedController {
       applyCommentCountDelta(videoId, -1);
 
   void incrementShareCount(String videoId) {
+    if (_disposed) return;
     final list = List<CreatorVideo>.from(videos.value);
     final idx = list.indexWhere((v) => v.id == videoId);
     if (idx == -1) return;
@@ -151,7 +152,37 @@ class FeedController {
     videos.value = list;
   }
 
+  /// Syncs live counter updates pushed via Supabase Realtime for a loaded video.
+  void applyRealtimeCounts(
+    String videoId, {
+    int? likeCount,
+    int? commentCount,
+    int? shareCount,
+  }) {
+    if (_disposed) return;
+    final list = List<CreatorVideo>.from(videos.value);
+    final idx = list.indexWhere((v) => v.id == videoId);
+    if (idx == -1) return;
+
+    final video = list[idx];
+    final nextLike = likeCount ?? video.likeCount;
+    final nextComment = commentCount ?? video.commentCount;
+    final nextShare = shareCount ?? video.shareCount;
+    if (nextLike == video.likeCount &&
+        nextComment == video.commentCount &&
+        nextShare == video.shareCount) {
+      return;
+    }
+    list[idx] = video.copyWith(
+      likeCount: nextLike,
+      commentCount: nextComment,
+      shareCount: nextShare,
+    );
+    videos.value = list;
+  }
+
   void onPageChanged(int index) {
+    if (_disposed) return;
     if (currentIndex.value == index) return;
     currentIndex.value = index;
 
@@ -186,6 +217,7 @@ class FeedController {
   /// Called by the feed screen after fetchMore/prefetch completes so the gate
   /// is released and further pagination can trigger.
   void onFetchComplete() {
+    if (_disposed) return;
     _isFetchingMore = false;
     isLoadingMore.value = false;
   }

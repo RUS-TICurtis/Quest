@@ -25,6 +25,7 @@ class AppLauncherService {
   };
 
   bool _initialized = false;
+  GoRouter? _router;
   int? _lastSyncedUnread;
   StreamSubscription<Uri?>? _widgetClickSub;
   final QuickActions _quickActions = const QuickActions();
@@ -32,11 +33,13 @@ class AppLauncherService {
   bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   void initialize(GoRouter router) {
+    _router = router;
     if (_initialized || !_isMobile) return;
     _initialized = true;
 
     _quickActions.initialize((shortcutType) {
-      _handleAction(router, shortcutType);
+      final activeRouter = _router;
+      if (activeRouter != null) _handleAction(activeRouter, shortcutType);
     });
     unawaited(
       _quickActions.setShortcutItems(const <ShortcutItem>[
@@ -44,20 +47,28 @@ class AppLauncherService {
         ShortcutItem(type: 'new_story', localizedTitle: 'Story / Camera'),
         ShortcutItem(type: 'cortex_ai', localizedTitle: 'Cortex AI'),
         ShortcutItem(type: 'radar', localizedTitle: 'Radar'),
-      ]),
+      ]).catchError((Object error) {
+        debugPrint('[AppLauncherService] setShortcutItems failed: $error');
+      }),
     );
 
     // Handle home-screen widget cold launch & warm taps
     unawaited(
       HomeWidget.initiallyLaunchedFromHomeWidget().then((uri) {
-        if (uri != null) _handleWidgetUri(router, uri);
+        final activeRouter = _router;
+        if (uri != null && activeRouter != null) {
+          _handleWidgetUri(activeRouter, uri);
+        }
       }).catchError((Object error) {
         debugPrint('[AppLauncherService] Initial widget URI error: $error');
       }),
     );
     _widgetClickSub = HomeWidget.widgetClicked.listen(
       (uri) {
-        if (uri != null) _handleWidgetUri(router, uri);
+        final activeRouter = _router;
+        if (uri != null && activeRouter != null) {
+          _handleWidgetUri(activeRouter, uri);
+        }
       },
       onError: (Object error) {
         debugPrint('[AppLauncherService] Widget click stream error: $error');
@@ -76,12 +87,45 @@ class AppLauncherService {
     }
   }
 
+  static final RegExp _safeIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
   void _handleWidgetUri(GoRouter router, Uri uri) {
-    // Expected format: quest://launch/<action>
-    final action = uri.pathSegments.isNotEmpty
-        ? uri.pathSegments.first
-        : uri.host;
-    _handleAction(router, action);
+    // Supports:
+    // - quest://launch/<action>
+    // - quest://launch/<section>/<id>
+    // - https://(qwst.run|questrun-one.vercel.app)/<section>/<id>
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) {
+      _handleAction(router, uri.host);
+      return;
+    }
+    final section = segments.first;
+    final id = segments.length > 1 ? segments[1] : null;
+    if (id != null && _safeIdPattern.hasMatch(id)) {
+      switch (section) {
+        case 'stage':
+          router.go('/stage/$id');
+          return;
+        case 'communities':
+          router.go('/communities/$id');
+          return;
+        case 'events':
+          router.go('/events/$id');
+          return;
+        case 'profile':
+        case 'u':
+          router.go('/profile/$id');
+          return;
+        case 'experience':
+          router.go('/feed');
+          return;
+        case 'story':
+        case 'invite':
+          router.go('/connect');
+          return;
+      }
+    }
+    _handleAction(router, section);
   }
 
   void _handleAction(GoRouter router, String action) {

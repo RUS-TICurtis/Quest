@@ -56,6 +56,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="quest" android:host="launch" />
             </intent-filter>
+            <!-- Android App Links (verified via site/.well-known/assetlinks.json) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="qwst.run" />
+                <data android:scheme="https" android:host="questrun-one.vercel.app" />
+            </intent-filter>
         </activity>
         <receiver
             android:name=".QuestQuickLauncherWidget"

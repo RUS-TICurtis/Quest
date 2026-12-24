@@ -440,6 +440,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) => '/connect/${state.pathParameters['id']}',
       ),
       GoRoute(
+        path: '/experience/:id',
+        redirect: (context, state) => '/feed',
+      ),
+      GoRoute(
+        path: '/story/:id',
+        redirect: (context, state) => '/connect',
+      ),
+      GoRoute(
+        path: '/invite/:code',
+        redirect: (context, state) => '/connect',
+      ),
+      GoRoute(
+        path: '/u/:id',
+        redirect: (context, state) =>
+            '/profile/${state.pathParameters['id'] ?? ''}',
+      ),
+      GoRoute(
         path: '/communities',
         name: 'communities',
         redirect: (context, state) => '/connect?tab=communities',

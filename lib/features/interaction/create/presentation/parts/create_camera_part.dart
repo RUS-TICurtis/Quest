@@ -32,6 +32,9 @@ extension _CreateCameraPart on _CreateScreenState {
     int cameraIndex, {
     bool forcePrompt = false,
   }) async {
+    if (_isInitializingCamera) return;
+    _isInitializingCamera = true;
+    try {
     if (DesktopPermissionHelper.isDesktop) {
       final granted = await DesktopPermissionHelper.requestPermission(
         context,
@@ -71,8 +74,15 @@ extension _CreateCameraPart on _CreateScreenState {
       final targetIndex = (cameraIndex < _cameras!.length) ? cameraIndex : 0;
       _selectedCameraIndex = targetIndex;
 
-      // Dispose existing controller if reinitializing
-      await _cameraController?.dispose();
+      // Detach & mark uninitialized BEFORE disposing so CameraPreview never paints a disposed controller
+      final oldController = _cameraController;
+      _cameraController = null;
+      if (_isCameraInitialized && mounted) {
+        _updateState(() => _isCameraInitialized = false);
+      } else {
+        _isCameraInitialized = false;
+      }
+      await oldController?.dispose();
 
       CameraController? controller;
       try {
@@ -150,6 +160,9 @@ extension _CreateCameraPart on _CreateScreenState {
         _isCameraInitialized = false;
         _cameraErrorMessage = 'Unable to initialize camera ($e).';
       });
+    }
+    } finally {
+      _isInitializingCamera = false;
     }
   }
 
@@ -291,9 +304,22 @@ extension _CreateCameraPart on _CreateScreenState {
     _focusTimer = null;
     _zoomBadgeTimer?.cancel();
     _zoomBadgeTimer = null;
-    _cameraController?.dispose();
+    final old = _cameraController;
     _cameraController = null;
     _isCameraInitialized = false;
+    _isRecording = false;
+    if (old != null) {
+      unawaited(() async {
+        try {
+          if (old.value.isRecordingVideo) {
+            await old.stopVideoRecording();
+          }
+        } catch (_) {}
+        try {
+          await old.dispose();
+        } catch (_) {}
+      }());
+    }
   }
 
   Future<void> _pickFromGallery() async {

@@ -277,6 +277,15 @@ class LocalDatabaseService {
     }
   }
 
+  Future<void> decrementLikeCount(String videoId) async {
+    final cached = _feedVideosCache[videoId];
+    if (cached != null) {
+      cached.likeCount = cached.likeCount > 0 ? cached.likeCount - 1 : 0;
+      await (db.update(db.feedVideos)..where((t) => t.videoId.equals(videoId)))
+          .write(FeedVideosCompanion(likeCount: Value(cached.likeCount)));
+    }
+  }
+
   Future<void> clearFeedVideoCache() async {
     _feedVideosCache.clear();
     await db.delete(db.feedVideos).go();
