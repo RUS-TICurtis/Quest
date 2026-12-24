@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, fix/startup-reliability]
+    branches: [main, fix/startup-reliability, security/rls-xp-remediation]
   workflow_dispatch:
 
 permissions:
