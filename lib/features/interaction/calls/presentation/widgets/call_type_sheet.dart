@@ -44,7 +44,7 @@ class CallTypeSheet extends StatelessWidget {
                 style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Crystal-clear Agora audio',
+                'Crystal-clear voice',
                 style: TextStyle(color: colors.textSecondary, fontSize: 12),
               ),
               onTap: () {

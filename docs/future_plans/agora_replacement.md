@@ -41,3 +41,47 @@ If you share a bit more about your setup, I can narrow this down to a specific p
 • Use case (1:1 voice/video calls, group rooms, or interactive live streaming)
 • Backend stack (e.g., Supabase, Firebase, Node.js, or custom server for token generation)
 • Priority (lowest cost at scale vs. fastest prebuilt UI setup)
+
+
+
+For the smallest possible app size, flutter_webrtc paired with LiveKit (livekit_client) or a self-hosted SFU (like mediasoup) is the lightest production-ready option, adding roughly 10–14 MB per CPU architecture, compared to 30–45+ MB per architecture for full proprietary engines like Agora or ZEGOCLOUD.
+However, before ripping out Agora, make sure the bloat isn't coming from fat APK packaging or unused native extensions, which routinely inflate any RTC SDK by 3x.
+
+1. Why RTC SDKs Bloat Flutter Apps (Check This First)
+
+• Fat APKs bundle 3+ CPU architectures. By default, flutter build apk --release packs arm64-v8a, armeabi-v7a, and x86_64 into one file. Because native C++ WebRTC/RTC .so binaries are huge, a 13 MB library immediately becomes 40–60 MB in a universal APK.
+	• Fix: Always measure real user download size using flutter build apk --split-per-abi or flutter build appbundle. [1] (https://github.com/flutter-webrtc/flutter-webrtc/issues/535), [2] (https://medium.com/@farhansadikgalib/flutter-app-size-optimization-how-to-reduce-apk-and-ipa-size-by-ai-c16c07b26272), [3] (https://www.appsonair.com/blogs/reducing-flutter-app-size-effectively)
+• Proprietary SDKs bundle extra C++ plugins. Agora ships optional native extensions by default—such as FFmpeg (libagora_ffmpeg_extension.so), AI noise suppression, beauty filters, and screen-sharing binaries—even if you only make basic voice or video calls. [1] (https://docs.agora.io/en/realtime-media/rtc/build/optimize-and-operate/app-size-optimization)
+
+2. App Size Comparison (Per Architecture / arm64-v8a)
+
+
+SDK / Stack	Typical Size Added (arm64-v8a)	Why It's This Size
+Pure flutter_webrtc (with mediasoup / custom)	~10–12 MB	Bundles only Google's core libjingle_peerconnection_so.so with zero extra vendor wrappers.
+LiveKit (livekit_client)	~12–15 MB	Built directly on top of flutter_webrtc; adds only lightweight Dart signaling/room logic.
+100ms (hmssdk_flutter Core)	~15 MB	Modular native WebRTC build; keeps virtual background (~15 MB extra) as a separate optional package.
+Stream Video (stream_video_flutter)	~15–20 MB	Built on WebRTC, though prebuilt UI dependencies add a few megabytes on top of core WebRTC.
+Agora (agora_rtc_engine)	~25–43 MB (untrimmed)	Custom C++ media engine + bundled .so extensions (FFmpeg, beauty, denoising, etc.).
+ZEGOCLOUD (zego_express_engine)	~25–40+ MB	Similar to Agora; proprietary C++ engine + heavy UIKit/signaling plugin layers if using prebuilt kits.
+
+2. App Size Comparison (Per Architecture / arm64-v8a)Export to Sheets
+
+3. How to Pick for the Smallest App Size
+
+• Avoid proprietary C++ engines: Proprietary SDKs (Agora, ZEGOCLOUD, Tencent TRTC) ship their own custom media engines, codecs, and effects pipelines, which always weigh more than standard WebRTC.
+• Choose a thin wrapper over flutter_webrtc: SDKs like LiveKit or 100ms Core reuse standard WebRTC binaries (libwebrtc) without stacking proprietary C++ media libraries on top. [1] (https://pub.dev/packages/livekit_client), [2] (https://github.com/flutter-webrtc/flutter-webrtc/issues/535), [3] (https://www.100ms.live/docs/flutter/v2/how-to-guides/install-the-sdk/size)
+• Skip Prebuilt UI Kits: Packages like agora_uikit or zego_uikit_prebuilt_call pull in extra icons, Lottie animations, and signaling plugins. Building a simple custom call screen in Flutter keeps Dart/asset overhead near zero. [1] (https://stackoverflow.com/questions/76865076/how-to-reduce-flutter-app-apk-size-when-using-agora-rtc-engine-and-agora-uikit), [2] (https://medium.com/@ambikadulal16/zegocloud-sdk-in-my-flutter-app-for-real-time-video-call-and-voice-call-features-e3900b315ed8)
+• Strip unused native .so files (if staying on Agora): Per the Agora App Size Optimization Docs, you can exclude unused *extension.so libraries (like FFmpeg and beauty filters) via Gradle or packagingOptions in build.gradle to cut Agora's footprint roughly in half. [1] (https://github.com/AgoraIO-Extensions/Agora-Flutter-SDK/issues/340), [2] (https://docs.agora.io/en/realtime-media/rtc/build/optimize-and-operate/app-size-optimization)
+
+My Recommendation
+
+If you want to switch SDKs to keep your app as lean as possible without building a WebRTC backend from scratch, go with livekit_client. You get standard WebRTC binary sizes (~12–14 MB on arm64-v8a), full control over a lightweight custom Flutter UI, and no bundled FFmpeg/filter bloat. [1] (https://pub.dev/packages/livekit_client)
+If you'd like to pinpoint what's eating your space right now, share:
+• Your current APK/AAB size (and whether you built with --split-per-abi)
+• Whether you need audio-only, 1:1 video, or group video
+I can give you exact build.gradle stripping rules or a minimal livekit_client setup.
+
+
+
+
+Soo- We go with livekit

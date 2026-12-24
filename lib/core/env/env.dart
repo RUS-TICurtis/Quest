@@ -18,7 +18,7 @@ class Env {
     'CLOUDINARY_API_SECRET',
     'IMAGEKIT_PRIVATE_KEY',
     'GEMINI_API_KEY',
-    'AGORA_APP_CERTIFICATE',
+    'LIVEKIT_API_SECRET',
   ];
 
   static Future<void> init() async {
@@ -82,13 +82,13 @@ class Env {
           ? const String.fromEnvironment('KLIPY_API_KEY')
           : (dotenv.env['KLIPY_API_KEY'] ?? '');
 
-  static String get agoraAppId =>
-      const String.fromEnvironment('AGORA_APP_ID', defaultValue: '').isNotEmpty
-          ? const String.fromEnvironment('AGORA_APP_ID')
-          : (dotenv.env['AGORA_APP_ID'] ?? '');
+  static String get livekitUrl =>
+      const String.fromEnvironment('LIVEKIT_URL', defaultValue: '').isNotEmpty
+          ? const String.fromEnvironment('LIVEKIT_URL')
+          : (dotenv.env['LIVEKIT_URL'] ?? '');
 
-  static String get agoraTempToken =>
-      const String.fromEnvironment('AGORA_TEMP_TOKEN', defaultValue: '').isNotEmpty
-          ? const String.fromEnvironment('AGORA_TEMP_TOKEN')
-          : (dotenv.env['AGORA_TEMP_TOKEN'] ?? '');
+  static String get livekitFallbackUrl =>
+      const String.fromEnvironment('LIVEKIT_FALLBACK_URL', defaultValue: '').isNotEmpty
+          ? const String.fromEnvironment('LIVEKIT_FALLBACK_URL')
+          : (dotenv.env['LIVEKIT_FALLBACK_URL'] ?? '');
 }

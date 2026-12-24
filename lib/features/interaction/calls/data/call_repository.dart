@@ -254,35 +254,38 @@ class SupabaseCallRepository implements CallRepository {
             (data['channel_id'] as String? ?? '').isNotEmpty
                 ? data['channel_id'] as String
                 : fallbackChannel;
-        final appId = (data['app_id'] as String? ?? '').isNotEmpty
-            ? data['app_id'] as String
-            : Env.agoraAppId;
-        final uid = (data['uid'] as num?)?.toInt() ?? 0;
+        final url = (data['url'] as String? ?? '').isNotEmpty
+            ? data['url'] as String
+            : Env.livekitUrl;
+        final fallbackUrl = (data['fallback_url'] as String? ?? '').isNotEmpty
+            ? data['fallback_url'] as String
+            : Env.livekitFallbackUrl;
 
-        if (appId.isNotEmpty) {
+        if (token.isNotEmpty && url.isNotEmpty) {
           return RtcCallCredentials(
-            token: token.isNotEmpty ? token : Env.agoraTempToken,
+            token: token,
             channelId: resolvedChannel,
-            appId: appId,
-            uid: uid,
+            url: url,
+            fallbackUrl: fallbackUrl,
           );
         }
       }
     } catch (_) {
-      // Fallback to client Env.agoraAppId when edge token function is absent
+      // Fallback to client Env.livekitUrl when edge token function is unavailable
     }
 
-    final fallbackAppId = Env.agoraAppId;
-    if (fallbackAppId.isEmpty) {
-      throw Exception('Missing AGORA_APP_ID in .env and server credentials');
+    final fallbackUrl = Env.livekitUrl.isNotEmpty
+        ? Env.livekitUrl
+        : Env.livekitFallbackUrl;
+    if (fallbackUrl.isEmpty) {
+      throw Exception('Missing LIVEKIT_URL in .env and server credentials');
     }
 
-    final uid = (_supabase.auth.currentUser?.id.hashCode ?? 0).abs() & 0x7fffffff;
     return RtcCallCredentials(
-      token: Env.agoraTempToken,
+      token: '',
       channelId: fallbackChannel,
-      appId: fallbackAppId,
-      uid: uid,
+      url: fallbackUrl,
+      fallbackUrl: Env.livekitFallbackUrl,
     );
   }
 

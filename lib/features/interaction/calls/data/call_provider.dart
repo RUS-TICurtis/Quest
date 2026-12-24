@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
@@ -48,7 +48,7 @@ final callPermissionCheckerProvider =
 });
 
 final callRtcGatewayProvider = Provider<CallRtcGateway Function()>((ref) {
-  return () => AgoraCallRtcGateway();
+  return () => LiveKitCallRtcGateway();
 });
 
 class CallController extends Notifier<ActiveCallState> {
@@ -388,19 +388,19 @@ class CallController extends Notifier<ActiveCallState> {
 
   Future<void> toggleMute() async {
     final next = !state.isMuted;
-    await _rtcGateway?.muteLocalAudioStream(next);
+    await _rtcGateway?.setMicrophoneEnabled(!next);
     state = state.copyWith(isMuted: next);
   }
 
   Future<void> toggleSpeaker() async {
     final next = !state.isSpeakerOn;
-    await _rtcGateway?.setEnableSpeakerphone(next);
+    await _rtcGateway?.setSpeakerphoneOn(next);
     state = state.copyWith(isSpeakerOn: next);
   }
 
   Future<void> toggleCamera() async {
     final next = !state.isLocalVideoEnabled;
-    await _rtcGateway?.enableLocalVideo(next);
+    await _rtcGateway?.setCameraEnabled(next);
     state = state.copyWith(isLocalVideoEnabled: next);
   }
 
@@ -482,8 +482,8 @@ class CallController extends Notifier<ActiveCallState> {
       session: terminalSession,
       isConnecting: false,
       isConnected: false,
-      clearEngine: true,
-      clearRemoteUid: true,
+      clearRoom: true,
+      clearRemoteParticipantId: true,
       lastDiscardReason: reason,
       awaitingPostCallRating: needRating,
     );
@@ -815,115 +815,6 @@ class CallController extends Notifier<ActiveCallState> {
 
       await _releaseGateway();
       final gateway = ref.read(callRtcGatewayProvider)();
-      await gateway.initialize(
-        appId: creds.appId,
-        eventHandler: RtcEngineEventHandler(
-          onJoinChannelSuccess: (connection, elapsed) {
-            if (_disposed) return;
-            _debugCollector?.markRtcLocalJoined(connection.localUid ?? creds.uid);
-            state = state.copyWith(isConnecting: false, isConnected: true);
-            if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-              unawaited(() async {
-                try {
-                  await _rtcGateway?.setEnableSpeakerphone(state.isSpeakerOn);
-                } catch (e) {
-                  debugPrint('[CallController] setEnableSpeakerphone notice: $e');
-                }
-              }());
-            }
-          },
-          onUserJoined: (connection, remoteUid, elapsed) {
-            if (_disposed) return;
-            _connectedAt ??= DateTime.now();
-            _debugCollector?.markRtcRemoteJoined(remoteUid);
-            state = state.copyWith(
-              remoteUid: remoteUid,
-              isRemoteVideoEnabled: isVideo,
-            );
-          },
-          onUserOffline: (connection, remoteUid, reason) {
-            if (_disposed) return;
-            state = state.copyWith(
-              clearRemoteUid: true,
-              isRemoteVideoEnabled: false,
-            );
-            if (reason == UserOfflineReasonType.userOfflineQuit) {
-              unawaited(endCall(reason: CallDiscardReason.hangup));
-            } else if (reason == UserOfflineReasonType.userOfflineDropped) {
-              unawaited(endCall(reason: CallDiscardReason.disconnect));
-            }
-          },
-          onConnectionLost: (connection) {
-            if (_disposed) return;
-            _debugCollector?.incrementConnectionLost();
-            state = state.copyWith(
-              isConnected: false,
-              errorMessage: 'Connection lost. Reconnecting...',
-            );
-          },
-          onRejoinChannelSuccess: (connection, elapsed) {
-            if (_disposed) return;
-            _debugCollector?.incrementReconnect();
-            state = state.copyWith(
-              isConnected: true,
-              clearError: true,
-            );
-          },
-          onRemoteVideoStateChanged:
-              (connection, remoteUid, remoteState, reason, elapsed) {
-            if (_disposed) return;
-            final active =
-                remoteState == RemoteVideoState.remoteVideoStateStarting ||
-                    remoteState == RemoteVideoState.remoteVideoStateDecoding;
-            state = state.copyWith(isRemoteVideoEnabled: active);
-          },
-          onEncryptionError: (connection, errorType) {
-            if (_disposed) return;
-            _debugCollector?.incrementEncryptionError(
-              errorCode: errorType.value(),
-            );
-            _debugCollector?.recordError('Encryption error: ${errorType.name}');
-            state = state.copyWith(
-              errorMessage: 'Media encryption error (${errorType.name})',
-            );
-          },
-          onTokenPrivilegeWillExpire: (connection, token) {
-            if (_disposed || _terminalHandled) return;
-            unawaited(() async {
-              try {
-                final fresh = await ref
-                    .read(callRepositoryProvider)
-                    .fetchRtcCredentials(
-                      session.id,
-                      channelId: session.channelId,
-                    );
-                if (!_disposed && fresh.token.isNotEmpty) {
-                  await _rtcGateway?.renewToken(fresh.token);
-                }
-              } catch (e) {
-                debugPrint('[CallController] Token renewal failed: $e');
-              }
-            }());
-          },
-          onError: (err, msg) {
-            debugPrint('[CallController] Agora error $err: $msg');
-            _debugCollector?.recordError(msg, code: err.value());
-          },
-        ),
-      );
-
-      await gateway.enableAudio();
-      if (effectiveVideo) {
-        try {
-          await gateway.enableVideo();
-          await gateway.startPreview();
-        } catch (e) {
-          debugPrint('[CallController] Video init fallback to audio-only: $e');
-          if (!_disposed) {
-            state = state.copyWith(isLocalVideoEnabled: false);
-          }
-        }
-      }
 
       if (_disposed || _terminalHandled) {
         await gateway.release();
@@ -932,7 +823,9 @@ class CallController extends Notifier<ActiveCallState> {
 
       _rtcGateway = gateway;
       _pendingCredentials = creds;
-      state = state.copyWith(engine: gateway.rawEngine);
+      if (!effectiveVideo && !_disposed) {
+        state = state.copyWith(isLocalVideoEnabled: false);
+      }
     } catch (e) {
       debugPrint('[CallController] _prepareRtcGateway failed: $e');
       _debugCollector?.recordError(e.toString());
@@ -960,45 +853,122 @@ class CallController extends Notifier<ActiveCallState> {
       return;
     }
 
+    E2EEOptions? e2eeOptions;
     if (material != null) {
-      await gateway.enableEncryption(
-        enabled: true,
-        config: EncryptionConfig(
-          encryptionMode: EncryptionMode.aes256Gcm2,
-          encryptionKey: material.agoraEncryptionKey,
-          encryptionKdfSalt: material.agoraEncryptionSalt,
-          datastreamEncryptionEnabled: true,
-        ),
-      );
-      _debugCollector?.updateE2eState(
-        agoraEncryptionEnabled: true,
-        encryptionMode: 'aes256Gcm2',
-      );
-      _debugCollector?.recordEvent('agora_encryption_enabled', {
-        'encryption_mode': 'aes256Gcm2',
-        'agora_encryption_enabled': true,
-      });
+      try {
+        final keyProvider = await BaseKeyProvider.create();
+        await keyProvider.setKey(material.agoraEncryptionKey);
+        e2eeOptions = E2EEOptions(keyProvider: keyProvider);
+        _debugCollector?.updateE2eState(
+          agoraEncryptionEnabled: true,
+          encryptionMode: 'livekit-aes-gcm',
+        );
+        _debugCollector?.recordEvent('livekit_e2ee_enabled', {
+          'encryption_mode': 'livekit-aes-gcm',
+        });
+      } catch (e) {
+        debugPrint('[CallController] LiveKit E2EE init notice: $e');
+      }
     }
 
     final isVideo = session.callType == CallType.video;
-    await gateway.joinChannel(
-      token: creds.token,
-      channelId: creds.channelId,
-      uid: creds.uid,
-      options: ChannelMediaOptions(
-        channelProfile: ChannelProfileType.channelProfileCommunication,
-        clientRoleType: ClientRoleType.clientRoleBroadcaster,
-        publishMicrophoneTrack: true,
-        publishCameraTrack: isVideo,
-        autoSubscribeAudio: true,
-        autoSubscribeVideo: isVideo,
-      ),
+    final callbacks = CallRtcCallbacks(
+      onConnected: () {
+        if (_disposed) return;
+        _debugCollector?.markRtcLocalJoined(0);
+        state = state.copyWith(
+          room: gateway.room,
+          isConnecting: false,
+          isConnected: true,
+        );
+        if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+          unawaited(() async {
+            try {
+              await _rtcGateway?.setSpeakerphoneOn(state.isSpeakerOn);
+            } catch (e) {
+              debugPrint('[CallController] setSpeakerphoneOn notice: $e');
+            }
+          }());
+        }
+      },
+      onRemoteJoined: (participantId) {
+        if (_disposed) return;
+        _connectedAt ??= DateTime.now();
+        _debugCollector?.markRtcRemoteJoined(participantId.hashCode & 0x7fffffff);
+        state = state.copyWith(
+          room: gateway.room,
+          remoteParticipantId: participantId,
+          isRemoteVideoEnabled: isVideo,
+        );
+      },
+      onRemoteLeft: (participantId) {
+        if (_disposed) return;
+        state = state.copyWith(
+          clearRemoteParticipantId: true,
+          isRemoteVideoEnabled: false,
+        );
+        unawaited(endCall(reason: CallDiscardReason.hangup));
+      },
+      onRemoteVideoChanged: (active) {
+        if (_disposed) return;
+        state = state.copyWith(
+          room: gateway.room,
+          isRemoteVideoEnabled: active,
+        );
+      },
+      onReconnecting: () {
+        if (_disposed) return;
+        _debugCollector?.incrementConnectionLost();
+        state = state.copyWith(
+          isConnected: false,
+          errorMessage: 'Connection lost. Reconnecting...',
+        );
+      },
+      onReconnected: () {
+        if (_disposed) return;
+        _debugCollector?.incrementReconnect();
+        state = state.copyWith(
+          isConnected: true,
+          clearError: true,
+        );
+      },
+      onDisconnected: (reason) {
+        if (_disposed || _terminalHandled) return;
+        unawaited(endCall(reason: CallDiscardReason.disconnect));
+      },
+      onError: (msg) {
+        debugPrint('[CallController] LiveKit error: $msg');
+        _debugCollector?.recordError(msg);
+      },
     );
+
+    try {
+      await gateway.connect(
+        url: creds.url,
+        token: creds.token,
+        enableVideo: isVideo,
+        e2eeOptions: e2eeOptions,
+        callbacks: callbacks,
+      );
+    } catch (e) {
+      if (creds.fallbackUrl.isNotEmpty && creds.fallbackUrl != creds.url) {
+        debugPrint('[CallController] Primary LiveKit URL failed ($e), trying fallback...');
+        await gateway.connect(
+          url: creds.fallbackUrl,
+          token: creds.token,
+          enableVideo: isVideo,
+          e2eeOptions: e2eeOptions,
+          callbacks: callbacks,
+        );
+      } else {
+        rethrow;
+      }
+    }
     _rtcJoined = true;
 
     if (!_disposed) {
       state = state.copyWith(
-        engine: gateway.rawEngine,
+        room: gateway.room,
         isConnecting: false,
         isConnected: true,
         isMuted: false,
@@ -1053,8 +1023,8 @@ class CallController extends Notifier<ActiveCallState> {
         session: updated.copyWith(durationSeconds: computedDuration),
         isConnecting: false,
         isConnected: false,
-        clearEngine: true,
-        clearRemoteUid: true,
+        clearRoom: true,
+        clearRemoteParticipantId: true,
         lastDiscardReason: inferredReason,
         awaitingPostCallRating: shouldRate,
       );

@@ -1,23 +1,24 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js";
-import { RtcTokenBuilder, RtcRole } from "npm:agora-token@2.0.5";
+import { AccessToken } from "npm:livekit-server-sdk@2.13.0";
 
 /**
  * stage-token
  *
- * Issues an official Agora AccessToken2 (007...) RTC token for:
+ * Issues an official LiveKit JWT access token for:
  *   1. Quest Stage audio rooms (`stage_id`)
  *   2. User-to-user audio/video calls (`call_id`)
  *
- * Validates the caller's Supabase auth session (blocking guests),
- * verifies stage host or call participant entitlement, and binds a
- * deterministic positive 31-bit integer Agora UID derived from `user.id`.
+ * Validates the caller's Supabase auth session (blocking guests) and
+ * verifies stage host or call participant entitlement.
  *
  * Required Secrets:
- *   AGORA_APP_ID            — Agora Project App ID
- *   AGORA_APP_CERTIFICATE   — Agora Project Primary App Certificate
- *   SUPABASE_URL            — Auto-injected by Supabase Edge Functions runtime
- *   SUPABASE_ANON_KEY       — Auto-injected by Supabase Edge Functions runtime
+ *   LIVEKIT_API_KEY       — LiveKit Cloud or Self-Hosted API Key
+ *   LIVEKIT_API_SECRET    — LiveKit Cloud or Self-Hosted API Secret
+ *   LIVEKIT_URL           — LiveKit WebSocket URL (wss://...)
+ *   LIVEKIT_FALLBACK_URL  — Optional fallback LiveKit WebSocket URL
+ *   SUPABASE_URL          — Auto-injected by Supabase Edge Functions runtime
+ *   SUPABASE_ANON_KEY     — Auto-injected by Supabase Edge Functions runtime
  */
 
 const corsHeaders = {
@@ -29,17 +30,6 @@ interface StageTokenPayload {
   stage_id?: string;
   call_id?: string;
   role?: "host" | "speaker" | "audience";
-}
-
-/** Deterministic positive 31-bit integer UID from a Supabase UUID string. */
-function uuidToAgoraUid(uuid: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < uuid.length; i++) {
-    hash ^= uuid.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const uid = hash & 0x7fffffff;
-  return uid === 0 ? 1 : uid;
 }
 
 serve(async (req: Request) => {
@@ -90,11 +80,13 @@ serve(async (req: Request) => {
       );
     }
 
-    const agoraAppId = Deno.env.get("AGORA_APP_ID");
-    const agoraAppCert = Deno.env.get("AGORA_APP_CERTIFICATE");
-    if (!agoraAppId || !agoraAppCert) {
+    const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY");
+    const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET");
+    const livekitUrl = Deno.env.get("LIVEKIT_URL") ?? "";
+    const livekitFallbackUrl = Deno.env.get("LIVEKIT_FALLBACK_URL") ?? "";
+    if (!livekitApiKey || !livekitApiSecret) {
       return new Response(
-        JSON.stringify({ error: "Stage RTC credentials are not configured on server" }),
+        JSON.stringify({ error: "LiveKit RTC credentials are not configured on server" }),
         { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -171,34 +163,34 @@ serve(async (req: Request) => {
         : "audience";
     }
 
-    const agoraUid = uuidToAgoraUid(user.id);
-    const agoraRole =
-      effectiveRole === "audience" ? RtcRole.SUBSCRIBER : RtcRole.PUBLISHER;
-
+    const canPublish = effectiveRole !== "audience";
     const expirationTimeInSeconds = 86400; // 24 hours
     const currentTimestamp = Math.floor(Date.now() / 1000);
     const privilegeExpiredTs = currentTimestamp + expirationTimeInSeconds;
 
-    const rtcToken = RtcTokenBuilder.buildTokenWithUid(
-      agoraAppId,
-      agoraAppCert,
-      channelId,
-      agoraUid,
-      agoraRole,
-      privilegeExpiredTs,
-      privilegeExpiredTs
-    );
+    const at = new AccessToken(livekitApiKey, livekitApiSecret, {
+      identity: user.id,
+      ttl: expirationTimeInSeconds,
+    });
+    at.addGrant({
+      roomJoin: true,
+      room: channelId,
+      canPublish,
+      canSubscribe: true,
+      canPublishData: true,
+    });
+    const rtcToken = await at.toJwt();
 
     return new Response(
       JSON.stringify({
         token: rtcToken,
+        url: livekitUrl,
+        fallback_url: livekitFallbackUrl,
         channel_id: channelId,
         stage_id: stageId ?? null,
         call_id: callId ?? null,
-        uid: agoraUid,
         user_id: user.id,
         role: effectiveRole,
-        app_id: agoraAppId,
         expires_in: expirationTimeInSeconds,
         expires_at: privilegeExpiredTs,
       }),

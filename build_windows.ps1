@@ -1,28 +1,40 @@
 param(
     [string]$OutputDir = "build\windows_dist",
+    [string]$DefaultInstallDir = "{autopf}\Quest",
     [switch]$DebugBuild = $false,
     [switch]$CreateMsix = $false,
     [switch]$CreateExe = $false,
     [switch]$CreateMsi = $false,
     [switch]$Clean = $false,
-    [switch]$SkipAnalyze = $false
+    [switch]$SkipAnalyze = $false,
+    [switch]$SkipChecks = $false
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
 
 Write-Host "=======================================================" -ForegroundColor Cyan
-Write-Host " Quest - Windows Release & Package Builder" -ForegroundColor Cyan
+Write-Host " Quest - Windows Build & Package Tool" -ForegroundColor Cyan
 Write-Host " Target Output Directory: $OutputDir" -ForegroundColor White
 Write-Host "=======================================================" -ForegroundColor Cyan
 
+# 1. Build Mode Selection
+if (-not $DebugBuild) {
+    Write-Host "`nSelect Windows build mode:" -ForegroundColor Yellow
+    Write-Host "  [0] Release (Default)" -ForegroundColor White
+    Write-Host "  [1] Debug" -ForegroundColor White
+    $modeChoice = (Read-Host "Enter choice [0-1] (press Enter for 0)").Trim()
+    if ($modeChoice -eq "1") { $DebugBuild = $true }
+}
+
+# 2. Package Type Selection
 if (-not $CreateMsix -and -not $CreateExe -and -not $CreateMsi) {
     Write-Host "`nSelect build package type:" -ForegroundColor Yellow
     Write-Host "  [0] Portable .zip only (Default)" -ForegroundColor White
     Write-Host "  [1] Portable .zip + Setup .exe (Inno Setup)" -ForegroundColor White
     Write-Host "  [2] Portable .zip + Installer .msi (WiX)" -ForegroundColor White
     Write-Host "  [3] Portable .zip + .msix Package" -ForegroundColor White
-    $choice = Read-Host "Enter choice [0-3] (press Enter for 0)"
-    switch ($choice.Trim()) {
+    $choice = (Read-Host "Enter choice [0-3] (press Enter for 0)").Trim()
+    switch ($choice) {
         "1" { $CreateExe = $true }
         "2" { $CreateMsi = $true }
         "3" { $CreateMsix = $true }
@@ -30,14 +42,32 @@ if (-not $CreateMsix -and -not $CreateExe -and -not $CreateMsi) {
     }
 }
 
+if (($CreateExe -or $CreateMsi) -and $DefaultInstallDir -eq "{autopf}\Quest") {
+    $customInstallDir = (Read-Host "`nDefault install directory for installer (press Enter for {autopf}\Quest)").Trim()
+    if ($customInstallDir -ne "") {
+        $DefaultInstallDir = $customInstallDir
+    }
+}
+
+# 3. Pre-build Checks Prompt (matches build_android.ps1)
+if (-not $SkipAnalyze -and -not $SkipChecks) {
+    $testChoice = (Read-Host "`nRun flutter analyze & unit tests before building? [y/N]").Trim().ToLower()
+    if ($testChoice -ne "y" -and $testChoice -ne "yes") {
+        $SkipChecks = $true
+    }
+} else {
+    $SkipChecks = $true
+}
+
 # Optional Clean
 if ($Clean) {
     Write-Host "`n[*] Cleaning previous build artifacts..." -ForegroundColor Yellow
     flutter clean
+    if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 
-# 1. Codebase Analysis
-if (-not $SkipAnalyze) {
+# 1. Codebase Analysis & Tests
+if (-not $SkipChecks) {
     Write-Host "`n[1/4] Running Code Quality Check (flutter analyze)..." -ForegroundColor Yellow
     flutter analyze
     if ($LASTEXITCODE -ne 0) {
@@ -45,27 +75,21 @@ if (-not $SkipAnalyze) {
         exit 1
     }
     Write-Host "Code analysis passed with 0 errors!" -ForegroundColor Green
+
+    Write-Host "`n[1b/4] Running Unit Tests (flutter test)..." -ForegroundColor Yellow
+    flutter test
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Tests failed. Fix issues before building." -ForegroundColor Red
+        exit 1
+    }
 } else {
-    Write-Host "`n[1/4] Skipping flutter analyze (-SkipAnalyze set)." -ForegroundColor Gray
+    Write-Host "`n[1/4] Skipping pre-build analyze/tests." -ForegroundColor Gray
 }
 
 # 2. Build Windows Executable
 $buildMode = if ($DebugBuild) { "debug" } else { "release" }
 $buildModeTitle = if ($DebugBuild) { "Debug" } else { "Release" }
 Write-Host "`n[2/4] Building Windows $buildModeTitle Executable..." -ForegroundColor Yellow
-
-# Workaround for agora_rtc_engine Windows CMake symlink extraction bug:
-# Resolve CMAKE_CURRENT_SOURCE_DIR via REAL_PATH in DownloadSDK.cmake if needed.
-$AgoraDownloadCmake = "windows\flutter\ephemeral\.plugin_symlinks\agora_rtc_engine\windows\cmake\DownloadSDK.cmake"
-if (Test-Path $AgoraDownloadCmake) {
-    $CmakeContent = Get-Content $AgoraDownloadCmake -Raw
-    if ($CmakeContent -notmatch "REAL_CURRENT_SOURCE_DIR") {
-        Write-Host "Patching agora_rtc_engine DownloadSDK.cmake for Windows symlink safety..." -ForegroundColor Gray
-        $CmakeContent = $CmakeContent -replace 'set\(IRIS_DOWNLOAD_PATH "\$\{CMAKE_CURRENT_SOURCE_DIR\}/third_party/iris"\)', "file(REAL_PATH `"`${CMAKE_CURRENT_SOURCE_DIR}`" REAL_CURRENT_SOURCE_DIR)`nset(IRIS_DOWNLOAD_PATH `"`${REAL_CURRENT_SOURCE_DIR}/third_party/iris`")"
-        $CmakeContent = $CmakeContent -replace 'set\(NATIVE_DOWNLOAD_PATH "\$\{CMAKE_CURRENT_SOURCE_DIR\}/third_party/native"\)', 'set(NATIVE_DOWNLOAD_PATH "${REAL_CURRENT_SOURCE_DIR}/third_party/native")'
-        Set-Content -Path $AgoraDownloadCmake -Value $CmakeContent -NoNewline
-    }
-}
 
 # Guard against stale CMakeCache.txt pointing CMAKE_INSTALL_PREFIX to Program Files
 $CMakeCache = "build\windows\x64\CMakeCache.txt"
@@ -114,36 +138,6 @@ if ($PdbFiles) {
     $PdbFiles | Remove-Item -Force
 }
 
-# Strip unused Agora optional AI/beauty/extension DLLs (~37+ MB saved; core RTC audio/video remains intact)
-$UnusedAgoraDlls = @(
-    "libagora_lip_sync_extension.dll",
-    "libagora_clear_vision_extension.dll",
-    "libagora_spatial_audio_extension.dll",
-    "libagora_ai_noise_suppression_extension.dll",
-    "libagora_ai_noise_suppression_ll_extension.dll",
-    "libagora_face_capture_extension.dll",
-    "libagora_segmentation_extension.dll",
-    "libagora_ai_echo_cancellation_extension.dll",
-    "libagora_ai_echo_cancellation_ll_extension.dll",
-    "libagora_video_av1_encoder_extension.dll",
-    "libagora_audio_beauty_extension.dll",
-    "libagora_content_inspect_extension.dll",
-    "libagora_video_quality_analyzer_extension.dll",
-    "libagora_face_detection_extension.dll",
-    "libagora_screen_capture_extension.dll"
-)
-$RemovedAgora = 0
-foreach ($dll in $UnusedAgoraDlls) {
-    $dllPath = Join-Path $PortableFolder $dll
-    if (Test-Path $dllPath) {
-        Remove-Item -LiteralPath $dllPath -Force
-        $RemovedAgora++
-    }
-}
-if ($RemovedAgora -gt 0) {
-    Write-Host "Stripped $RemovedAgora unused Agora extension DLL(s) for slim distribution." -ForegroundColor Gray
-}
-
 # Calculate Portable Folder Size
 $FolderSizeBytes = (Get-ChildItem -Path $PortableFolder -Recurse | Measure-Object -Property Length -Sum).Sum
 $FolderSizeMB = [math]::Round($FolderSizeBytes / 1MB, 2)
@@ -173,6 +167,7 @@ if ($CreateMsix) {
             Copy-Item -Path $MsixSource.FullName -Destination $TargetMsix -Force
             $MsixSizeMB = [math]::Round((Get-Item $TargetMsix).Length / 1MB, 2)
             Write-Host "MSIX Package ready: $TargetMsix ($MsixSizeMB MB)" -ForegroundColor Green
+            $iterativeArtifacts += $TargetMsix
         }
     } else {
         Write-Host "MSIX generation encountered an issue. Portable ZIP remains intact." -ForegroundColor Yellow
@@ -195,27 +190,37 @@ if ($CreateExe) {
 [Setup]
 AppName=Quest
 AppVersion=1.0.0
-DefaultDirName={autopf}\Quest
+DefaultDirName=$DefaultInstallDir
 DefaultGroupName=Quest
 OutputDir=$AbsOut
 OutputBaseFilename=Quest_Setup_x64
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+DisableDirPage=no
+DisableProgramGroupPage=no
+WizardStyle=modern
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "$AbsPortable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Quest"; Filename: "{app}\Quest.exe"
-Name: "{autodesktop}\Quest"; Filename: "{app}\Quest.exe"
+Name: "{autodesktop}\Quest"; Filename: "{app}\Quest.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Quest.exe"; Description: "Launch Quest"; Flags: nowait postinstall skipifsilent
 "@ | Set-Content -Path $IssPath -Encoding UTF8
         & $Iscc.FullName $IssPath
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "Setup EXE ready: $(Join-Path $OutputDir 'Quest_Setup_x64.exe')" -ForegroundColor Green
+            $ExeOut = Join-Path $OutputDir "Quest_Setup_x64.exe"
+            Write-Host "Setup EXE ready: $ExeOut" -ForegroundColor Green
+            $iterativeArtifacts += $ExeOut
         } else {
             Write-Host "Inno Setup failed. Portable ZIP remains intact." -ForegroundColor Yellow
         }
@@ -247,6 +252,7 @@ if ($CreateMsi) {
         & $Wix.FullName build $WxsPath -o $MsiOut
         if ($LASTEXITCODE -eq 0) {
             Write-Host "MSI Installer ready: $MsiOut" -ForegroundColor Green
+            $iterativeArtifacts += $MsiOut
         } else {
             Write-Host "WiX MSI build failed. Portable ZIP remains intact." -ForegroundColor Yellow
         }

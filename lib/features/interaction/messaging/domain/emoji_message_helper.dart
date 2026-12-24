@@ -28,6 +28,7 @@ class EmojiMessageAnalyzer {
   // Dart VM supports \p{Emoji_Presentation} / \p{Extended_Pictographic} with unicode: true.
   // ignore: valid_regexps
   static final RegExp _singleEmojiGraphemeRegex = RegExp(
+    // ignore: valid_regexps
     r'^(?:[\u{1F1E6}-\u{1F1FF}]{2}|'
     r'[0-9#*]\u{FE0F}?\u{20E3}|'
     r'(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})'

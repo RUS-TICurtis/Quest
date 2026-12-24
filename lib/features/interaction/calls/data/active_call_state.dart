@@ -1,12 +1,12 @@
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 
 /// Immutable UI & connection state for an active or terminating 1:1 call.
 class ActiveCallState {
   final CallSession? session;
   final CallPeerInfo? peer;
-  final RtcEngine? engine;
-  final int? remoteUid;
+  final Room? room;
+  final String? remoteParticipantId;
   final bool isConnecting;
   final bool isConnected;
   final bool isMuted;
@@ -25,8 +25,8 @@ class ActiveCallState {
   const ActiveCallState({
     this.session,
     this.peer,
-    this.engine,
-    this.remoteUid,
+    this.room,
+    this.remoteParticipantId,
     this.isConnecting = false,
     this.isConnected = false,
     this.isMuted = false,
@@ -47,10 +47,10 @@ class ActiveCallState {
     CallSession? session,
     bool clearSession = false,
     CallPeerInfo? peer,
-    RtcEngine? engine,
-    bool clearEngine = false,
-    int? remoteUid,
-    bool clearRemoteUid = false,
+    Room? room,
+    bool clearRoom = false,
+    String? remoteParticipantId,
+    bool clearRemoteParticipantId = false,
     bool? isConnecting,
     bool? isConnected,
     bool? isMuted,
@@ -72,8 +72,10 @@ class ActiveCallState {
     return ActiveCallState(
       session: clearSession ? null : (session ?? this.session),
       peer: peer ?? this.peer,
-      engine: clearEngine ? null : (engine ?? this.engine),
-      remoteUid: clearRemoteUid ? null : (remoteUid ?? this.remoteUid),
+      room: clearRoom ? null : (room ?? this.room),
+      remoteParticipantId: clearRemoteParticipantId
+          ? null
+          : (remoteParticipantId ?? this.remoteParticipantId),
       isConnecting: isConnecting ?? this.isConnecting,
       isConnected: isConnected ?? this.isConnected,
       isMuted: isMuted ?? this.isMuted,

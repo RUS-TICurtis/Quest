@@ -18,6 +18,9 @@ workflows:
       - name: Get Flutter packages
         script: |
           flutter pub get
+      - name: Generate Drift/Riverpod code
+        script: |
+          dart run build_runner build --delete-conflicting-outputs
       - name: Install CocoaPods dependencies
         script: |
           find . -name "Podfile" -execdir pod install \;

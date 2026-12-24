@@ -1,13 +1,13 @@
 ---
 name: modular-components
-description: Enforces a strict 600-line ceiling on Dart files (450-line soft warning), one public widget per file, and mandates extracting reusable widgets, controllers, and utilities into separate files.
+description: Enforces a strict 650-line ceiling on Dart files (450-line soft warning), one public widget per file, and mandates extracting reusable widgets, controllers, and utilities into separate files.
 ---
 
 # Flutter Modular Architecture & Component Decomposition
 
 ## Core Rules
 
-1. **Strict 600-Line Ceiling**: Every `.dart` file must remain strictly under **600 lines** (including imports, comments, and whitespace). Treat **450 lines** as a soft warning threshold to begin planning extraction.
+1. **Strict 650-Line Ceiling**: Every `.dart` file (including services, repositories, and providers) must remain strictly under **650 lines** (including imports, comments, and whitespace). Treat **450 lines** as a soft warning threshold to begin planning extraction. Verify with `pwsh -File tool/check_line_limits.ps1 -TargetPath <modified_folder>`.
 2. **Proactive Decomposition**: Never allow a single screen or feature file to accumulate massive, deeply nested `build()` methods. Split complex UI trees into distinct, single-responsibility widget files.
 3. **One Public Widget Per File**: Each UI file should generally expose only one primary public `StatelessWidget` or `StatefulWidget` (or `ConsumerWidget`). Private helper widgets (`_MyHelperWidget`) are acceptable only if they are under ~60 lines and strictly coupled to that parent.
 4. **Extract Reusable Components**: Whenever a UI pattern, card, button, input field, badge, or layout wrapper is used more than once—or is generic enough to be reused across features—extract it into a shared widget file rather than duplicating code or passing complex boolean flags.

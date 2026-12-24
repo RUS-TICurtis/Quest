@@ -1,7 +1,7 @@
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'dart:async';
 
-import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,45 +26,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Timer? _durationTimer;
   int _elapsedSeconds = 0;
   bool _ratingSheetOpen = false;
-  VideoViewController? _localVideoController;
-  RtcEngine? _localControllerEngine;
-  VideoViewController? _remoteVideoController;
-  RtcEngine? _remoteControllerEngine;
-  int? _remoteControllerUid;
-  String? _remoteControllerChannelId;
 
-  VideoViewController _getOrCreateLocalController(RtcEngine engine) {
-    if (_localVideoController != null && _localControllerEngine == engine) {
-      return _localVideoController!;
+  VideoTrack? _firstVideoTrack(Participant? participant) {
+    if (participant == null) return null;
+    for (final pub in participant.videoTrackPublications) {
+      if (pub.track is VideoTrack && !pub.muted) {
+        return pub.track as VideoTrack;
+      }
     }
-    _localControllerEngine = engine;
-    _localVideoController = VideoViewController(
-      rtcEngine: engine,
-      canvas: const VideoCanvas(uid: 0),
-    );
-    return _localVideoController!;
-  }
-
-  VideoViewController _getOrCreateRemoteController(
-    RtcEngine engine,
-    int remoteUid,
-    String channelId,
-  ) {
-    if (_remoteVideoController != null &&
-        _remoteControllerEngine == engine &&
-        _remoteControllerUid == remoteUid &&
-        _remoteControllerChannelId == channelId) {
-      return _remoteVideoController!;
-    }
-    _remoteControllerEngine = engine;
-    _remoteControllerUid = remoteUid;
-    _remoteControllerChannelId = channelId;
-    _remoteVideoController = VideoViewController.remote(
-      rtcEngine: engine,
-      canvas: VideoCanvas(uid: remoteUid),
-      connection: RtcConnection(channelId: channelId),
-    );
-    return _remoteVideoController!;
+    return null;
   }
 
   @override
@@ -72,7 +42,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final active = ref.read(callControllerProvider);
-      if (active.remoteUid != null) {
+      if (active.remoteParticipantId != null) {
         _ensureTimerRunning();
       }
       if (active.session?.id != widget.callId) {
@@ -133,7 +103,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     final isVideoCall = session?.callType == CallType.video;
 
     ref.listen<ActiveCallState>(callControllerProvider, (prev, next) {
-      if (next.remoteUid != null && prev?.remoteUid == null) {
+      if (next.remoteParticipantId != null && prev?.remoteParticipantId == null) {
         _ensureTimerRunning();
       }
       if (next.awaitingPostCallRating && prev?.awaitingPostCallRating != true) {
@@ -150,10 +120,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       }
     });
 
+    final remoteVideoTrack = _firstVideoTrack(
+      state.room?.remoteParticipants.values.firstOrNull,
+    );
+    final localVideoTrack = _firstVideoTrack(state.room?.localParticipant);
+
     final showRemoteVideo = isVideoCall &&
         session != null &&
-        state.engine != null &&
-        state.remoteUid != null &&
+        remoteVideoTrack != null &&
+        state.remoteParticipantId != null &&
         state.isRemoteVideoEnabled;
 
     final discardReason = state.lastDiscardReason ?? session?.discardReason;
@@ -161,7 +136,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         ? 'Connection issue'
         : discardReason != null
             ? _discardLabel(discardReason)
-            : state.remoteUid != null
+            : state.remoteParticipantId != null
                 ? _formatDuration(_elapsedSeconds)
                 : (session?.status == CallStatus.accepted
                     ? 'Connecting...'
@@ -185,12 +160,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         fit: StackFit.expand,
         children: [
           if (showRemoteVideo)
-            AgoraVideoView(
-              controller: _getOrCreateRemoteController(
-                state.engine!,
-                state.remoteUid!,
-                session.channelId,
-              ),
+            VideoTrackRenderer(
+              remoteVideoTrack,
+              fit: VideoViewFit.cover,
             )
           else
             _AudioCallBackdrop(
@@ -199,7 +171,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               statusLabel: statusLabel,
             ),
           if (isVideoCall &&
-              state.engine != null &&
+              localVideoTrack != null &&
               state.isLocalVideoEnabled)
             Positioned(
               top: MediaQuery.of(context).padding.top + 16,
@@ -208,8 +180,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               height: 156,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: AgoraVideoView(
-                  controller: _getOrCreateLocalController(state.engine!),
+                child: VideoTrackRenderer(
+                  localVideoTrack,
+                  fit: VideoViewFit.cover,
                 ),
               ),
             ),

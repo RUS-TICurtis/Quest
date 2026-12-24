@@ -370,14 +370,14 @@ class CallSession {
 class RtcCallCredentials {
   final String token;
   final String channelId;
-  final String appId;
-  final int uid;
+  final String url;
+  final String fallbackUrl;
 
   const RtcCallCredentials({
     required this.token,
     required this.channelId,
-    required this.appId,
-    required this.uid,
+    required this.url,
+    this.fallbackUrl = '',
   });
 }
 

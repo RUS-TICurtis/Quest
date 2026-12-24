@@ -2,7 +2,15 @@
 
 _Last Modified: 2026-12-24_
 
-## 2026-12-24 — GitHub Actions & Codemagic Unsigned iOS CI Workflows
+## 2026-12-24 — Migrate Calls & Stage Audio from Agora to LiveKit
+- Removed `agora_rtc_engine` from [`pubspec.yaml`](pubspec.yaml) and added `livekit_client: ^2.4.9`.
+- Updated [`env.dart`](lib/core/env/env.dart) and [`.env.example`](.env.example) to use `LIVEKIT_URL` and optional `LIVEKIT_FALLBACK_URL` (removing `AGORA_APP_ID` / `AGORA_TEMP_TOKEN`).
+- Updated [`supabase/functions/stage-token/index.ts`](supabase/functions/stage-token/index.ts) to mint LiveKit JWTs via `npm:livekit-server-sdk@2.13.0` (`LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`).
+- Migrated [`call_rtc_gateway.dart`](lib/features/interaction/calls/data/call_rtc_gateway.dart), [`active_call_state.dart`](lib/features/interaction/calls/data/active_call_state.dart), [`call_models.dart`](lib/features/interaction/calls/data/call_models.dart), [`call_repository.dart`](lib/features/interaction/calls/data/call_repository.dart), [`call_provider.dart`](lib/features/interaction/calls/data/call_provider.dart), [`call_screen.dart`](lib/features/interaction/calls/presentation/call_screen.dart), [`call_type_sheet.dart`](lib/features/interaction/calls/presentation/widgets/call_type_sheet.dart), and [`stage_audio_service.dart`](lib/core/audio/stage_audio_service.dart) to `livekit_client` while preserving the existing UI.
+- Removed Agora CMake symlink patch and DLL stripping blocks from [`build_windows.ps1`](build_windows.ps1).
+
+## 2026-12-24 — GitHub Actions & Codemagic Unsigned iOS CI Workflows + Windows Build Script
+- Updated [`build_windows.ps1`](build_windows.ps1) with interactive build mode selection (Release/Debug), optional `[y/N]` pre-build `flutter analyze` & `flutter test` prompt (matching `build_android.ps1`), Inno Setup user-choice install scope/directory/desktop-icon options (`PrivilegesRequired=lowest`, `PrivilegesRequiredOverridesAllowed=dialog`, `DisableDirPage=no`), and iterative artifact publishing for `.exe`/`.msi`/`.msix`.
 - Added [`.github/workflows/build-ios.yml`](.github/workflows/build-ios.yml) with `workflow_dispatch` manual trigger on `macos-latest` to build an unsigned iOS `.ipa` (`app-unsigned.ipa`) using Flutter `stable` and `ENV_FILE` secret (falling back to `.env.example`).
 - Added [`codemagic.yaml`](codemagic.yaml) with an `ios-unsigned` workflow on `mac_mini_m2` (`xcode: latest`, `flutter: stable`) to build and export `build/ios/ipa/app-unsigned.ipa`.
 

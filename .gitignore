@@ -129,4 +129,4 @@ files_to_revert.txt
 .agent/*
 
 # Images/screenshots
-*.png
+flutter*.png
