@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,9 @@ import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_badges_section.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_profile_header.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_stats_card.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/pocket_telemetry_card.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_shared_tabs.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MemberProfileScreen extends ConsumerStatefulWidget {
@@ -30,11 +35,48 @@ class MemberProfileScreen extends ConsumerStatefulWidget {
 class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
   UserState _memberProfile = UserState.initial();
   bool _isLoading = true;
+  String? _loadedDmRoomId;
+  RoomSharedContent _shared = const RoomSharedContent();
+  int _dmTotalMessages = 0;
+  int _dmLocalBytes = 0;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+  }
+
+  Future<void> _loadDmTelemetry(String roomId) async {
+    if (_loadedDmRoomId == roomId) return;
+    _loadedDmRoomId = roomId;
+    final localDb = ref.read(localDatabaseProvider);
+    final cached = localDb.getMessagesForRoom(roomId);
+    int localBytes = 0;
+    if (!kIsWeb) {
+      for (final m in cached) {
+        final p = m.localMediaPath;
+        if (p != null && p.isNotEmpty) {
+          try {
+            final f = File(p);
+            if (await f.exists()) localBytes += await f.length();
+          } catch (_) {}
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _shared = RoomSharedContent.categorize(cached);
+        _dmTotalMessages = cached.length;
+        _dmLocalBytes = localBytes;
+      });
+    }
+    final merged = await RoomSharedContent.loadHybrid(localDb, roomId);
+    if (mounted) {
+      setState(() {
+        _shared = RoomSharedContent.categorize(merged);
+        _dmTotalMessages = merged.length;
+      });
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -120,6 +162,15 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
     }
 
     final name = _memberProfile.name.isEmpty ? 'Explorer' : _memberProfile.name;
+    final dmThread = (ref.watch(chatProvider).value?.threads ?? const <ChatThread>[])
+        .where((t) =>
+            !t.isGroup && !t.isChannel && t.otherUserId == widget.memberId)
+        .firstOrNull;
+    if (dmThread != null && _loadedDmRoomId != dmThread.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadDmTelemetry(dmThread.id);
+      });
+    }
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -171,6 +222,56 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
                   ),
                   const SizedBox(height: 24),
                   MemberBadgesSection(badges: _memberProfile.badges),
+                  if (dmThread != null) ...[
+                    const SizedBox(height: 20),
+                    PocketTelemetryCard(
+                      title: 'Chat Overview',
+                      titleIcon: LucideIcons.messageCircle,
+                      totalMessages: _dmTotalMessages,
+                      shared: _shared,
+                      totalLocalBytes: _dmLocalBytes,
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: colors.border),
+                        ),
+                        leading: Icon(
+                          LucideIcons.images,
+                          color: colors.questBlue,
+                          size: 20,
+                        ),
+                        title: Text(
+                          'Shared Media, Files & Links',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${_shared.media.length} media · ${_shared.files.length} files · ${_shared.links.length} links',
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        trailing: Icon(
+                          LucideIcons.chevronRight,
+                          size: 16,
+                          color: colors.textMuted,
+                        ),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          context.push('/connect/room/${dmThread.id}/info');
+                        },
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 40),
                 ],
               ),

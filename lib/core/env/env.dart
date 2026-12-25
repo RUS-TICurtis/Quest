@@ -21,12 +21,30 @@ class Env {
     'LIVEKIT_API_SECRET',
   ];
 
+  static const String flavor = String.fromEnvironment(
+    'FLAVOR',
+    defaultValue: 'prod',
+  );
+
+  static bool get isDev => flavor.toLowerCase() == 'dev';
+  static bool get isProd => !isDev;
+
   static Future<void> init() async {
+    final envFile = isDev ? '.env.dev' : '.env';
     try {
-      await dotenv.load(fileName: '.env');
+      await dotenv.load(fileName: envFile);
       sanitizeEnvironment();
     } catch (e) {
-      debugPrint('[Env] Notice: .env file not loaded ($e); relying on environment defines.');
+      if (isDev) {
+        try {
+          await dotenv.load(fileName: '.env');
+          sanitizeEnvironment();
+          return;
+        } catch (_) {}
+      }
+      debugPrint(
+        '[Env] Notice: $envFile not loaded ($e); relying on environment defines.',
+      );
     }
   }
 

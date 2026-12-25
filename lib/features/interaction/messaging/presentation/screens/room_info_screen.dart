@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,10 +11,13 @@ import 'package:quest/core/storage/local_database_service.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/flat_section.dart';
+import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/edit_room_details_sheet.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/info/pocket_telemetry_card.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_hero_header.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_link_modal.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_metadata_section.dart';
@@ -34,8 +38,16 @@ class RoomInfoScreen extends ConsumerStatefulWidget {
 
 class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
   RoomSharedContent _shared = const RoomSharedContent();
+  int _totalMessages = 0;
+  int _totalLocalBytes = 0;
+  String? _roomNameOverride;
+  String? _roomDescription;
+  String? _roomHandle;
   bool _isUpdatingPhoto = false;
   String? _overrideAvatarUrl;
+
+  bool get _isPocket =>
+      widget.roomId == 'pocket' || widget.roomId == 'saved_messages';
 
   @override
   void initState() {
@@ -47,13 +59,114 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
     final localDb = ref.read(localDatabaseProvider);
     // Immediate local cache render
     final cached = localDb.getMessagesForRoom(widget.roomId);
+    int localBytes = 0;
+    if (_isPocket && !kIsWeb) {
+      for (final m in cached) {
+        final p = m.localMediaPath;
+        if (p != null && p.isNotEmpty) {
+          try {
+            final f = File(p);
+            if (await f.exists()) localBytes += await f.length();
+          } catch (_) {}
+        }
+      }
+    }
     if (mounted) {
-      setState(() => _shared = RoomSharedContent.categorize(cached));
+      setState(() {
+        _shared = RoomSharedContent.categorize(cached);
+        _totalMessages = cached.length;
+        _totalLocalBytes = localBytes;
+      });
+    }
+    if (_isPocket) return;
+    // Fetch real room description & handle (never use thread.subtitle / last message)
+    try {
+      final roomRow = await Supabase.instance.client
+          .from('chat_rooms')
+          .select('description, handle')
+          .eq('id', widget.roomId)
+          .maybeSingle();
+      if (mounted && roomRow != null) {
+        setState(() {
+          final desc = (roomRow['description'] as String?)?.trim();
+          _roomDescription = (desc != null && desc.isNotEmpty) ? desc : null;
+          final handle = (roomRow['handle'] as String?)?.trim();
+          _roomHandle = (handle != null && handle.isNotEmpty) ? handle : null;
+        });
+      }
+    } catch (e) {
+      debugPrint('[RoomInfoScreen] metadata fetch notice: $e');
     }
     // Background Supabase merge
     final merged = await RoomSharedContent.loadHybrid(localDb, widget.roomId);
     if (mounted) {
-      setState(() => _shared = RoomSharedContent.categorize(merged));
+      setState(() {
+        _shared = RoomSharedContent.categorize(merged);
+        _totalMessages = merged.length;
+      });
+    }
+  }
+
+  Future<void> _editDescriptionDialog() async {
+    final controller = TextEditingController(text: _roomDescription ?? '');
+    final colors = context.colors;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        title: Text(
+          'Edit Description',
+          style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: TextField(
+          controller: controller,
+          maxLines: 4,
+          minLines: 2,
+          textCapitalization: TextCapitalization.sentences,
+          style: TextStyle(color: colors.textPrimary, fontSize: 14.5),
+          decoration: InputDecoration(
+            hintText: 'Add a description…',
+            hintStyle: TextStyle(color: colors.textMuted),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.questBlue,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    final nextDesc = controller.text.trim();
+    controller.dispose();
+    if (saved != true) return;
+    try {
+      await Supabase.instance.client
+          .from('chat_rooms')
+          .update({'description': nextDesc.isNotEmpty ? nextDesc : null})
+          .eq('id', widget.roomId);
+      if (mounted) {
+        setState(() => _roomDescription = nextDesc.isNotEmpty ? nextDesc : null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Description updated')),
+        );
+      }
+    } catch (e) {
+      debugPrint('[RoomInfoScreen] description save error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't update description.")),
+        );
+      }
     }
   }
 
@@ -230,20 +343,28 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
     final participants = participantsAsync.value ?? const <RoomParticipant>[];
     final currentUserId = Supabase.instance.client.auth.currentUser?.id;
 
+    final isPocket = _isPocket;
+    final currentUser = isPocket ? ref.watch(userProvider).value : null;
     final isChannel = thread?.isChannel ?? false;
-    final roomName = thread?.title ?? (isChannel ? 'Channel' : 'Group');
-    final avatarUrl = _overrideAvatarUrl ?? thread?.avatarUrl;
+    final roomName = isPocket
+        ? 'My Pocket'
+        : (_roomNameOverride ?? thread?.title ?? (isChannel ? 'Channel' : 'Group'));
+    final avatarUrl = isPocket
+        ? currentUser?.avatarUrl
+        : (_overrideAvatarUrl ?? thread?.avatarUrl);
     final memberCount = thread?.memberCount ?? participants.length;
-    final subtitle = isChannel
-        ? '$memberCount ${memberCount == 1 ? 'subscriber' : 'subscribers'}'
-        : '$memberCount ${memberCount == 1 ? 'member' : 'members'}';
+    final subtitle = isPocket
+        ? '$_totalMessages ${_totalMessages == 1 ? 'item' : 'items'} saved'
+        : (isChannel
+            ? '$memberCount ${memberCount == 1 ? 'subscriber' : 'subscribers'}'
+            : '$memberCount ${memberCount == 1 ? 'member' : 'members'}');
 
     final myRole = thread?.currentUserRole?.toLowerCase();
-    final isAdmin = myRole == 'creator' || myRole == 'admin';
-    final showMembersTab = !isChannel || isAdmin;
+    final isAdmin = !isPocket && (myRole == 'creator' || myRole == 'admin');
+    final showMembersTab = !isPocket && (!isChannel || isAdmin);
     final linkText = (thread?.userHandle?.isNotEmpty ?? false)
         ? ChatLinkConfig.containerLink(thread!.userHandle!)
-        : '${ChatLinkConfig.containerDomainPrefix}${widget.roomId.substring(0, 8)}';
+        : '${ChatLinkConfig.containerDomainPrefix}${widget.roomId.length > 8 ? widget.roomId.substring(0, 8) : widget.roomId}';
 
     final tabLabels = [
       if (showMembersTab) 'Members',
@@ -282,35 +403,122 @@ class _RoomInfoScreenState extends ConsumerState<RoomInfoScreen> {
               onLeave: () => _confirmLeave(isChannel),
               onSetPhoto: isAdmin ? _pickAndUploadPhoto : null,
             ),
-            SliverToBoxAdapter(
-              child: RoomInfoQuickActions(
-                isChannel: isChannel,
-                isMuted: thread?.isMuted ?? false,
-                isAdmin: isAdmin,
-                onToggleMute: () =>
-                    ref.read(chatProvider.notifier).toggleMuteThread(widget.roomId),
-                onSearch: () => context.pop('search'),
-                onShare: openLinkModal,
-                onPrimaryAction: () {
-                  if (isAdmin) {
-                    context.push('/connect/room/${widget.roomId}/permissions');
-                  } else if (isChannel) {
-                    _confirmLeave(true);
-                  } else {
-                    openLinkModal();
-                  }
-                },
+            if (isPocket)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: PocketTelemetryCard(
+                    totalMessages: _totalMessages,
+                    shared: _shared,
+                    totalLocalBytes: _totalLocalBytes,
+                  ),
+                ),
+              )
+            else
+              SliverToBoxAdapter(
+                child: RoomInfoQuickActions(
+                  isChannel: isChannel,
+                  isMuted: thread?.isMuted ?? false,
+                  isAdmin: isAdmin,
+                  onToggleMute: () =>
+                      ref.read(chatProvider.notifier).toggleMuteThread(widget.roomId),
+                  onSearch: () => context.pop('search'),
+                  onShare: openLinkModal,
+                  onPrimaryAction: () {
+                    if (isAdmin) {
+                      context.push('/connect/room/${widget.roomId}/permissions');
+                    } else if (isChannel) {
+                      _confirmLeave(true);
+                    } else {
+                      openLinkModal();
+                    }
+                  },
+                ),
               ),
-            ),
             const SliverToBoxAdapter(child: FlatSectionBand(height: 12)),
             SliverToBoxAdapter(
               child: RoomInfoMetadataSection(
                 roomId: widget.roomId,
-                description: thread?.subtitle,
-                handle: thread?.userHandle,
+                description: isPocket
+                    ? (currentUser?.bio?.trim().isNotEmpty == true
+                        ? currentUser!.bio!.trim()
+                        : 'Your private space for notes, links, and saved media.')
+                    : _roomDescription,
+                handle: isPocket
+                    ? (currentUser?.username?.trim().isNotEmpty == true
+                        ? '@${currentUser!.username!.trim().replaceFirst('@', '')}'
+                        : null)
+                    : (_roomHandle ?? thread?.userHandle),
                 isMuted: thread?.isMuted ?? false,
                 isAdmin: isAdmin,
                 isChannel: isChannel,
+                onEditDescription: isAdmin ? _editDescriptionDialog : null,
+                onEditDetails: isAdmin
+                    ? () => EditRoomDetailsSheet.show(
+                          context,
+                          initialName: roomName,
+                          initialDescription: _roomDescription,
+                          initialHandle: _roomHandle ?? thread?.userHandle,
+                          avatarUrl: avatarUrl,
+                          isChannel: isChannel,
+                          onChangePhoto: _pickAndUploadPhoto,
+                          onSave: ({
+                            required String name,
+                            required String description,
+                            String? handle,
+                          }) async {
+                            final messenger = ScaffoldMessenger.of(this.context);
+                            try {
+                              await Supabase.instance.client
+                                  .from('chat_rooms')
+                                  .update({
+                                'name': name,
+                                'description': description.isNotEmpty
+                                    ? description
+                                    : null,
+                                'handle': handle,
+                              }).eq('id', widget.roomId);
+
+                              final localDb = ref.read(localDatabaseProvider);
+                              final cachedRoom =
+                                  localDb.getChatRoom(widget.roomId);
+                              if (cachedRoom != null) {
+                                cachedRoom.name = name;
+                                await localDb.putChatRoom(cachedRoom);
+                              }
+                              ref.invalidate(chatProvider);
+
+                              if (mounted) {
+                                setState(() {
+                                  _roomNameOverride = name;
+                                  _roomDescription = description.isNotEmpty
+                                      ? description
+                                      : null;
+                                  _roomHandle = handle;
+                                });
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Details updated'),
+                                  ),
+                                );
+                              }
+                              return true;
+                            } catch (e) {
+                              debugPrint(
+                                '[RoomInfoScreen] details save error: $e',
+                              );
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text("Couldn't update details."),
+                                  ),
+                                );
+                              }
+                              return false;
+                            }
+                          },
+                        )
+                    : null,
                 mediaVisibilityLabel: _mediaVisibilityLabel(
                   ref
                       .read(localStorageServiceProvider)

@@ -58,9 +58,24 @@ class _NewMessageScreenState extends ConsumerState<NewMessageScreen> {
           .order('name', ascending: true)
           .limit(100);
 
+      final authUserId = Supabase.instance.client.auth.currentUser?.id;
+      final currentUsername =
+          ref.read(userProvider).value?.username?.trim().toLowerCase();
       if (mounted) {
         setState(() {
-          _questUsers = List<Map<String, dynamic>>.from(res);
+          _questUsers = List<Map<String, dynamic>>.from(res).where((u) {
+            final uid = u['id'] as String?;
+            if (authUserId != null && authUserId.isNotEmpty && uid == authUserId) {
+              return false;
+            }
+            final uname = (u['username'] as String?)?.trim().toLowerCase();
+            if (currentUsername != null &&
+                currentUsername.isNotEmpty &&
+                uname == currentUsername) {
+              return false;
+            }
+            return true;
+          }).toList();
           _isLoadingUsers = false;
         });
       }
@@ -81,7 +96,6 @@ class _NewMessageScreenState extends ConsumerState<NewMessageScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final userProfile = ref.watch(userProvider).value;
     final totalContacts = _questUsers.length;
 
     return Scaffold(
@@ -124,7 +138,7 @@ class _NewMessageScreenState extends ConsumerState<NewMessageScreen> {
               _sortAlphabetical ? LucideIcons.arrowDownAZ : LucideIcons.arrowUpDown,
               color: colors.textPrimary,
             ),
-            tooltip: _sortAlphabetical ? 'Sorted Alphabetically' : 'Sorted by Last Seen',
+            tooltip: _sortAlphabetical ? 'Sorted A–Z' : 'Sorted by Recently Joined',
             onPressed: () {
               HapticFeedback.selectionClick();
               setState(() => _sortAlphabetical = !_sortAlphabetical);
@@ -161,19 +175,16 @@ class _NewMessageScreenState extends ConsumerState<NewMessageScreen> {
                 onAddContact: () => AddContactDialog.show(context),
               ),
             ),
-            SliverToBoxAdapter(
-              child: MessageYourselfCard(
-                userName: userProfile?.name,
-                avatarUrl: userProfile?.avatarUrl,
-              ),
+            const SliverToBoxAdapter(
+              child: MessageYourselfCard(),
             ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
                 child: Text(
                   _sortAlphabetical
-                      ? 'Sorted alphabetically'
-                      : 'Sorted by last seen time',
+                      ? 'Sorted A–Z'
+                      : 'Sorted by recently joined',
                   style: TextStyle(
                     color: colors.questBlue,
                     fontSize: 13,
@@ -205,9 +216,17 @@ class _NewMessageScreenState extends ConsumerState<NewMessageScreen> {
 
     if (_sortAlphabetical) {
       filteredUsers.sort((a, b) {
-        final aName = (a['name'] as String? ?? '').toLowerCase();
-        final bName = (b['name'] as String? ?? '').toLowerCase();
+        final aName = (a['name'] as String? ?? a['username'] as String? ?? '')
+            .toLowerCase();
+        final bName = (b['name'] as String? ?? b['username'] as String? ?? '')
+            .toLowerCase();
         return aName.compareTo(bName);
+      });
+    } else {
+      filteredUsers.sort((a, b) {
+        final aCreated = (a['createdAt'] as String?) ?? '';
+        final bCreated = (b['createdAt'] as String?) ?? '';
+        return bCreated.compareTo(aCreated);
       });
     }
 

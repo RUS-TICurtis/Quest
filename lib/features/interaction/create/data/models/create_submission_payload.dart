@@ -57,6 +57,18 @@ class CreateSubmissionPayload {
   /// Whether video audio has been muted by the creator.
   final bool isMuted;
 
+  /// Optional video trim start offset in milliseconds.
+  final int? trimStartMs;
+
+  /// Optional video trim end offset in milliseconds.
+  final int? trimEndMs;
+
+  /// Whether HD video quality was toggled on during preview/edit.
+  final bool isHd;
+
+  /// Optional estimated or pre-compressed video output size in bytes.
+  final int? compressedSizeBytes;
+
   const CreateSubmissionPayload({
     required this.mediaType,
     this.mediaPath,
@@ -74,11 +86,22 @@ class CreateSubmissionPayload {
     this.stickers = const [],
     this.overlayItems = const [],
     this.isMuted = false,
+    this.trimStartMs,
+    this.trimEndMs,
+    this.isHd = false,
+    this.compressedSizeBytes,
   });
 
   bool get isText => mediaType == CreateMediaType.text;
   bool get isVideo => mediaType == CreateMediaType.video;
   bool get isImage => mediaType == CreateMediaType.image;
+
+  /// Trimmed duration when both [trimStartMs] and [trimEndMs] are set.
+  Duration? get trimmedDuration {
+    if (trimStartMs == null || trimEndMs == null) return null;
+    final diff = trimEndMs! - trimStartMs!;
+    return diff > 0 ? Duration(milliseconds: diff) : null;
+  }
 
   /// Path to upload (prefers burned-in PNG for photos with overlays).
   String? get effectiveUploadPath => burnedMediaPath ?? mediaPath;
@@ -101,6 +124,11 @@ class CreateSubmissionPayload {
     List<String>? stickers,
     List<MediaOverlayItem>? overlayItems,
     bool? isMuted,
+    int? trimStartMs,
+    int? trimEndMs,
+    bool clearTrim = false,
+    bool? isHd,
+    int? compressedSizeBytes,
   }) {
     return CreateSubmissionPayload(
       mediaType: mediaType ?? this.mediaType,
@@ -121,6 +149,10 @@ class CreateSubmissionPayload {
       stickers: stickers ?? this.stickers,
       overlayItems: overlayItems ?? this.overlayItems,
       isMuted: isMuted ?? this.isMuted,
+      trimStartMs: clearTrim ? null : (trimStartMs ?? this.trimStartMs),
+      trimEndMs: clearTrim ? null : (trimEndMs ?? this.trimEndMs),
+      isHd: isHd ?? this.isHd,
+      compressedSizeBytes: compressedSizeBytes ?? this.compressedSizeBytes,
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,13 +49,38 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
     with WidgetsBindingObserver {
   late PageController _pageController;
   int _lastSyncedCount = 0;
+  int _currentPage = 0;
   bool _isFastForwarding = false;
+  DateTime _lastWheelStep = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _currentPage = widget.initialIndex;
     _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  void _stepPage(int delta) {
+    if (!_pageController.hasClients || widget.items.isEmpty) return;
+    final target = (_currentPage + delta).clamp(0, widget.items.length - 1);
+    if (target == _currentPage) return;
+    _pageController.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _toggleCurrentPlayback(FeedVideoPool pool) {
+    final controller = pool.getController(_currentPage);
+    if (controller == null || !pool.isInitialized(_currentPage)) return;
+    if (controller.value.isPlaying) {
+      controller.pause();
+    } else {
+      controller.play();
+    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -120,23 +146,53 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: VisibilityDetector(
-        key: ValueKey('video-feed-visibility-${widget.poolProvider.hashCode}'),
-        onVisibilityChanged: (info) {
-          pool.setGlobalPause(info.visibleFraction == 0);
+      body: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              _stepPage(1),
+          const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+              _stepPage(1),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              _stepPage(-1),
+          const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+              _stepPage(-1),
+          const SingleActivator(LogicalKeyboardKey.space): () =>
+              _toggleCurrentPlayback(pool),
+          const SingleActivator(LogicalKeyboardKey.keyM): () =>
+              pool.toggleMute(),
         },
-        child: PageView.builder(
-          controller: _pageController,
-          scrollDirection: widget.scrollDirection,
-          physics: widget.scrollDirection == Axis.vertical
-              ? const TikTokScrollPhysics()
-              : null,
-          itemCount: itemCount,
-          onPageChanged: (index) {
-            widget.onPageChanged?.call(index);
-            pool.onPageChanged(index);
-            _precacheNextThumbnail(index);
-          },
+        child: Focus(
+          autofocus: true,
+          child: Listener(
+            onPointerSignal: (event) {
+              if (widget.scrollDirection != Axis.vertical ||
+                  event is! PointerScrollEvent) {
+                return;
+              }
+              if (event.scrollDelta.dy.abs() < 18) return;
+              final now = DateTime.now();
+              if (now.difference(_lastWheelStep).inMilliseconds < 260) return;
+              _lastWheelStep = now;
+              _stepPage(event.scrollDelta.dy > 0 ? 1 : -1);
+            },
+            child: VisibilityDetector(
+              key: ValueKey('video-feed-visibility-${widget.poolProvider.hashCode}'),
+              onVisibilityChanged: (info) {
+                pool.setGlobalPause(info.visibleFraction == 0);
+              },
+              child: PageView.builder(
+                controller: _pageController,
+                scrollDirection: widget.scrollDirection,
+                physics: widget.scrollDirection == Axis.vertical
+                    ? const TikTokScrollPhysics()
+                    : null,
+                itemCount: itemCount,
+                onPageChanged: (index) {
+                  _currentPage = index;
+                  widget.onPageChanged?.call(index);
+                  pool.onPageChanged(index);
+                  _precacheNextThumbnail(index);
+                },
           itemBuilder: (context, index) {
             final item = widget.items[index];
             final url = widget.urlBuilder(item);
@@ -343,6 +399,9 @@ class _VideoFeedState<T> extends ConsumerState<VideoFeed<T>>
             );
           },
         ),
+      ),
+      ),
+      ),
       ),
     );
   }

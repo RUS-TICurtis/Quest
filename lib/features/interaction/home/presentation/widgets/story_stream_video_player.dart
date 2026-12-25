@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -99,9 +100,17 @@ class _StoryStreamVideoPlayerState extends State<StoryStreamVideoPlayer> {
     try {
       bool isCellular = false;
       try {
+        final bool isDesktop = !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.windows ||
+                defaultTargetPlatform == TargetPlatform.macOS ||
+                defaultTargetPlatform == TargetPlatform.linux);
         final results = await Connectivity().checkConnectivity();
-        isCellular = !results.contains(ConnectivityResult.wifi) &&
-            !results.contains(ConnectivityResult.ethernet);
+        final isUnmetered = results.contains(ConnectivityResult.wifi) ||
+            results.contains(ConnectivityResult.ethernet) ||
+            (isDesktop &&
+                !results.contains(ConnectivityResult.mobile) &&
+                !results.contains(ConnectivityResult.none));
+        isCellular = !isUnmetered;
       } catch (_) {}
 
       final optimizedUrl = MuxStreamUrlOptimizer.optimizeStreamUrl(

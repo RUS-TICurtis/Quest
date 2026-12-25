@@ -7,6 +7,7 @@ import 'core/router/app_router.dart';
 import 'core/services/app_launcher_service.dart';
 import 'core/services/app_notification_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/quest_scroll_behavior.dart';
 import 'core/theme/theme_mode_provider.dart';
 
 /// Global root ScaffoldMessenger key for dispatching app-wide persistent snackbars.
@@ -35,6 +36,7 @@ class QuestApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
+      scrollBehavior: const QuestScrollBehavior(),
       routerConfig: router,
       builder: (context, child) {
         return Listener(
@@ -46,18 +48,24 @@ class QuestApp extends ConsumerWidget {
               debugPrint('[QuestApp] Presence activity update failed: $error');
             }
           },
-          child: Stack(
-            children: [
-              ?child,
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (_) => Stack(
                   children: [
-                    ActiveCallBanner(),
-                    IncomingCallOverlay(),
+                    ?child,
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ActiveCallBanner(),
+                          IncomingCallOverlay(),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),

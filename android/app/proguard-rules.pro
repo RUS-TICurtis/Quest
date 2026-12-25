@@ -23,9 +23,12 @@
 -keep class io.supabase.** { *; }
 -keep class com.goterl.** { *; }
 
-# Agora RTC SDK (prevent R8/ProGuard obfuscation of JNI classes)
--keep class io.agora.** { *; }
--dontwarn io.agora.**
+# LiveKit & WebRTC (prevent R8/ProGuard obfuscation of native JNI classes)
+-keep class org.webrtc.** { *; }
+-keep class io.livekit.** { *; }
+-keep class com.cloudwebrtc.webrtc.** { *; }
+-dontwarn org.webrtc.**
+-dontwarn io.livekit.**
 
 # Flutter Play Core / Deferred Components (not used, suppress R8 missing class warnings)
 -dontwarn com.google.android.play.core.splitcompat.SplitCompatApplication

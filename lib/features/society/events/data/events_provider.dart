@@ -21,6 +21,9 @@ class Event {
   final bool isRsvpd;
   final String? muxPlaybackId;
   final String? videoUrl;
+  final double? latitude;
+  final double? longitude;
+  final DateTime? startsAt;
 
   Event({
     required this.id,
@@ -40,7 +43,12 @@ class Event {
     this.isRsvpd = false,
     this.muxPlaybackId,
     this.videoUrl,
+    this.latitude,
+    this.longitude,
+    this.startsAt,
   });
+
+  bool get hasCoordinates => latitude != null && longitude != null;
 
   Event copyWith({
     String? id,
@@ -59,6 +67,9 @@ class Event {
     bool? isRsvpd,
     String? muxPlaybackId,
     String? videoUrl,
+    double? latitude,
+    double? longitude,
+    DateTime? startsAt,
   }) {
     return Event(
       id: id ?? this.id,
@@ -77,6 +88,9 @@ class Event {
       isRsvpd: isRsvpd ?? this.isRsvpd,
       muxPlaybackId: muxPlaybackId ?? this.muxPlaybackId,
       videoUrl: videoUrl ?? this.videoUrl,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      startsAt: startsAt ?? this.startsAt,
     );
   }
 
@@ -106,6 +120,11 @@ class Event {
       muxPlaybackId:
           (json['muxPlaybackId'] ?? json['mux_playback_id']) as String?,
       videoUrl: (json['videoUrl'] ?? json['video_url']) as String?,
+      latitude: (json['latitude'] ?? json['lat'] as num?)?.toDouble(),
+      longitude: (json['longitude'] ?? json['lng'] as num?)?.toDouble(),
+      startsAt: json['starts_at'] != null
+          ? DateTime.tryParse(json['starts_at'].toString())
+          : null,
     );
   }
 
@@ -118,6 +137,9 @@ class Event {
       'date': date,
       'time': time,
       'location': location,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (startsAt != null) 'starts_at': startsAt!.toUtc().toIso8601String(),
       'attendeesCount': attendeesCount,
       'imageUrl': imageUrl,
       'category': category,

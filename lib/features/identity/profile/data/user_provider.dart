@@ -11,6 +11,8 @@ import 'package:quest/features/identity/profile/data/user_repository.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 
+part 'parts/user_provider_social_part.dart';
+
 class QuestItem {
   final String id;
   final String title;
@@ -234,6 +236,9 @@ class UserState {
 }
 
 class UserNotifier extends AsyncNotifier<UserState> {
+  UserState? get _currentUserState => state.value;
+  String? get _currentAuthUserId => ref.read(authProvider).user?.id;
+  void _emitUserState(UserState next) => state = AsyncData(next);
   late UserRepository _repository;
   bool _isSyncingAvatar = false;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
@@ -623,80 +628,6 @@ class UserNotifier extends AsyncNotifier<UserState> {
       await _updateState(nextState.copyWith(currentXp: decrementedXp));
     } else {
       await _updateState(nextState);
-    }
-  }
-
-  Future<void> toggleJoinCommunity(String communityId) async {
-    final currentState = state.value;
-    final userId = ref.read(authProvider).user?.id;
-    if (currentState == null) return;
-
-    final list = List<String>.from(currentState.joinedCommunityIds);
-    final isJoining = !list.contains(communityId);
-
-    if (isJoining) {
-      list.add(communityId);
-      state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
-      if (userId != null && userId.isNotEmpty) {
-        try {
-          await _repository.joinCommunity(userId, communityId);
-          final awarded = await _repository.awardXp(communityId, 'community_join');
-          if (awarded > 0) await applyServerAwardLocally(awarded);
-        } catch (e) {
-          list.remove(communityId);
-          state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
-          rethrow;
-        }
-      }
-    } else {
-      list.remove(communityId);
-      state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
-      if (userId != null && userId.isNotEmpty) {
-        try {
-          await _repository.leaveCommunity(userId, communityId);
-        } catch (e) {
-          list.add(communityId);
-          state = AsyncData(currentState.copyWith(joinedCommunityIds: list));
-          rethrow;
-        }
-      }
-    }
-  }
-
-  Future<void> toggleRsvpEvent(String eventId) async {
-    final currentState = state.value;
-    final userId = ref.read(authProvider).user?.id;
-    if (currentState == null) return;
-
-    final list = List<String>.from(currentState.rsvpdEventIds);
-    final isRsvping = !list.contains(eventId);
-
-    if (isRsvping) {
-      list.add(eventId);
-      state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
-      if (userId != null && userId.isNotEmpty) {
-        try {
-          await _repository.rsvpEvent(userId, eventId);
-          final awarded = await _repository.awardXp(eventId, 'event_rsvp');
-          if (awarded > 0) await applyServerAwardLocally(awarded);
-        } catch (e) {
-          list.remove(eventId);
-          state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
-          rethrow;
-        }
-      }
-    } else {
-      list.remove(eventId);
-      state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
-      if (userId != null && userId.isNotEmpty) {
-        try {
-          await _repository.cancelRsvpEvent(userId, eventId);
-        } catch (e) {
-          list.add(eventId);
-          state = AsyncData(currentState.copyWith(rsvpdEventIds: list));
-          rethrow;
-        }
-      }
     }
   }
 

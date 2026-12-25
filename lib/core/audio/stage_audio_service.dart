@@ -193,7 +193,12 @@ class QuestStageAudioService implements StageAudioService {
       _updateConnectionState(AudioConnectionState.connected);
 
       if (isSpeaker && !_isMicrophoneMuted) {
-        await room.localParticipant?.setMicrophoneEnabled(true);
+        try {
+          await room.localParticipant?.setMicrophoneEnabled(true);
+        } catch (micErr) {
+          _isMicrophoneMuted = true;
+          debugPrint('[StageAudioService] Microphone enable failed: $micErr');
+        }
       }
     } catch (e) {
       debugPrint('[StageAudioService] Connect failed: $e');

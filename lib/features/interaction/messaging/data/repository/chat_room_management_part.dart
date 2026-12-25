@@ -596,4 +596,47 @@ mixin _ChatRoomManagementPart on _ChatRepoBase {
       );
     }
   }
+
+  /// Elevates a room member to `'admin'` or demotes back to `'member'`.
+  Future<bool> updateParticipantRole({
+    required String roomId,
+    required String targetUserId,
+    required String role,
+  }) async {
+    try {
+      await _supabase
+          .from('chat_participants')
+          .update({'role': role})
+          .eq('roomId', roomId)
+          .eq('userId', targetUserId);
+      return true;
+    } catch (e) {
+      debugPrint('[ChatRepository] updateParticipantRole error: $e');
+      return false;
+    }
+  }
+
+  /// Sets a participant's title in a group/channel.
+  /// When [asAdmin] is `true`, writes `admin_title` (which overrides the
+  /// member's own `custom_title`); otherwise updates the member's `custom_title`.
+  Future<bool> updateParticipantTitle({
+    required String roomId,
+    required String targetUserId,
+    required String? title,
+    required bool asAdmin,
+  }) async {
+    try {
+      final trimmed = title?.trim();
+      final column = asAdmin ? 'admin_title' : 'custom_title';
+      await _supabase
+          .from('chat_participants')
+          .update({column: (trimmed == null || trimmed.isEmpty) ? null : trimmed})
+          .eq('roomId', roomId)
+          .eq('userId', targetUserId);
+      return true;
+    } catch (e) {
+      debugPrint('[ChatRepository] updateParticipantTitle error: $e');
+      return false;
+    }
+  }
 }

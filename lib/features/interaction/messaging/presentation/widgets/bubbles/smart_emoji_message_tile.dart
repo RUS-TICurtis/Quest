@@ -1,6 +1,11 @@
+import 'dart:io' show gzip;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
-import 'package:quest/core/emoji/noto_emoji_service.dart';
+import 'package:quest/core/emoji/fluent_3d_sprite_atlas.dart';
 import 'package:quest/core/widgets/themed_emoji.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
@@ -11,7 +16,7 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 /// - **1 emoji alone**: no chat bubble chrome, jumbo 52–56sp (or Lottie with
 ///   smooth pulsing Flutter fallback if asset is missing), floating dark timestamp pill.
 /// - **2–3 emojis alone**: standard `BubbleContainer` with larger 32sp / 28sp glyphs.
-class SmartEmojiMessageTile extends StatelessWidget {
+class SmartEmojiMessageTile extends ConsumerWidget {
   final String text;
   final EmojiAnalysisResult analysis;
   final String messageId;
@@ -41,10 +46,22 @@ class SmartEmojiMessageTile extends StatelessWidget {
     this.onReactionTap,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final fallbackFonts = NotoEmojiService.fontFamilyFallback;
+  static String _hexUnderscore(String emoji) => emoji.runes
+      .where((r) => r != 0xFE0F)
+      .map((r) => r.toRadixString(16).toLowerCase())
+      .join('_');
 
+  static Future<LottieComposition?> _decodeTgs(List<int> bytes) async {
+    try {
+      final decoded = kIsWeb ? bytes : gzip.decode(bytes);
+      return await LottieComposition.fromBytes(Uint8List.fromList(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     // 2–3 emojis stay INSIDE a standard chat bubble at larger sizes.
     if (analysis.hasBubble) {
       return BubbleContainer(
@@ -62,20 +79,23 @@ class SmartEmojiMessageTile extends StatelessWidget {
                 isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: text
-                    .trim()
-                    .characters
-                    .where((c) => c.trim().isNotEmpty)
-                    .map(
-                      (c) => ThemedEmoji(
-                        emoji: c,
-                        size: analysis.fontSize + 4,
-                      ),
-                    )
-                    .toList(),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final entry in text
+                      .trim()
+                      .characters
+                      .where((c) => c.trim().isNotEmpty)
+                      .toList()
+                      .asMap()
+                      .entries) ...[
+                    if (entry.key > 0) const SizedBox(width: 4),
+                    ThemedEmoji(
+                      emoji: entry.value,
+                      size: analysis.fontSize + 4,
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: 2),
               BubbleMetaRow(
@@ -91,8 +111,27 @@ class SmartEmojiMessageTile extends StatelessWidget {
     }
 
     // 1 emoji alone: NO chat bubble chrome.
-    final Widget emojiWidget =
-        analysis.mode == MessageRenderMode.animatedLottie &&
+    final trimmed = text.trim();
+    final tgsHex = _hexUnderscore(trimmed);
+    final atlas = ref.watch(fluent3dSpriteAtlasProvider).value;
+    final hasBundledTgs =
+        !kIsWeb && (atlas?.hasBundledLottie(tgsHex) ?? false);
+    final Widget emojiWidget = hasBundledTgs
+        ? SizedBox(
+            width: 108,
+            height: 108,
+            child: Lottie.asset(
+              'assets/emojis/lottie/$tgsHex.tgs',
+              decoder: _decodeTgs,
+              repeat: true,
+              fit: BoxFit.contain,
+              errorBuilder: (ctx, error, stack) => _PulsingFallbackEmoji(
+                emoji: trimmed,
+                fontSize: analysis.fontSize,
+              ),
+            ),
+          )
+        : (analysis.mode == MessageRenderMode.animatedLottie &&
                 analysis.lottieAssetPath != null
             ? SizedBox(
                 width: 108,
@@ -102,16 +141,15 @@ class SmartEmojiMessageTile extends StatelessWidget {
                   repeat: true,
                   fit: BoxFit.contain,
                   errorBuilder: (ctx, error, stack) => _PulsingFallbackEmoji(
-                    emoji: text.trim(),
+                    emoji: trimmed,
                     fontSize: analysis.fontSize,
-                    fontFamilyFallback: fallbackFonts,
                   ),
                 ),
               )
             : ThemedEmoji(
-                emoji: text.trim(),
+                emoji: trimmed,
                 size: analysis.fontSize + 8,
-              );
+              ));
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -168,11 +206,10 @@ class SmartEmojiMessageTile extends StatelessWidget {
                         ),
                         child: Text(
                           '${r.emoji} ${r.count}',
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: Colors.white,
                             fontWeight: FontWeight.w600,
-                            fontFamilyFallback: fallbackFonts,
                           ),
                         ),
                       ),
@@ -190,12 +227,10 @@ class SmartEmojiMessageTile extends StatelessWidget {
 class _PulsingFallbackEmoji extends StatefulWidget {
   final String emoji;
   final double fontSize;
-  final List<String>? fontFamilyFallback;
 
   const _PulsingFallbackEmoji({
     required this.emoji,
     required this.fontSize,
-    this.fontFamilyFallback,
   });
 
   @override
@@ -228,7 +263,6 @@ class _PulsingFallbackEmojiState extends State<_PulsingFallbackEmoji>
           style: TextStyle(
             fontSize: widget.fontSize,
             height: 1.1,
-            fontFamilyFallback: widget.fontFamilyFallback,
           ),
         ),
       ),

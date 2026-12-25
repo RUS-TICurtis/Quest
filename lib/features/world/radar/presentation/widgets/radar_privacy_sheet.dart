@@ -13,12 +13,14 @@ class RadarPrivacySheet extends StatefulWidget {
   final RadarVisibilityMode initialMode;
   final DateTime? initialGhostUntil;
   final bool initialFuzzy;
+  final int initialProximityKm;
   final String initialEmoji;
   final String initialStatusText;
   final Future<void> Function({
     required RadarVisibilityMode mode,
     DateTime? ghostUntil,
     required bool isFuzzy,
+    required int proximityKm,
     required String statusEmoji,
     required String statusText,
   }) onSave;
@@ -28,6 +30,7 @@ class RadarPrivacySheet extends StatefulWidget {
     required this.initialMode,
     this.initialGhostUntil,
     required this.initialFuzzy,
+    this.initialProximityKm = 15,
     required this.initialEmoji,
     required this.initialStatusText,
     required this.onSave,
@@ -38,12 +41,14 @@ class RadarPrivacySheet extends StatefulWidget {
     required RadarVisibilityMode initialMode,
     DateTime? initialGhostUntil,
     required bool initialFuzzy,
+    int initialProximityKm = 15,
     required String initialEmoji,
     required String initialStatusText,
     required Future<void> Function({
       required RadarVisibilityMode mode,
       DateTime? ghostUntil,
       required bool isFuzzy,
+      required int proximityKm,
       required String statusEmoji,
       required String statusText,
     }) onSave,
@@ -54,12 +59,13 @@ class RadarPrivacySheet extends StatefulWidget {
       backgroundColor: context.colors.surface,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => RadarPrivacySheet(
         initialMode: initialMode,
         initialGhostUntil: initialGhostUntil,
         initialFuzzy: initialFuzzy,
+        initialProximityKm: initialProximityKm,
         initialEmoji: initialEmoji,
         initialStatusText: initialStatusText,
         onSave: onSave,
@@ -75,10 +81,12 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
   late RadarVisibilityMode _mode;
   DateTime? _ghostUntil;
   late bool _isFuzzy;
+  late int _proximityKm;
   late String _emoji;
   late final TextEditingController _statusController;
 
   static const _statusEmojis = ['', '☕', '🎧', '🏃', '🎮', '📚', '✨'];
+  static const _proximityPresetsKm = [1, 5, 15, 50, 0];
 
   @override
   void initState() {
@@ -86,6 +94,7 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
     _mode = widget.initialMode;
     _ghostUntil = widget.initialGhostUntil;
     _isFuzzy = widget.initialFuzzy;
+    _proximityKm = widget.initialProximityKm;
     _emoji = widget.initialEmoji;
     _statusController = TextEditingController(text: widget.initialStatusText);
   }
@@ -104,7 +113,7 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 12, 18, bottomInset + 16),
+        padding: EdgeInsets.fromLTRB(16, 10, 16, bottomInset + 14),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -112,7 +121,7 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
             children: [
               Center(
                 child: Container(
-                  width: 44,
+                  width: 36,
                   height: 4,
                   decoration: BoxDecoration(
                     color: colors.border,
@@ -120,16 +129,35 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              Text(
-                'Radar Privacy & Status',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Radar Privacy & Status',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      LucideIcons.x,
+                      size: 19,
+                      color: colors.textMuted,
+                    ),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.pop(context);
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
 
               // Visibility Mode
               RadioGroup<RadarVisibilityMode>(
@@ -148,19 +176,24 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                     for (final m in RadarVisibilityMode.values)
                       RadioListTile<RadarVisibilityMode>(
                         value: m,
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
                         activeColor: colors.questBlue,
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           m.label,
                           style: TextStyle(
                             color: colors.textPrimary,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
                           m.description,
-                          style:
-                              TextStyle(color: colors.textMuted, fontSize: 12),
+                          style: TextStyle(
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                          ),
                         ),
                       ),
                   ],
@@ -174,16 +207,17 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                   'Ghost Mode Duration',
                   style: TextStyle(
                     color: colors.textMuted,
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Wrap(
-                  spacing: 8,
+                  spacing: 6,
                   children: [
                     ChoiceChip(
-                      label: const Text('3 hours'),
+                      label: const Text('3 hours', style: TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
                       selected: _ghostUntil != null &&
                           _ghostUntil!.difference(DateTime.now()).inHours <= 4,
                       onSelected: (_) => setState(
@@ -192,7 +226,8 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                       ),
                     ),
                     ChoiceChip(
-                      label: const Text('24 hours'),
+                      label: const Text('24 hours', style: TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
                       selected: _ghostUntil != null &&
                           _ghostUntil!.difference(DateTime.now()).inHours > 4,
                       onSelected: (_) => setState(
@@ -201,7 +236,11 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                       ),
                     ),
                     ChoiceChip(
-                      label: const Text('Until turned off'),
+                      label: const Text(
+                        'Until turned off',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      visualDensity: VisualDensity.compact,
                       selected: _ghostUntil == null,
                       onSelected: (_) => setState(() => _ghostUntil = null),
                     ),
@@ -209,24 +248,31 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                 ),
               ],
 
-              const Divider(height: 24),
+              const Divider(height: 20),
 
               // Precision Toggle
               SwitchListTile.adaptive(
+                dense: true,
+                visualDensity: VisualDensity.compact,
                 contentPadding: EdgeInsets.zero,
-                secondary: Icon(LucideIcons.radar, color: colors.questBlue),
+                secondary: Icon(
+                  LucideIcons.radar,
+                  size: 18,
+                  color: colors.questBlue,
+                ),
                 activeTrackColor: colors.questBlue,
                 value: _isFuzzy,
                 title: Text(
                   'Approximate Location (~500m)',
                   style: TextStyle(
                     color: colors.textPrimary,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
-                  'Snaps your pin to a neighborhood grid instead of exact GPS',
-                  style: TextStyle(color: colors.textMuted, fontSize: 12),
+                  'Snaps your pin to a neighborhood grid',
+                  style: TextStyle(color: colors.textMuted, fontSize: 11.5),
                 ),
                 onChanged: (v) {
                   HapticFeedback.selectionClick();
@@ -234,32 +280,58 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                 },
               ),
 
+              const SizedBox(height: 8),
+              Text(
+                'Discovery Proximity',
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                children: _proximityPresetsKm.map((km) {
+                  final label = km == 0 ? 'Any' : '$km km';
+                  return ChoiceChip(
+                    label: Text(label, style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                    selected: _proximityKm == km,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _proximityKm = km);
+                    },
+                  );
+                }).toList(),
+              ),
+
               const SizedBox(height: 10),
               Text(
                 'Map Status Bubble',
                 style: TextStyle(
                   color: colors.textMuted,
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Wrap(
-                spacing: 8,
+                spacing: 6,
                 children: _statusEmojis.map((e) {
                   final selected = _emoji == e;
                   return GestureDetector(
                     onTap: () => setState(() => _emoji = e),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                        horizontal: 9,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: selected
                             ? colors.questBlue.withValues(alpha: 0.18)
                             : colors.background,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: selected ? colors.questBlue : colors.border,
                         ),
@@ -267,7 +339,7 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                       child: Text(
                         e.isEmpty ? 'None' : e,
                         style: TextStyle(
-                          fontSize: e.isEmpty ? 12 : 16,
+                          fontSize: e.isEmpty ? 11.5 : 15,
                           color: colors.textPrimary,
                         ),
                       ),
@@ -275,33 +347,38 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               TextField(
                 textCapitalization: TextCapitalization.sentences,
                 controller: _statusController,
                 maxLength: 60,
-                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                style: TextStyle(color: colors.textPrimary, fontSize: 13),
                 decoration: InputDecoration(
+                  isDense: true,
                   hintText: 'What are you up to? (optional)',
-                  hintStyle: TextStyle(color: colors.textMuted),
+                  hintStyle: TextStyle(color: colors.textMuted, fontSize: 12.5),
                   filled: true,
                   fillColor: colors.background,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide(color: colors.border),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.questBlue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   onPressed: () async {
@@ -311,13 +388,17 @@ class _RadarPrivacySheetState extends State<RadarPrivacySheet> {
                       mode: _mode,
                       ghostUntil: _ghostUntil,
                       isFuzzy: _isFuzzy,
+                      proximityKm: _proximityKm,
                       statusEmoji: _emoji,
                       statusText: _statusController.text.trim(),
                     );
                   },
                   child: const Text(
-                    'Save Radar Settings',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    'Save Settings',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),

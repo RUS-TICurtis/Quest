@@ -43,15 +43,21 @@ class TicTacToeBoard extends StatelessWidget {
                   width: isWinningCell ? 2 : 1,
                 ),
               ),
-              child: Center(
-                child: Text(
-                  mark ?? '',
-                  style: TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w900,
-                    color: mark == 'X' ? colors.questBlue : colors.crimson,
-                  ),
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final glyphSize =
+                      (constraints.maxWidth * 0.48).clamp(22.0, 48.0);
+                  return Center(
+                    child: Text(
+                      mark ?? '',
+                      style: TextStyle(
+                        fontSize: glyphSize,
+                        fontWeight: FontWeight.w900,
+                        color: mark == 'X' ? colors.questBlue : colors.crimson,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           );

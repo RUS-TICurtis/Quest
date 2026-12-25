@@ -603,9 +603,12 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
           _resetRound();
         },
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -674,6 +677,8 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

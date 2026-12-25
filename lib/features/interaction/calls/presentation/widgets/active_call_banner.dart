@@ -37,99 +37,130 @@ class ActiveCallBanner extends ConsumerWidget {
         }
 
         return SafeArea(
-      bottom: false,
-      child: Material(
-        color: Colors.transparent,
-        child: GestureDetector(
-          onTap: () {
-            HapticFeedback.lightImpact();
-            router.push('/call/${session.id}');
-          },
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: colors.emerald,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+          bottom: false,
+          child: Material(
+            color: Colors.transparent,
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.lightImpact();
+                router.push('/call/${session.id}');
+              },
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                decoration: BoxDecoration(
+                  color: colors.emerald,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  isVideo ? LucideIcons.video : LucideIcons.phoneCall,
-                  color: Colors.white,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        peerName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isVideo ? LucideIcons.video : LucideIcons.phoneCall,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            peerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            callState.isConnected
+                                ? 'Tap to return to call'
+                                : 'Connecting…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        callState.isConnected
-                            ? 'Tap to return to call'
-                            : 'Connecting...',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    _BannerCircleAction(
+                      icon: callState.isMuted
+                          ? LucideIcons.micOff
+                          : LucideIcons.mic,
+                      backgroundColor: Colors.white.withValues(alpha: 0.18),
+                      semanticLabel: callState.isMuted ? 'Unmute' : 'Mute',
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ref.read(callControllerProvider.notifier).toggleMute();
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    _BannerCircleAction(
+                      icon: LucideIcons.phoneOff,
+                      backgroundColor: colors.crimson,
+                      semanticLabel: 'End call',
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        ref.read(callControllerProvider.notifier).endCall();
+                      },
+                    ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: callState.isMuted ? 'Unmute' : 'Mute',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    callState.isMuted ? LucideIcons.micOff : LucideIcons.mic,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    ref.read(callControllerProvider.notifier).toggleMute();
-                  },
-                ),
-                IconButton(
-                  tooltip: 'End call',
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    backgroundColor: colors.crimson,
-                  ),
-                  icon: const Icon(
-                    LucideIcons.phoneOff,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    ref.read(callControllerProvider.notifier).endCall();
-                  },
-                ),
-              ],
+              ),
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _BannerCircleAction extends StatelessWidget {
+  final IconData icon;
+  final Color backgroundColor;
+  final String semanticLabel;
+  final VoidCallback onTap;
+
+  const _BannerCircleAction({
+    required this.icon,
+    required this.backgroundColor,
+    required this.semanticLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: Colors.white, size: 16),
         ),
       ),
-    );
-      },
     );
   }
 }

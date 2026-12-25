@@ -2,16 +2,26 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+DateTime? _lastWindowsToastAt;
+const Duration _windowsToastMinGap = Duration(milliseconds: 1200);
+
 /// Displays a native Windows 10/11 Action Center / Notification Area toast
 /// using PowerShell's built-in WinRT `ToastNotificationManager`.
 ///
-/// Passes [title] and [body] via environment variables and XML-escapes them
-/// with `SecurityElement.Escape` to avoid shell or XML injection.
+/// Coalesces rapid bursts (1.2s minimum gap) to avoid spawning multiple
+/// PowerShell processes on low-RAM machines, and XML-escapes all fields.
 Future<void> showWindowsToast({
   required String title,
   required String body,
 }) async {
   if (kIsWeb || !Platform.isWindows) return;
+
+  final now = DateTime.now();
+  if (_lastWindowsToastAt != null &&
+      now.difference(_lastWindowsToastAt!) < _windowsToastMinGap) {
+    return;
+  }
+  _lastWindowsToastAt = now;
 
   const script = r'''
 $ErrorActionPreference = 'Stop'

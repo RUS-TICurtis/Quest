@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -112,6 +115,7 @@ class _HybridAttachmentSheetState extends State<HybridAttachmentSheet> {
 
   final List<String> _selectedIds = [];
   final Map<String, AssetEntity> _entityById = {};
+  final Map<String, SelectedChatMedia> _desktopPickedById = {};
   final Map<String, Uint8List?> _thumbCache = {};
   final List<AssetEntity> _assets = [];
   final InlineMarkdownEditingController _captionController =
@@ -220,6 +224,36 @@ class _HybridAttachmentSheetState extends State<HybridAttachmentSheet> {
     });
   }
 
+  Future<void> _pickDesktopMedia() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.media,
+      );
+      if (files.isEmpty || !mounted) return;
+      const videoExts = {'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'};
+      setState(() {
+        for (final f in files) {
+          final path = f.path;
+          if (path == null || path.isEmpty) continue;
+          if (_selectedIds.length >= _maxSelection) break;
+          final ext = (f.extension ?? '').toLowerCase();
+          _desktopPickedById[path] = SelectedChatMedia(
+            path: path,
+            isVideo: videoExts.contains(ext),
+          );
+          if (!_selectedIds.contains(path)) {
+            _selectedIds.add(path);
+          }
+        }
+        if (_selectedIds.length != 1) {
+          _isViewOnce = false;
+        }
+      });
+    } catch (e) {
+      debugPrint('[HybridAttachmentSheet] Desktop media pick error: $e');
+    }
+  }
+
   Future<void> _handleSendSelected() async {
     if (_selectedIds.isEmpty || _isSending) return;
     setState(() => _isSending = true);
@@ -228,6 +262,11 @@ class _HybridAttachmentSheetState extends State<HybridAttachmentSheet> {
     if (widget.testAssetIds != null) {
       for (final id in _selectedIds) {
         resolved.add(SelectedChatMedia(path: id, isVideo: false));
+      }
+    } else if (!_supportsNativeGallery) {
+      for (final id in _selectedIds) {
+        final item = _desktopPickedById[id];
+        if (item != null) resolved.add(item);
       }
     } else {
       for (final id in _selectedIds) {
@@ -321,7 +360,94 @@ class _HybridAttachmentSheetState extends State<HybridAttachmentSheet> {
     List<String> ids,
   ) {
     if (widget.testAssetIds == null && !_supportsNativeGallery) {
-      // Desktop / Web quick-pick cards
+      // Desktop / Web quick-pick with full caption, HD, Spoiler & View Once parity
+      if (_selectedIds.isNotEmpty) {
+        return ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          children: [
+            Row(
+              children: [
+                Text(
+                  '${_selectedIds.length} selected',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _pickDesktopMedia,
+                  icon: const Icon(LucideIcons.plus, size: 15),
+                  label: const Text('Add more'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: _selectedIds.map((path) {
+                final item = _desktopPickedById[path];
+                final isVideo = item?.isVideo ?? false;
+                return SizedBox(
+                  width: 96,
+                  height: 96,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: isVideo
+                            ? Container(
+                                color: colors.card,
+                                child: Icon(
+                                  LucideIcons.video,
+                                  color: colors.questBlue,
+                                  size: 28,
+                                ),
+                              )
+                            : Image.file(
+                                File(path),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Container(
+                                  color: colors.card,
+                                  child: Icon(
+                                    LucideIcons.image,
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: GestureDetector(
+                          onTap: () => _toggleSelection(path),
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.65),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              LucideIcons.x,
+                              size: 13,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+      }
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -345,7 +471,7 @@ class _HybridAttachmentSheetState extends State<HybridAttachmentSheet> {
                   foregroundColor: Colors.white,
                   shape: const StadiumBorder(),
                 ),
-                onPressed: widget.onPickSystemGallery,
+                onPressed: _pickDesktopMedia,
                 icon: const Icon(LucideIcons.image, size: 17),
                 label: const Text('Choose Photo or Video'),
               ),

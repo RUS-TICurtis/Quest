@@ -239,8 +239,57 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
     }
   }
 
+  Set<String> _collectOrphanedLocalMediaPaths(String threadId) {
+    final allMsgs = _localDb.allChatMessages.toList();
+    final targetPaths = <String>{};
+    for (final m in allMsgs) {
+      if (m.roomId != threadId) continue;
+      final path = m.localMediaPath?.trim();
+      if (path != null && path.isNotEmpty && !path.startsWith('http')) {
+        targetPaths.add(path);
+      }
+    }
+    if (targetPaths.isEmpty) return const <String>{};
+
+    // Reference-count across all remaining rooms (e.g. My Pocket forwards)
+    for (final m in allMsgs) {
+      if (m.roomId == threadId) continue;
+      final otherPath = m.localMediaPath?.trim();
+      if (otherPath != null && targetPaths.contains(otherPath)) {
+        targetPaths.remove(otherPath);
+        if (targetPaths.isEmpty) break;
+      }
+    }
+    return targetPaths;
+  }
+
+  Future<void> _evictAndUnlinkFiles(Iterable<String> orphanedPaths) async {
+    if (kIsWeb) return;
+    for (final path in orphanedPaths) {
+      try {
+        final file = File(path);
+        if (await file.exists()) {
+          PaintingBinding.instance.imageCache.evict(FileImage(file));
+          await file.delete();
+        }
+      } catch (e) {
+        debugPrint('[ChatRepository] Media GC unlink notice for $path: $e');
+      }
+    }
+  }
+
   @override
-  Future<void> deleteThread(String threadId) async {
+  Future<void> deleteThread(
+    String threadId, {
+    bool deleteForBoth = false,
+  }) async {
+    if (threadId == 'ai_coach' || threadId == 'pocket') {
+      await clearHistory(threadId);
+      return;
+    }
+
+    final orphanedMedia = _collectOrphanedLocalMediaPaths(threadId);
+
     await _localDb.deleteChatRoom(threadId);
     final toDelete = _localDb.allChatMessages
         .where((m) => m.roomId == threadId)
@@ -258,24 +307,75 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
     _notifyLocalChange(userId);
 
     if (userId != 'me') {
+      var handledByRpc = false;
       try {
-        await _supabase
-            .from('chat_participants')
-            .delete()
-            .eq('roomId', threadId)
-            .eq('userId', userId);
+        final res = await _supabase.rpc(
+          'delete_chat_history',
+          params: {
+            'p_room_id': threadId,
+            'p_revoke_for_both': deleteForBoth,
+          },
+        );
+        handledByRpc = res == true;
       } catch (_) {}
+
+      if (!handledByRpc) {
+        try {
+          await _supabase
+              .from('chat_participants')
+              .delete()
+              .eq('roomId', threadId)
+              .eq('userId', userId);
+        } catch (_) {}
+      }
     }
+
+    await _evictAndUnlinkFiles(orphanedMedia);
   }
 
   @override
   Future<void> clearHistory(String threadId) async {
+    final orphanedMedia = _collectOrphanedLocalMediaPaths(threadId);
     final toDelete = _localDb.allChatMessages
         .where((m) => m.roomId == threadId)
         .map((m) => m.messageId)
         .toList();
     for (final id in toDelete) {
       await _localDb.deleteChatMessage(id);
+    }
+    await _evictAndUnlinkFiles(orphanedMedia);
+    if (threadId == 'pocket') {
+      final now = DateTime.now();
+      final userId = _supabase.auth.currentUser?.id ?? 'me';
+      final existing = _localDb.getChatRoom('pocket');
+      await _localDb.putChatRoom(
+        LocalChatRoom(
+          roomId: 'pocket',
+          name: 'My Pocket',
+          avatarUrl: existing?.avatarUrl,
+          lastMessageText: 'Save notes, links, voice memos & drafts here',
+          lastMessageTime: _ChatRepoBase._formatMessageTime(
+            now.toIso8601String(),
+          ),
+          unreadCount: 0,
+          isAiCoach: false,
+          roomType: 'pocket',
+        ),
+      );
+      await _localDb.putChatMessage(
+        LocalChatMessage(
+          messageId: 'pocket_welcome',
+          roomId: 'pocket',
+          text:
+              'Welcome to My Pocket. Keep notes, links, voice memos, and drafts here.',
+          senderId: userId,
+          createdAt: now.toIso8601String(),
+          type: 'text',
+          isPending: false,
+        ),
+      );
+      _notifyLocalChange(userId);
+      return;
     }
     if (threadId == 'ai_coach') {
       final now = DateTime.now();
@@ -329,9 +429,12 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
     required String newText,
   }) async {
     final existing = _localDb.getChatMessage(messageId);
+    final updatedMeta = ChatMessageMetadata.fromDynamic(existing?.metadataJson)
+        .copyWith(isEdited: true);
     if (existing != null) {
       await _localDb.putChatMessage(LocalChatMessage(
           messageId: existing.messageId,
+          clientId: existing.clientId,
           roomId: existing.roomId,
           text: newText,
           senderId: existing.senderId,
@@ -339,30 +442,42 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
           type: existing.type,
           isPending: existing.isPending,
           mediaUrl: existing.mediaUrl,
+          localMediaPath: existing.localMediaPath,
           fileName: existing.fileName,
           fileSize: existing.fileSize,
           linkTitle: existing.linkTitle,
           linkSubtitle: existing.linkSubtitle,
           linkTargetRoute: existing.linkTargetRoute,
-          metadataJson: existing.metadataJson,
+          metadataJson: updatedMeta.toJsonString(),
         ),
       );
     }
     final existingRoom = _localDb.getChatRoom(threadId);
     if (existingRoom != null) {
-      await _localDb.putChatRoom(_copyRoomWith(existingRoom, lastMessageText: newText),
-      );
+      final msgs = _localDb.getMessagesForRoom(threadId);
+      if (msgs.isEmpty || msgs.last.messageId == messageId) {
+        await _localDb.putChatRoom(
+          _copyRoomWith(existingRoom, lastMessageText: newText),
+        );
+      }
     }
     final userId = _supabase.auth.currentUser?.id ?? 'me';
     _notifyLocalChange(userId);
 
     if (userId != 'me') {
       try {
-        await _supabase
-            .from('chat_messages')
-            .update({'text': newText})
-            .eq('id', messageId);
-      } catch (_) {}
+        await _supabase.from('chat_messages').update({
+          'text': newText,
+          'metadata': updatedMeta.toJson(),
+        }).eq('id', messageId);
+      } catch (_) {
+        try {
+          await _supabase
+              .from('chat_messages')
+              .update({'text': newText})
+              .eq('id', messageId);
+        } catch (_) {}
+      }
     }
   }
 

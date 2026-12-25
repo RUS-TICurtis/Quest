@@ -90,10 +90,23 @@ extension _WhatsAppTextFieldSheetsPart on _WhatsAppTextFieldState {
     _controller.clear();
   }
 
+  bool get _isDesktopNative =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
   Future<void> _pickImage(ImageSource source) async {
     try {
+      final effectiveSource =
+          _isDesktopNative && source == ImageSource.camera
+              ? ImageSource.gallery
+              : source;
       final ImagePicker picker = ImagePicker();
-      final XFile? file = await picker.pickImage(source: source, imageQuality: 85);
+      final XFile? file = await picker.pickImage(
+        source: effectiveSource,
+        imageQuality: 85,
+      );
       if (file != null) {
         final pickedFile = File(file.path);
         
@@ -170,7 +183,7 @@ extension _WhatsAppTextFieldSheetsPart on _WhatsAppTextFieldState {
                   runSpacing: 20,
                   alignment: WrapAlignment.center,
                   children: [
-                    if (config.showCamera)
+                    if (config.showCamera && !_isDesktopNative)
                       _buildSheetItem(
                         icon: LucideIcons.camera,
                         label: 'Camera',

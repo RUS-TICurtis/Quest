@@ -8,10 +8,23 @@ plugins {
 }
 
 // Firebase is optional for local/offline startup. Apply the Google Services
-// plugin only when the app's private native configuration is present. This
-// allows CI and contributors without Firebase credentials to build the app;
-// Firebase-dependent features remain guarded at runtime.
-if (file("google-services.json").isFile) {
+// plugin only when a matching native configuration is present for the
+// requested flavor. For `dev` builds (`com.quest.quest.dev`), skip the plugin
+// if neither `src/dev/google-services.json` nor a matching client entry in
+// `google-services.json` exists; Firebase-dependent features remain guarded
+// at runtime.
+val requestedTasks = gradle.startParameter.taskNames.joinToString(" ").lowercase()
+val isDevTask = requestedTasks.contains("dev")
+val rootGoogleServices = file("google-services.json")
+val devGoogleServices = file("src/dev/google-services.json")
+val hasDevClientInRoot = rootGoogleServices.isFile &&
+    rootGoogleServices.readText().contains("\"com.quest.quest.dev\"")
+val shouldApplyGoogleServices = if (isDevTask) {
+    devGoogleServices.isFile || hasDevClientInRoot
+} else {
+    rootGoogleServices.isFile
+}
+if (shouldApplyGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -35,6 +48,26 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    flavorDimensions += "app"
+
+    productFlavors {
+        create("prod") {
+            dimension = "app"
+            applicationId = "com.quest.quest"
+            manifestPlaceholders["appName"] = "Quest"
+            manifestPlaceholders["authScheme"] = "io.supabase.quest"
+            manifestPlaceholders["launchScheme"] = "quest"
+        }
+        create("dev") {
+            dimension = "app"
+            applicationId = "com.quest.quest.dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appName"] = "Quest Dev"
+            manifestPlaceholders["authScheme"] = "io.supabase.quest.dev"
+            manifestPlaceholders["launchScheme"] = "quest-dev"
+        }
     }
 
     val keystorePropertiesFile = rootProject.file("key.properties")

@@ -29,6 +29,7 @@ class MediaServiceGateway {
     File file,
     MediaPurpose purpose, {
     UploadStatusCallback? onStatus,
+    bool isHd = false,
   }) async {
     debugPrint('[MediaGateway] Starting video upload for purpose: $purpose');
     if (!kIsWeb) {
@@ -39,7 +40,11 @@ class MediaServiceGateway {
 
     // 1. Compress
     onStatus?.call('Compressing video…');
-    final compressedFile = await MediaCompressor.compressVideo(file, purpose);
+    final compressedFile = await MediaCompressor.compressVideo(
+      file,
+      purpose,
+      isHd: isHd,
+    );
     final fileToUpload = compressedFile ?? file;
 
     if (compressedFile != null && !kIsWeb) {

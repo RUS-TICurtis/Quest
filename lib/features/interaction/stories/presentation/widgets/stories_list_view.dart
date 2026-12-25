@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/utils/time_utils.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/core/widgets/story_ring_avatar.dart';
 import 'package:quest/core/widgets/flat_section.dart';
+import 'package:quest/core/widgets/in_app_share_sheet.dart';
+import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 import 'package:quest/features/interaction/stories/presentation/widgets/my_status_list_screen.dart';
 import 'package:quest/features/interaction/stories/presentation/widgets/story_viewer_modal_v2.dart';
@@ -28,14 +31,45 @@ class StoriesListView extends StatelessWidget {
     required this.onOpenCreator,
   });
 
+  static int _chronological(StoryItem a, StoryItem b) {
+    final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    return aTime.compareTo(bTime);
+  }
+
+  static MyStatusItem _toStatusItem(StoryItem s) {
+    String? thumbnailUrl;
+    if (s.content?.startsWith('http') == true) {
+      thumbnailUrl = s.content;
+    } else if (s.videoUrl?.startsWith('http') == true) {
+      thumbnailUrl = s.videoUrl;
+    } else if (s.muxPlaybackId?.isNotEmpty == true) {
+      thumbnailUrl =
+          'https://image.mux.com/${s.muxPlaybackId}/thumbnail.webp?time=0&width=200';
+    }
+    return MyStatusItem(
+      id: s.id,
+      thumbnailUrl: thumbnailUrl,
+      localMediaPath: s.localMediaPath,
+      textPreview: s.caption,
+      postedTimeLabel: TimeUtils.formatStoryTime(s.createdAt),
+      viewCount: s.viewsCount,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final q = searchQuery.trim().toLowerCase();
+    final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+    final orderedStories = allStories
+        .where((s) => s.createdAt == null || s.createdAt!.isAfter(cutoff))
+        .toList()
+      ..sort(_chronological);
 
-    final myStories = allStories.where((s) => s.isMe).toList();
+    final myStories = orderedStories.where((s) => s.isMe).toList();
     final otherGroups = <String, List<StoryItem>>{};
-    for (final s in allStories) {
+    for (final s in orderedStories) {
       if (s.isMe) continue;
       if (q.isNotEmpty && !s.authorName.toLowerCase().contains(q)) continue;
       final key = (s.authorId != null && s.authorId!.isNotEmpty)
@@ -55,55 +89,84 @@ class StoriesListView extends StatelessWidget {
       }
     }
 
-    final myStatusItems = myStories
-        .map(
-          (s) => MyStatusItem(
-            id: s.id,
-            thumbnailUrl: (s.content != null &&
-                    (s.content!.startsWith('http://') ||
-                        s.content!.startsWith('https://')))
-                ? s.content
-                : (s.videoUrl != null &&
-                        (s.videoUrl!.startsWith('http://') ||
-                            s.videoUrl!.startsWith('https://'))
-                    ? s.videoUrl
-                    : null),
-            textPreview: s.caption,
-            postedTimeLabel: TimeUtils.formatStoryTime(s.createdAt),
-            viewCount: s.viewsCount,
-          ),
-        )
-        .toList();
+    final myStatusItems = myStories.map(_toStatusItem).toList();
 
     void openMyStatusList() {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MyStatusListScreen(
-            statuses: myStatusItems,
-            onTapViewStatus: (index) {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  fullscreenDialog: true,
-                  builder: (_) => StoryViewerModalV2(
-                    customStories: myStories,
-                    initialIndex: index,
-                  ),
-                ),
+          builder: (_) => Consumer(
+            builder: (consumerCtx, ref, _) {
+              final liveStories = (ref.watch(storiesProvider).value ??
+                      const <StoryItem>[])
+                  .where((s) => s.isMe)
+                  .toList()
+                ..sort(_chronological);
+              final liveItems = liveStories.map(_toStatusItem).toList();
+              return MyStatusListScreen(
+                statuses: liveItems,
+                onTapViewStatus: (index) {
+                  Navigator.of(consumerCtx).push(
+                    MaterialPageRoute<void>(
+                      fullscreenDialog: true,
+                      builder: (_) => StoryViewerModalV2(
+                        customStories: liveStories,
+                        initialIndex: index,
+                      ),
+                    ),
+                  );
+                },
+                onDeleteStatus: (item) {
+                  HapticFeedback.mediumImpact();
+                  ref.read(storiesProvider.notifier).deleteStory(item.id);
+                  if (consumerCtx.mounted) {
+                    ScaffoldMessenger.of(consumerCtx).showSnackBar(
+                      const SnackBar(content: Text('Story deleted')),
+                    );
+                  }
+                },
+                onForwardStatus: (item) {
+                  final story = liveStories
+                      .where((s) => s.id == item.id)
+                      .firstOrNull;
+                  final isImageStory =
+                      story?.mediaType == StoryMediaType.image &&
+                      (story?.content?.startsWith('http') ?? false);
+                  ForwardTargetSheet.show(
+                    consumerCtx,
+                    messages: [
+                      ChatMessage(
+                        id: 'story_${item.id}',
+                        text: (item.textPreview?.trim().isNotEmpty ?? false)
+                            ? item.textPreview!.trim()
+                            : 'Story',
+                        isMe: true,
+                        time: TimeUtils.formatStoryTime(story?.createdAt),
+                        type: isImageStory
+                            ? MessageType.image
+                            : MessageType.text,
+                        mediaUrl: isImageStory ? story?.content : null,
+                        linkTargetRoute: 'https://qwst.run/story/${item.id}',
+                      ),
+                    ],
+                  );
+                },
+                onShareExternal: (item) {
+                  InAppShareSheet.show(
+                    context: consumerCtx,
+                    title: '$currentUserName\'s Story',
+                    subtitle: (item.textPreview?.trim().isNotEmpty ?? false)
+                        ? item.textPreview!.trim()
+                        : 'Shared a story',
+                    thumbnailUrl: item.thumbnailUrl,
+                    shareUrl: 'https://qwst.run/story/${item.id}',
+                    authorName: currentUserName,
+                    authorAvatarUrl: currentUserAvatarUrl,
+                  );
+                },
+                onOpenCameraCreator: onOpenCreator,
+                onOpenTextCreator: onOpenCreator,
               );
             },
-            onDeleteStatus: (_) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Delete story from viewer')),
-              );
-            },
-            onForwardStatus: (_) => context.push('/connect/new_message'),
-            onShareExternal: (_) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Story link copied')),
-              );
-            },
-            onOpenCameraCreator: onOpenCreator,
-            onOpenTextCreator: onOpenCreator,
           ),
         ),
       );
@@ -170,6 +233,22 @@ class _StoryAuthorTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final latest = stories.last;
+    final firstUnseenIdx = stories.indexWhere((s) => !s.isSeen);
+    final resumeIndex = firstUnseenIdx >= 0 ? firstUnseenIdx : 0;
+    final seenStates = stories.map((s) => s.isSeen).toList(growable: false);
+    final latestUnseen = firstUnseenIdx >= 0
+        ? stories.lastWhere((s) => !s.isSeen)
+        : null;
+    String? unviewedThumbUrl;
+    if (latestUnseen != null) {
+      if (latestUnseen.mediaType == StoryMediaType.image &&
+          (latestUnseen.content?.startsWith('http') ?? false)) {
+        unviewedThumbUrl = latestUnseen.content;
+      } else if (latestUnseen.muxPlaybackId?.isNotEmpty == true) {
+        unviewedThumbUrl =
+            'https://image.mux.com/${latestUnseen.muxPlaybackId}/thumbnail.webp?time=0&width=200';
+      }
+    }
 
     return Material(
       color: colors.surface,
@@ -181,7 +260,7 @@ class _StoryAuthorTile extends StatelessWidget {
               fullscreenDialog: true,
               builder: (_) => StoryViewerModalV2(
                 customStories: stories,
-                initialIndex: 0,
+                initialIndex: resumeIndex,
               ),
             ),
           );
@@ -190,23 +269,20 @@ class _StoryAuthorTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(2.2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: hasUnseen ? colors.questBlue : colors.border,
-                    width: 2.2,
-                  ),
-                ),
-                child: AppAvatar(
-                  name: latest.authorName,
-                  avatarUrl: latest.authorAvatar,
-                  radius: 24,
-                  fontSize: 16,
-                ),
+              StoryRingAvatar(
+                name: latest.authorName,
+                avatarUrl: latest.authorAvatar,
+                radius: 24,
+                fontSize: 16,
+                mode: StoryRingMode.segmented,
+                seenStates: seenStates,
+                unviewedThumbnailUrl: unviewedThumbUrl,
+                unviewedLocalThumbnailPath: latestUnseen?.localMediaPath,
+                hideRingWhenAllSeen: false,
+                strokeWidth: 2.3,
+                gapWidth: 2.4,
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

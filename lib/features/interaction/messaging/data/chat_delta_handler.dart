@@ -103,6 +103,15 @@ class ChatDeltaHandler {
             !isActiveRoom &&
             localMsg.senderId != currentUserId;
 
+    // Telegram archive rule: unmuted archived chats pop back to the main list
+    // when a new incoming message arrives; muted chats stay archived.
+    final isMuted = localStorage.getMutedThreadIds().contains(roomId);
+    var nextArchived = existingRoom.isArchived;
+    if (nextArchived && shouldIncrementUnread && !isMuted) {
+      nextArchived = false;
+      await localStorage.setThreadArchived(roomId, false);
+    }
+
     await localDb.putChatRoom(
       LocalChatRoom(
         roomId: existingRoom.roomId,
@@ -122,7 +131,7 @@ class ChatDeltaHandler {
         userHandle: existingRoom.userHandle,
         otherUserId: existingRoom.otherUserId,
         memberCount: existingRoom.memberCount,
-        isArchived: existingRoom.isArchived,
+        isArchived: nextArchived,
         draftText: existingRoom.draftText,
         currentUserRole: existingRoom.currentUserRole,
       ),

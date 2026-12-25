@@ -56,7 +56,7 @@ Unlike traditional apps organized by isolated features, Quest is evolving toward
   - `frontend-design`: Tailored to enforce Flutter constraints, Quest design systems, and micro-interactions.
   - `modular-components`: Enforces proactive modularization—extracting reusable widgets, modals, dialogs, formatters, and utilities into dedicated files to prevent monolithic screen files and reduce line counts.
 - **Modularization & Single Responsibility:** Dedicated files for reusable UI components and logic (screens aim for < 250–300 lines) are mandatory. 
-- **Custom Scripts:** A PowerShell script (`build_apk.ps1`) is used for generating APKs, appending random numeric identifiers, and cleaning up previous builds automatically.
+- **Custom Scripts:** PowerShell build scripts (`build_apk.ps1`, `build_android.ps1`, `build_install_arm64.ps1`) support a two-flavor system: `dev` (debug-only, separate application ID `com.quest.quest.dev`) and `main` (supports both debug and release builds); updated `android/app/build.gradle.kts` with flavor dimensions and product flavors.
 
 ## 6. What Needs to be Covered / Next Steps Discussion Points
 - **Architecture Refactoring:** Reorganizing `lib/features/` to physically match the new Platform Domain Model (e.g., consolidating Radar and Places into `lib/features/world/`).

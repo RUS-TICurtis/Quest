@@ -1,8 +1,11 @@
+import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quest/core/theme/app_colors.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/world/radar/data/radar_provider.dart';
+import 'package:quest/features/world/radar/presentation/widgets/map_location_picker_sheet.dart';
 
 class DropBeaconSheet {
   static void show({
@@ -11,6 +14,7 @@ class DropBeaconSheet {
     required HubLocation? currentHub,
     required bool isMember,
     required VoidCallback onPromptSignIn,
+    LatLng? currentLocation,
   }) {
     if (!isMember) {
       onPromptSignIn();
@@ -20,12 +24,15 @@ class DropBeaconSheet {
     final titleController = TextEditingController();
     final descController = TextEditingController();
     int selectedDurationMinutes = 120;
+    LatLng? pickedLocation = currentLocation;
+    String? pickedLabel;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
+        final colors = sheetCtx.colors;
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             return Padding(
@@ -34,9 +41,10 @@ class DropBeaconSheet {
               ),
               child: Container(
                 padding: const EdgeInsets.all(24),
-                decoration: const BoxDecoration(
-                  color: AppColors.card,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                decoration: BoxDecoration(
+                  color: colors.card,
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(28)),
                   border: Border(
                     top: BorderSide(color: AppColors.coral, width: 2),
                   ),
@@ -50,7 +58,7 @@ class DropBeaconSheet {
                         width: 40,
                         height: 4,
                         decoration: BoxDecoration(
-                          color: AppColors.border,
+                          color: colors.border,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -64,7 +72,7 @@ class DropBeaconSheet {
                             color: AppColors.coral.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             LucideIcons.podcast,
                             color: AppColors.coral,
                             size: 24,
@@ -75,22 +83,60 @@ class DropBeaconSheet {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Ignite a Radar Beacon',
                                 style: TextStyle(
-                                  color: AppColors.textPrimary,
+                                  color: colors.textPrimary,
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
                               Text(
-                                'Broadcast a spontaneous meetup at ${currentHub?.name ?? 'current hub'}',
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
+                                pickedLabel != null
+                                    ? 'Pinned at $pickedLabel'
+                                    : (pickedLocation != null
+                                        ? 'Pin a spontaneous meetup at your current location'
+                                        : 'Broadcast a spontaneous meetup at ${currentHub?.name ?? 'current hub'}'),
+                                style: TextStyle(
+                                  color: colors.textMuted,
                                   fontSize: 12,
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () async {
+                            final res = await MapLocationPickerSheet.show(
+                              ctx,
+                              initialLocation: pickedLocation,
+                              initialLabel: pickedLabel ?? '',
+                              title: 'Beacon Location',
+                              confirmLabel: 'Pin Beacon Here',
+                            );
+                            if (res != null) {
+                              setSheetState(() {
+                                pickedLocation = res.point;
+                                pickedLabel = res.label;
+                              });
+                            }
+                          },
+                          icon: Icon(
+                            LucideIcons.mapPin,
+                            size: 14,
+                            color: colors.questBlue,
+                          ),
+                          label: Text(
+                            'Pin',
+                            style: TextStyle(
+                              color: colors.questBlue,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
@@ -99,26 +145,26 @@ class DropBeaconSheet {
                     TextField(
                       textCapitalization: TextCapitalization.sentences,
                       controller: titleController,
-                      style: const TextStyle(
-                        color: AppColors.textPrimary,
+                      style: TextStyle(
+                        color: colors.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                       decoration: InputDecoration(
                         labelText: 'Meetup Title',
-                        labelStyle: const TextStyle(color: AppColors.textMuted),
-                        hintText: 'e.g. Coffee & Fellowship, Evening Prayer Walk',
+                        labelStyle: TextStyle(color: colors.textMuted),
+                        hintText: 'e.g. Coffee & Fellowship, Evening Walk',
                         hintStyle: TextStyle(
-                          color: AppColors.textMuted.withValues(alpha: 0.6),
+                          color: colors.textMuted.withValues(alpha: 0.6),
                         ),
                         filled: true,
-                        fillColor: AppColors.surface,
+                        fillColor: colors.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: colors.border),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
+                          borderSide: BorderSide(
                             color: AppColors.coral,
                             width: 1.5,
                           ),
@@ -130,23 +176,23 @@ class DropBeaconSheet {
                       textCapitalization: TextCapitalization.sentences,
                       controller: descController,
                       maxLines: 2,
-                      style: const TextStyle(color: AppColors.textPrimary),
+                      style: TextStyle(color: colors.textPrimary),
                       decoration: InputDecoration(
                         labelText: 'Details / Where to find you',
-                        labelStyle: const TextStyle(color: AppColors.textMuted),
-                        hintText: 'e.g. Sitting near the corner table with Bible open…',
+                        labelStyle: TextStyle(color: colors.textMuted),
+                        hintText: 'e.g. Sitting near the corner table…',
                         hintStyle: TextStyle(
-                          color: AppColors.textMuted.withValues(alpha: 0.6),
+                          color: colors.textMuted.withValues(alpha: 0.6),
                         ),
                         filled: true,
-                        fillColor: AppColors.surface,
+                        fillColor: colors.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: colors.border),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
+                          borderSide: BorderSide(
                             color: AppColors.coral,
                             width: 1.5,
                           ),
@@ -154,10 +200,10 @@ class DropBeaconSheet {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    const Text(
+                    Text(
                       'Beacon Duration',
                       style: TextStyle(
-                        color: AppColors.textMuted,
+                        color: colors.textMuted,
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.5,
@@ -175,14 +221,14 @@ class DropBeaconSheet {
                             selected: isSel,
                             selectedColor:
                                 AppColors.coral.withValues(alpha: 0.25),
-                            backgroundColor: AppColors.surface,
+                            backgroundColor: colors.surface,
                             side: BorderSide(
-                              color: isSel ? AppColors.coral : AppColors.border,
+                              color: isSel ? AppColors.coral : colors.border,
                             ),
                             labelStyle: TextStyle(
                               color: isSel
                                   ? AppColors.coral
-                                  : AppColors.textMuted,
+                                  : colors.textMuted,
                               fontWeight: isSel
                                   ? FontWeight.bold
                                   : FontWeight.normal,
@@ -225,9 +271,11 @@ class DropBeaconSheet {
                           final title = titleController.text.trim();
                           if (title.isEmpty) {
                             ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                              const SnackBar(
-                                content: Text('Please provide a meetup title.'),
-                                backgroundColor: AppColors.crimson,
+                              SnackBar(
+                                content: const Text(
+                                  'Please provide a meetup title.',
+                                ),
+                                backgroundColor: colors.crimson,
                               ),
                             );
                             return;
@@ -241,15 +289,17 @@ class DropBeaconSheet {
                             description: descController.text.trim(),
                             hubId: currentHub?.id ?? 'hub_1',
                             durationMinutes: selectedDurationMinutes,
+                            lat: pickedLocation?.latitude,
+                            lng: pickedLocation?.longitude,
                           );
 
                           if (success) {
                             messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text(
+                              SnackBar(
+                                content: const Text(
                                   '🔥 Beacon Ignited on Radar! +50 XP awarded.',
                                 ),
-                                backgroundColor: AppColors.emerald,
+                                backgroundColor: colors.emerald,
                                 behavior: SnackBarBehavior.floating,
                               ),
                             );

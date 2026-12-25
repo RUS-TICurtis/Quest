@@ -71,16 +71,42 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>voip</string>
 		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Quest needs camera access to capture videos and photos for experiences and stories.</string>
+	<string>Quest needs camera access for video calls and to capture videos and photos for experiences and stories.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Quest needs microphone access to record audio in videos and participate in live stage rooms.</string>
+	<string>Quest needs microphone access for voice and video calls, recording videos, and live stage rooms.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Quest needs photo library access to upload photos and videos to your experiences and profile.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Quest needs permission to save photos and videos to your photo library.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Quest uses Bluetooth audio devices during voice calls, video calls, and live stages.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+		<string>mailto</string>
+		<string>tel</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.quest.quest.auth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>io.supabase.quest</string>
+				<string>io.supabase.quest.dev</string>
+				<string>quest</string>
+				<string>quest-dev</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -11,6 +11,7 @@ class CallRtcCallbacks {
   final VoidCallback onReconnected;
   final void Function(String reason) onDisconnected;
   final void Function(String message) onError;
+  final void Function(ConnectionQuality quality)? onConnectionQualityChanged;
 
   const CallRtcCallbacks({
     required this.onConnected,
@@ -21,6 +22,7 @@ class CallRtcCallbacks {
     required this.onReconnected,
     required this.onDisconnected,
     required this.onError,
+    this.onConnectionQualityChanged,
   });
 }
 
@@ -39,6 +41,8 @@ abstract interface class CallRtcGateway {
   Future<void> setMicrophoneEnabled(bool enabled);
 
   Future<void> setCameraEnabled(bool enabled);
+
+  Future<void> setScreenShareEnabled(bool enabled);
 
   Future<void> switchCamera();
 
@@ -70,7 +74,16 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
       roomOptions: RoomOptions(
         adaptiveStream: true,
         dynacast: true,
+        defaultAudioCaptureOptions: const AudioCaptureOptions(
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        ),
         defaultAudioPublishOptions: const AudioPublishOptions(dtx: true),
+        defaultCameraCaptureOptions: const CameraCaptureOptions(
+          params: VideoParametersPresets.h540_169,
+        ),
+        defaultVideoPublishOptions: const VideoPublishOptions(simulcast: true),
         e2eeOptions: e2eeOptions,
       ),
     );
@@ -107,6 +120,11 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
       })
       ..on<RoomReconnectingEvent>((_) => callbacks.onReconnecting())
       ..on<RoomReconnectedEvent>((_) => callbacks.onReconnected())
+      ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
+        if (event.participant is LocalParticipant) {
+          callbacks.onConnectionQualityChanged?.call(event.connectionQuality);
+        }
+      })
       ..on<RoomDisconnectedEvent>((event) {
         callbacks.onDisconnected(event.reason?.name ?? 'disconnected');
       });
@@ -127,20 +145,45 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
       callbacks.onRemoteVideoChanged(hasRemoteVideo);
     }
 
-    await room.localParticipant?.setMicrophoneEnabled(true);
+    try {
+      await room.localParticipant?.setMicrophoneEnabled(true);
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] setMicrophoneEnabled notice: $e');
+    }
     if (enableVideo) {
-      await room.localParticipant?.setCameraEnabled(true);
+      try {
+        await room.localParticipant?.setCameraEnabled(true);
+      } catch (e) {
+        debugPrint('[LiveKitCallRtcGateway] setCameraEnabled notice: $e');
+      }
     }
   }
 
   @override
   Future<void> setMicrophoneEnabled(bool enabled) async {
-    await _room?.localParticipant?.setMicrophoneEnabled(enabled);
+    try {
+      await _room?.localParticipant?.setMicrophoneEnabled(enabled);
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] setMicrophoneEnabled($enabled): $e');
+    }
   }
 
   @override
   Future<void> setCameraEnabled(bool enabled) async {
-    await _room?.localParticipant?.setCameraEnabled(enabled);
+    try {
+      await _room?.localParticipant?.setCameraEnabled(enabled);
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] setCameraEnabled($enabled): $e');
+    }
+  }
+
+  @override
+  Future<void> setScreenShareEnabled(bool enabled) async {
+    try {
+      await _room?.localParticipant?.setScreenShareEnabled(enabled);
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] setScreenShareEnabled($enabled): $e');
+    }
   }
 
   @override
@@ -150,15 +193,24 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
         .whereType<LocalVideoTrack>()
         .firstOrNull;
     if (track == null) return;
-    _cameraPosition = _cameraPosition == CameraPosition.front
+    final nextPos = _cameraPosition == CameraPosition.front
         ? CameraPosition.back
         : CameraPosition.front;
-    await track.setCameraPosition(_cameraPosition);
+    try {
+      await track.setCameraPosition(nextPos);
+      _cameraPosition = nextPos;
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] switchCamera notice: $e');
+    }
   }
 
   @override
   Future<void> setSpeakerphoneOn(bool enabled) async {
-    await AudioManager.instance.setSpeakerOutputPreferred(enabled);
+    try {
+      await AudioManager.instance.setSpeakerOutputPreferred(enabled);
+    } catch (e) {
+      debugPrint('[LiveKitCallRtcGateway] setSpeakerphoneOn($enabled): $e');
+    }
   }
 
   @override

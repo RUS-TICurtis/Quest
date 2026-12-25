@@ -3,6 +3,7 @@ part of '../profile_screen.dart';
 extension _ProfileVideosPart on ProfileScreen {
   Widget _buildUploadedVideosSection(BuildContext context, WidgetRef ref) {
     final videosAsync = ref.watch(creatorVideosProvider);
+    final drafts = ref.watch(draftUploadsProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -30,7 +31,7 @@ extension _ProfileVideosPart on ProfileScreen {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      '${videos.length}',
+                      '${videos.length + drafts.length}',
                       style: const TextStyle(
                         color: AppColors.questBlue,
                         fontWeight: FontWeight.bold,
@@ -40,6 +41,33 @@ extension _ProfileVideosPart on ProfileScreen {
                   ),
                   orElse: () => const SizedBox.shrink(),
                 ),
+                if (drafts.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      context.push('/profile/videos');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${drafts.length} pending',
+                        style: const TextStyle(
+                          color: AppColors.gold,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
             TextButton(

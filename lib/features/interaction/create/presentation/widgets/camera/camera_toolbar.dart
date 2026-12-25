@@ -19,6 +19,8 @@ class CameraToolbar extends StatelessWidget {
   final VoidCallback onToggleToolbarExpanded;
   final FlashMode flashMode;
   final VoidCallback onToggleFlash;
+  final bool canFlipCamera;
+  final bool supportsHardwareControls;
 
   const CameraToolbar({
     super.key,
@@ -36,6 +38,8 @@ class CameraToolbar extends StatelessWidget {
     required this.onToggleToolbarExpanded,
     required this.flashMode,
     required this.onToggleFlash,
+    this.canFlipCamera = true,
+    this.supportsHardwareControls = true,
   });
 
   @override
@@ -53,13 +57,15 @@ class CameraToolbar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Flip Camera
-          _buildToolbarIcon(
-            icon: LucideIcons.refreshCw,
-            onTap: onSwitchCamera,
-            tooltip: 'Flip Camera',
-          ),
-          const SizedBox(height: 14),
+          // Flip Camera (hidden on desktop or single-camera devices)
+          if (canFlipCamera) ...[
+            _buildToolbarIcon(
+              icon: LucideIcons.refreshCw,
+              onTap: onSwitchCamera,
+              tooltip: 'Flip Camera',
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Timer (Off, 3s, 10s)
           _buildToolbarIcon(
@@ -126,59 +132,57 @@ class CameraToolbar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-
-          // Zoom Pill Switcher (1x, 2x, 0.5x)
-          GestureDetector(
-            onTap: onCycleZoom,
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  '${currentZoom.toStringAsFixed(currentZoom % 1 == 0 ? 0 : 1)}x',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
+          // Zoom & Flash (mobile hardware controls only)
+          if (supportsHardwareControls) ...[
+            const SizedBox(height: 14),
+            GestureDetector(
+              onTap: onCycleZoom,
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Text(
+                    '${currentZoom.toStringAsFixed(currentZoom % 1 == 0 ? 0 : 1)}x',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-
-          // Expand / Collapse Chevron
-          GestureDetector(
-            onTap: onToggleToolbarExpanded,
-            child: Icon(
-              isToolbarExpanded
-                  ? LucideIcons.chevronUp
-                  : LucideIcons.chevronDown,
-              color: Colors.white70,
-              size: 22,
+            const SizedBox(height: 10),
+            GestureDetector(
+              onTap: onToggleToolbarExpanded,
+              child: Icon(
+                isToolbarExpanded
+                    ? LucideIcons.chevronUp
+                    : LucideIcons.chevronDown,
+                color: Colors.white70,
+                size: 22,
+              ),
             ),
-          ),
-
-          // Expanded tools (Flash)
-          if (isToolbarExpanded) ...[
-            const SizedBox(height: 12),
-            _buildToolbarIcon(
-              icon: flashMode == FlashMode.torch
-                  ? LucideIcons.zap
-                  : flashMode == FlashMode.auto
-                      ? LucideIcons.zap
-                      : LucideIcons.zapOff,
-              color: flashMode != FlashMode.off
-                  ? AppColors.gold
-                  : Colors.white,
-              onTap: onToggleFlash,
-              tooltip: 'Flash',
-            ),
+            if (isToolbarExpanded) ...[
+              const SizedBox(height: 12),
+              _buildToolbarIcon(
+                icon: flashMode == FlashMode.torch
+                    ? LucideIcons.zap
+                    : flashMode == FlashMode.auto
+                        ? LucideIcons.zap
+                        : LucideIcons.zapOff,
+                color: flashMode != FlashMode.off
+                    ? AppColors.gold
+                    : Colors.white,
+                onTap: onToggleFlash,
+                tooltip: 'Flash',
+              ),
+            ],
           ],
         ],
       ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:quest/core/media/media_compressor.dart';
 
 /// Bounded story cache & temp-export sweeper to prevent runtime storage bloat.
 class StoryStorageManager {
@@ -53,6 +54,7 @@ class StoryStorageManager {
           }
         }
       }
+      await MediaCompressor.cleanupVideoCache();
     } catch (_) {
       // Ignore file-lock errors on active uploads
     }

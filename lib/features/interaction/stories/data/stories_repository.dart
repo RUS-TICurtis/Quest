@@ -72,7 +72,7 @@ class SupabaseStoriesRepository implements StoriesRepository {
 
       for (var row in videosData) {
         final profile = row['profiles'] as Map<String, dynamic>?;
-        final authorUsername = profile?['username'] ?? profile?['name'] ?? 'Explorer';
+        final authorUsername = profile?['name'] ?? profile?['username'] ?? 'Explorer';
         final authorAvatar = profile?['avatar_url'] as String?;
         final videoCreatorId = row['user_id']?.toString();
         final isOwner = currentUserId != null && videoCreatorId == currentUserId;
@@ -109,13 +109,71 @@ class SupabaseStoriesRepository implements StoriesRepository {
 
     // 2. Fetch from 'stories' table
     try {
-      final storiesData = await _client
+      final rawStoriesData = await _client
           .from('stories')
           .select()
           .order('createdAt', ascending: false);
+      final storyRows = rawStoriesData
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
 
-      for (var json in storiesData) {
-        final story = StoryItem.fromJson(json);
+      // Hydrate missing author names/avatars via a batched profile lookup so
+      // the stories table does not depend on a PostgREST FK relationship.
+      final missingProfileIds = <String>{};
+      for (final row in storyRows) {
+        final uid = (row['user_id'] ??
+                row['userId'] ??
+                row['authorId'] ??
+                row['author_id'])
+            ?.toString() ??
+            '';
+        final hasName = (row['authorName'] ?? row['author_name'])
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false;
+        final hasAvatar = (row['authorAvatar'] ??
+                row['author_avatar'] ??
+                row['avatar_url'])
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
+            false;
+        if (uid.isNotEmpty && (!hasName || !hasAvatar)) {
+          missingProfileIds.add(uid);
+        }
+      }
+      final profileMap = <String, Map<String, dynamic>>{};
+      if (missingProfileIds.isNotEmpty) {
+        try {
+          final profiles = await _client
+              .from('profiles')
+              .select('id, name, username, avatar_url')
+              .inFilter('id', missingProfileIds.toList());
+          for (final p in (profiles as List).cast<Map<String, dynamic>>()) {
+            if (p['id'] != null) {
+              profileMap[p['id'].toString()] = p;
+            }
+          }
+        } catch (pErr) {
+          debugPrint(
+            '[SupabaseStoriesRepository] stories profile hydrate note: $pErr',
+          );
+        }
+      }
+
+      for (final row in storyRows) {
+        final uid = (row['user_id'] ??
+                row['userId'] ??
+                row['authorId'] ??
+                row['author_id'])
+            ?.toString() ??
+            '';
+        final profile = profileMap[uid];
+        if (profile != null) {
+          row['profiles'] = profile;
+        }
+        final story = StoryItem.fromJson(row);
         if (!combined.any((s) => s.id == story.id)) {
           combined.add(story);
         }
@@ -156,7 +214,9 @@ class SupabaseStoriesRepository implements StoriesRepository {
         authorAvatar: s.authorAvatar,
         mediaUrl: s.content ?? s.videoUrl,
         muxPlaybackId: s.muxPlaybackId,
-        userId: s.isMe ? currentUserId : null,
+        userId: (s.authorId != null && s.authorId!.isNotEmpty)
+            ? s.authorId
+            : (s.isMe ? currentUserId : null),
         isSeen: s.isSeen,
         createdAt: s.createdAt ?? DateTime.now(),
         expiresAt: (s.createdAt ?? DateTime.now()).add(const Duration(hours: 24)),
@@ -166,6 +226,15 @@ class SupabaseStoriesRepository implements StoriesRepository {
       )).toList();
 
       await _localDb.cacheStories(cachedStories);
+
+      // Reconcile sender-side deletions: remove any previously cached server story
+      // that disappeared before its 24h sender TTL (skips local-only drafts).
+      final activeIds = fresh.map((s) => s.id).toSet();
+      for (final local in localStories) {
+        if (!activeIds.contains(local.id) && !local.id.startsWith('story_')) {
+          await _localDb.deleteStoryFromCache(local.id);
+        }
+      }
       return fresh;
     }
 
@@ -195,7 +264,7 @@ class SupabaseStoriesRepository implements StoriesRepository {
         authorAvatar: updated.authorAvatar,
         mediaUrl: updated.content ?? updated.videoUrl,
         muxPlaybackId: updated.muxPlaybackId,
-        userId: currentUserId,
+        userId: updated.authorId ?? currentUserId,
         isSeen: updated.isSeen,
         createdAt: created,
         expiresAt: created.add(const Duration(hours: 24)),
@@ -247,34 +316,48 @@ class SupabaseStoriesRepository implements StoriesRepository {
       authorAvatar: story.authorAvatar,
       mediaUrl: story.content ?? story.videoUrl,
       muxPlaybackId: story.muxPlaybackId,
-      userId: currentUserId,
+      userId: story.authorId ?? currentUserId,
       isSeen: story.isSeen,
       createdAt: story.createdAt ?? DateTime.now(),
       expiresAt: (story.createdAt ?? DateTime.now()).add(const Duration(hours: 24)),
       cachedAt: DateTime.now(),
+      localMediaPath: story.localMediaPath,
+      overlayItemsJson: MediaOverlayItem.listToJsonString(story.overlayItems),
     );
     await _localDb.cacheStories([cStory]);
 
     return story;
   }
 
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  bool _isPersistedStoryId(String storyId) => _uuidPattern.hasMatch(storyId);
+
   @override
   Future<void> deleteStory(String storyId) async {
     await _localDb.deleteStoryFromCache(storyId);
-    if (!storyId.startsWith('s_') && !storyId.startsWith('s')) {
+    if (!_isPersistedStoryId(storyId)) return;
+    try {
+      await _client.functions.invoke(
+        'delete-experience',
+        body: {'id': storyId},
+      );
+    } catch (e) {
       try {
-        await _client.functions.invoke(
-          'delete-experience',
-          body: {'id': storyId},
+        await _client.from('stories').delete().eq('id', storyId);
+      } catch (innerErr) {
+        debugPrint(
+          '[SupabaseStoriesRepository] deleteStory fallback notice: $innerErr',
         );
-      } catch (e) {
-        try {
-          await _client.from('stories').delete().eq('id', storyId);
-        } catch (innerErr) {
-          debugPrint(
-            '[SupabaseStoriesRepository] deleteStory fallback notice: $innerErr',
-          );
-        }
+      }
+      try {
+        await _client.from('videos').delete().eq('id', storyId);
+      } catch (videoErr) {
+        debugPrint(
+          '[SupabaseStoriesRepository] deleteStory video fallback notice: $videoErr',
+        );
       }
     }
   }
@@ -289,7 +372,7 @@ class SupabaseStoriesRepository implements StoriesRepository {
     final sendRemoteReceipt = _prefs?.readReceipts ?? true;
     if (!sendRemoteReceipt) return;
 
-    if (!storyId.startsWith('s_') && !storyId.startsWith('s')) {
+    if (_isPersistedStoryId(storyId)) {
       try {
         await _client
             .from('stories')

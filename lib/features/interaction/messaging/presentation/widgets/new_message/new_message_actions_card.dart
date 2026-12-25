@@ -57,20 +57,12 @@ class NewMessageActionsCard extends StatelessWidget {
           ),
           _Divider(color: colors.border),
 
-          // 3. New Contact (with QR Scanner action)
+          // 3. New Contact
           _ActionRow(
             icon: LucideIcons.userPlus,
             iconColor: colors.questBlue,
             iconBg: colors.questBlue.withValues(alpha: 0.15),
             title: 'New Contact',
-            trailing: IconButton(
-              icon: Icon(LucideIcons.scanLine, color: colors.textMuted, size: 22),
-              tooltip: 'Scan QR Code',
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                onAddContact();
-              },
-            ),
             onTap: () {
               HapticFeedback.lightImpact();
               onAddContact();
@@ -127,7 +119,6 @@ class _ActionRow extends StatelessWidget {
   final Color iconColor;
   final Color iconBg;
   final String title;
-  final Widget? trailing;
   final VoidCallback onTap;
 
   const _ActionRow({
@@ -135,7 +126,6 @@ class _ActionRow extends StatelessWidget {
     required this.iconColor,
     required this.iconBg,
     required this.title,
-    this.trailing,
     required this.onTap,
   });
 
@@ -162,7 +152,6 @@ class _ActionRow extends StatelessWidget {
           fontWeight: FontWeight.w600,
         ),
       ),
-      trailing: trailing,
       onTap: onTap,
     );
   }

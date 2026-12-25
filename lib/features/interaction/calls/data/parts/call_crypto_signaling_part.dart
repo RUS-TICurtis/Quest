@@ -36,36 +36,46 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
     final repo = ref.read(callRepositoryProvider);
 
     _sessionSub?.cancel();
-    _sessionSub = repo.watchCallSession(callId).listen((updated) {
-      if (updated == null || _disposed) return;
-      unawaited(_handleSessionUpdate(updated));
-    });
+    _sessionSub = repo.watchCallSession(callId).listen(
+      (updated) {
+        if (updated == null || _disposed) return;
+        unawaited(_handleSessionUpdate(updated));
+      },
+      onError: (Object err) {
+        debugPrint('[CallController] session stream error: $err');
+      },
+    );
 
     _signalSub?.cancel();
-    _signalSub = repo.watchSignalingData(callId).listen((signals) {
-      if (_disposed) return;
-      final currentUserId = _resolveCurrentUserId();
-      for (final signal in signals) {
-        if (_seenSignalIds.contains(signal.id)) continue;
-        _seenSignalIds.add(signal.id);
-        if (currentUserId != null && signal.senderId == currentUserId) {
-          continue;
+    _signalSub = repo.watchSignalingData(callId).listen(
+      (signals) {
+        if (_disposed) return;
+        final currentUserId = _resolveCurrentUserId();
+        for (final signal in signals) {
+          if (_seenSignalIds.contains(signal.id)) continue;
+          _seenSignalIds.add(signal.id);
+          if (currentUserId != null && signal.senderId == currentUserId) {
+            continue;
+          }
+          Uint8List decoded;
+          try {
+            decoded = Uint8List.fromList(base64Decode(signal.payload));
+          } catch (_) {
+            decoded = Uint8List.fromList(utf8.encode(signal.payload));
+          }
+          _debugCollector?.recordEvent(
+            'signaling_received',
+            {'byte_length': decoded.length},
+          );
+          if (!_signalingController.isClosed) {
+            _signalingController.add(decoded);
+          }
         }
-        Uint8List decoded;
-        try {
-          decoded = Uint8List.fromList(base64Decode(signal.payload));
-        } catch (_) {
-          decoded = Uint8List.fromList(utf8.encode(signal.payload));
-        }
-        _debugCollector?.recordEvent(
-          'signaling_received',
-          {'byte_length': decoded.length},
-        );
-        if (!_signalingController.isClosed) {
-          _signalingController.add(decoded);
-        }
-      }
-    });
+      },
+      onError: (Object err) {
+        debugPrint('[CallController] signaling stream error: $err');
+      },
+    );
   }
 
   Future<void> _handleSessionUpdate(CallSession updated) async {

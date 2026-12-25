@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
+import 'package:quest/features/interaction/create/data/draft_uploads_provider.dart';
 import 'package:quest/core/models/creator_video.dart';
 
 part 'parts/profile_videos_part.dart';

@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-03_
+_Last Modified: 2026-12-25_
 
 # 8. Platform Notes
 
@@ -6,18 +6,22 @@ _Last Modified: 2026-12-03_
 
 | Property | Value |
 |---|---|
-| Package | `com.quest.quest` |
+| Flavors (`dimension = "app"`) | `prod` (`com.quest.quest`, `Quest`, `io.supabase.quest`, `quest`) · `dev` (`com.quest.quest.dev`, `Quest Dev`, `io.supabase.quest.dev`, `quest-dev`) |
 | Min SDK | Flutter Min SDK |
 | Target SDK | Flutter Target SDK |
-| App Label | `Quest` |
 | Build System | Gradle (Kotlin DSL) |
 | Native Arch | `arm64-v8a`, `armeabi-v7a`, `x86_64` (Split APKs available) |
 
 **Notes:**
 - `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` in `android/app/src/main/AndroidManifest.xml` ensure release APK builds have full network connectivity for Supabase and Google Auth.
-- Deep link intent-filter configured for `io.supabase.quest://login-callback`.
-- Google Sign-In requires an Android OAuth Client ID in Google Cloud Console configured with package `com.quest.quest` and debug keystore SHA-1 fingerprint (`7B:41:DF:F2:38:D1:E1:1E:48:FE:E4:0A:58:66:9D:17:63:39:CE:A2`).
-- `url_launcher` requires `<queries>` block in manifest for text processing.
+- Flavor-parameterized deep links (`${authScheme}://login-callback` and `${launchScheme}://launch`) prevent side-by-side OAuth and Home Widget collisions between `Quest` (`prod`) and `Quest Dev` (`dev`).
+- `<queries>` declares `https`, `mailto`, `tel`, and `PROCESS_TEXT` for Android 11+ `url_launcher` package visibility.
+- `android/app/proguard-rules.pro` keeps LiveKit/WebRTC JNI classes (`org.webrtc.**`, `io.livekit.**`, `com.cloudwebrtc.webrtc.**`) for Release R8 builds.
+- `Env.flavor` / `Env.isDev` loads `.env.dev` (falling back to `.env`) when built with `--dart-define=FLAVOR=dev`.
+- Google Sign-In Android OAuth Client IDs are registered in Google Cloud Console (`quest-845a8`) for both flavors:
+  - **Prod (`com.quest.quest`)**: `996278496397-77me1768c7aqaokg9ckldbqvcrt4dh18.apps.googleusercontent.com`
+  - **Dev (`com.quest.quest.dev`)**: `996278496397-mmh01rcng7qes2jtjqcn8bp43g9ugvoo.apps.googleusercontent.com`
+  - **Web / Supabase**: `996278496397-o0gap7h710fhhea5lpuej20rtepfnire.apps.googleusercontent.com`
 
 ## iOS
 
@@ -29,21 +33,27 @@ _Last Modified: 2026-12-03_
 | Supported Architectures | `arm64` (device), `x86_64` (simulator) |
 
 **Notes:**
+- `ios/Runner/Info.plist` declares `CFBundleURLTypes` (`io.supabase.quest`, `io.supabase.quest.dev`, `quest`, `quest-dev`), `LSApplicationQueriesSchemes` (`https`, `http`, `mailto`, `tel`), and `NSBluetoothAlwaysUsageDescription` for WebRTC/LiveKit Bluetooth audio routing.
 - `google_fonts` requires internet access on first launch for font download; subsequent loads use cache
 
 ## Web
 
 | Property | Value |
 |---|---|
+| Primary URL / URI | `https://questrun-one.vercel.app` |
 | Renderer | CanvasKit (default for production) |
 | Index | `web/index.html` |
 
 **Notes:**
+- Production web host and default Edge Function CORS origin (`supabase/functions/_shared/cors.ts`) is `https://questrun-one.vercel.app`.
 - `connectivity_plus` on Web uses `navigator.onLine` — not all network state events are available
 - GoRouter handles browser history and deep links natively via `GoRouter.router`
 
 ## Desktop (Windows / macOS / Linux)
 
-- Navigation uses `NavigationRail` sidebar (responsive breakpoint: `> 600px` width)
+- Standalone **`prod`** flavor only (`--dart-define=FLAVOR=prod`; no `dev` desktop packaging)
+- `QuestScrollBehavior` enables mouse-drag scrolling globally (`lib/core/theme/quest_scroll_behavior.dart`)
+- Win32 runner enforces `420 × 640` DPI-scaled minimum window size (`WM_GETMINMAXINFO`)
+- Navigation uses `NavigationRail` sidebar (responsive breakpoint: `> 600px` width) and `>= 860px` split-pane chats
 - `HapticFeedback` is a no-op on desktop — this is expected
 - `url_launcher` must be enabled in the platform runner on macOS (`macos/Runner/DebugProfile.entitlements`)

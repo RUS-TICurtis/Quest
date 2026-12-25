@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/wave_typing_indicator.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/core/widgets/story_ring_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 
@@ -17,11 +17,14 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 /// - Non-destructive swipe right (Pin/Read) & swipe left (Mute/Archive) actions
 class TelegramChatListTile extends StatelessWidget {
   final ChatThread thread;
+  final String? avatarUrlOverride;
   final bool isSelected;
+  final bool isMultiSelected;
   final bool isTyping;
   final bool hasUnviewedStory;
   final VoidCallback onTap;
   final VoidCallback? onAvatarStoryTap;
+  final VoidCallback? onAvatarLongPress;
   final VoidCallback onLongPress;
   final VoidCallback? onSwipeRightTogglePin;
   final VoidCallback? onSwipeLeftToggleMute;
@@ -29,11 +32,14 @@ class TelegramChatListTile extends StatelessWidget {
   const TelegramChatListTile({
     super.key,
     required this.thread,
+    this.avatarUrlOverride,
     this.isSelected = false,
+    this.isMultiSelected = false,
     this.isTyping = false,
     this.hasUnviewedStory = false,
     required this.onTap,
     this.onAvatarStoryTap,
+    this.onAvatarLongPress,
     required this.onLongPress,
     this.onSwipeRightTogglePin,
     this.onSwipeLeftToggleMute,
@@ -55,7 +61,7 @@ class TelegramChatListTile extends StatelessWidget {
       },
       child: Container(
         height: 74,
-        color: isSelected
+        color: (isSelected || isMultiSelected)
             ? colors.questBlue.withValues(alpha: 0.14)
             : (thread.isPinned
                 ? colors.surface.withValues(alpha: 0.45)
@@ -129,10 +135,19 @@ class TelegramChatListTile extends StatelessWidget {
   }
 
   Widget _buildAvatarZone(AppColorsExtension colors) {
-    final avatar = AppAvatar(
+    final resolvedAvatarUrl =
+        (avatarUrlOverride != null && avatarUrlOverride!.isNotEmpty)
+            ? avatarUrlOverride
+            : thread.avatarUrl;
+    final ringAvatar = StoryRingAvatar(
       name: thread.name,
-      avatarUrl: thread.avatarUrl,
-      radius: 40,
+      avatarUrl: resolvedAvatarUrl,
+      radius: hasUnviewedStory ? 22 : 25,
+      mode: StoryRingMode.continuous,
+      seenStates: hasUnviewedStory ? const [false] : const [],
+      strokeWidth: 2.4,
+      gapWidth: 2.2,
+      hideRingWhenAllSeen: true,
     );
 
     return GestureDetector(
@@ -142,6 +157,7 @@ class TelegramChatListTile extends StatelessWidget {
               onAvatarStoryTap!();
             }
           : null,
+      onLongPress: onAvatarLongPress,
       child: SizedBox(
         width: 54,
         height: 54,
@@ -149,21 +165,9 @@ class TelegramChatListTile extends StatelessWidget {
           alignment: Alignment.center,
           clipBehavior: Clip.none,
           children: [
-            if (hasUnviewedStory)
-              Container(
-                padding: const EdgeInsets.all(2.2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.questBlue,
-                    width: 1.8,
-                  ),
-                ),
-                child: avatar,
-              )
-            else
-              avatar,
-            if ((thread.isOnline || thread.isAway) &&
+            ringAvatar,
+            if (!isMultiSelected &&
+                (thread.isOnline || thread.isAway) &&
                 !thread.isGroup &&
                 !thread.isChannel)
               Positioned(
@@ -181,6 +185,33 @@ class TelegramChatListTile extends StatelessWidget {
                   ),
                 ),
               ),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: AnimatedScale(
+                scale: isMultiSelected ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutBack,
+                child: AnimatedOpacity(
+                  opacity: isMultiSelected ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 120),
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: colors.questBlue,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.background, width: 2),
+                    ),
+                    child: const Icon(
+                      LucideIcons.check,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

@@ -46,17 +46,19 @@ import 'package:quest/features/interaction/notifications/presentation/notificati
 import 'package:quest/core/shell/main_shell.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 
-int _lastShellTabIndex = 0;
+class _ShellTabTracker {
+  int lastIndex = 0;
+}
 
 CustomTransitionPage<void> _buildShellTabPage(
   GoRouterState state,
   int tabIndex,
-  Widget child,
-) {
-  final direction = tabIndex > _lastShellTabIndex
-      ? 1.0
-      : (tabIndex < _lastShellTabIndex ? -1.0 : 0.0);
-  _lastShellTabIndex = tabIndex;
+  Widget child, {
+  _ShellTabTracker? tracker,
+}) {
+  final last = tracker?.lastIndex ?? 0;
+  final direction = tabIndex > last ? 1.0 : (tabIndex < last ? -1.0 : 0.0);
+  if (tracker != null) tracker.lastIndex = tabIndex;
 
   return CustomTransitionPage<void>(
     key: state.pageKey,
@@ -131,6 +133,7 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final notifier = ref.read(_routerNotifierProvider);
+  final tabTracker = _ShellTabTracker();
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
@@ -228,7 +231,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/home',
             name: 'home',
             pageBuilder: (context, state) =>
-                _buildShellTabPage(state, 0, HomeScreen()),
+                _buildShellTabPage(state, 0, HomeScreen(), tracker: tabTracker),
           ),
           GoRoute(
             path: '/feed',
@@ -243,7 +246,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/explore',
             name: 'explore',
             pageBuilder: (context, state) =>
-                _buildShellTabPage(state, 1, ExploreScreen()),
+                _buildShellTabPage(state, 1, ExploreScreen(), tracker: tabTracker),
             routes: [
               GoRoute(
                 path: 'search',
@@ -279,7 +282,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/create',
             name: 'create',
             pageBuilder: (context, state) =>
-                _buildShellTabPage(state, 2, CreateScreen()),
+                _buildShellTabPage(state, 2, CreateScreen(), tracker: tabTracker),
           ),
           GoRoute(
             path: '/connect',
@@ -290,6 +293,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ConnectScreen(
                 initialTab: state.uri.queryParameters['tab'],
               ),
+              tracker: tabTracker,
             ),
             routes: [
               GoRoute(
@@ -410,7 +414,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/profile',
             name: 'profile',
             pageBuilder: (context, state) =>
-                _buildShellTabPage(state, 4, ProfileScreen()),
+                _buildShellTabPage(state, 4, ProfileScreen(), tracker: tabTracker),
             routes: [
               GoRoute(
                 path: 'videos',

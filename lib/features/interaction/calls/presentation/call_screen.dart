@@ -7,11 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/services/app_notification_service.dart';
+import 'package:quest/core/services/call_hardware_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/call_e2e_badge.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/call_rating_sheet.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/desktop_call_devices_sheet.dart';
 
 class CallScreen extends ConsumerStatefulWidget {
   final String callId;
@@ -22,10 +25,15 @@ class CallScreen extends ConsumerStatefulWidget {
   ConsumerState<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends ConsumerState<CallScreen> {
+class _CallScreenState extends ConsumerState<CallScreen>
+    with WidgetsBindingObserver {
   Timer? _durationTimer;
   int _elapsedSeconds = 0;
   bool _ratingSheetOpen = false;
+  bool _didPopOnTerminal = false;
+  bool _pausedVideoOnBackground = false;
+  bool _swapLocalAndRemote = false;
+  StreamSubscription<CallSideKeyAction>? _sideKeySub;
 
   VideoTrack? _firstVideoTrack(Participant? participant) {
     if (participant == null) return null;
@@ -40,6 +48,18 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sideKeySub = CallHardwareService.instance.sideKeyActions.listen((action) {
+      if (!mounted) return;
+      if (action == CallSideKeyAction.toggleMute) {
+        HapticFeedback.selectionClick();
+        unawaited(ref.read(callControllerProvider.notifier).toggleMute());
+      } else if (action == CallSideKeyAction.end) {
+        HapticFeedback.mediumImpact();
+        unawaited(ref.read(callControllerProvider.notifier).endCall());
+      }
+    });
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final active = ref.read(callControllerProvider);
       if (active.remoteParticipantId != null || active.connectedAt != null) {
@@ -52,8 +72,46 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     });
   }
 
+  bool _onKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (event.logicalKey == LogicalKeyboardKey.keyM) {
+      HapticFeedback.selectionClick();
+      unawaited(ref.read(callControllerProvider.notifier).toggleMute());
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      HapticFeedback.mediumImpact();
+      unawaited(ref.read(callControllerProvider.notifier).endCall());
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (!CallHardwareService.isMobile) return;
+    final active = ref.read(callControllerProvider);
+    if (active.session?.callType != CallType.video || !active.isConnected) {
+      return;
+    }
+    if (lifecycleState == AppLifecycleState.paused &&
+        active.isLocalVideoEnabled) {
+      _pausedVideoOnBackground = true;
+      unawaited(ref.read(callControllerProvider.notifier).toggleCamera());
+    } else if (lifecycleState == AppLifecycleState.resumed &&
+        _pausedVideoOnBackground) {
+      _pausedVideoOnBackground = false;
+      if (!active.isLocalVideoEnabled) {
+        unawaited(ref.read(callControllerProvider.notifier).toggleCamera());
+      }
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
+    _sideKeySub?.cancel();
     _durationTimer?.cancel();
     super.dispose();
   }
@@ -102,14 +160,23 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     }
   }
 
+  void _safePopIfPossible() {
+    if (_didPopOnTerminal || !mounted) return;
+    _didPopOnTerminal = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && context.canPop()) {
+        context.pop();
+      }
+    });
+  }
+
   Future<void> _presentRatingAndExit(bool isVideoCall) async {
     if (_ratingSheetOpen || !mounted) return;
     _ratingSheetOpen = true;
+    unawaited(AppNotificationService().cancelCallNotification());
     await CallRatingSheet.show(context, isVideoCall: isVideoCall);
     _ratingSheetOpen = false;
-    if (mounted && context.canPop()) {
-      context.pop();
-    }
+    _safePopIfPossible();
   }
 
   @override
@@ -125,6 +192,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
           (next.connectedAt != null && prev?.connectedAt == null)) {
         _syncElapsedFromState(next);
         _ensureTimerRunning();
+        if (next.session != null && !CallHardwareService.isAndroid) {
+          unawaited(
+            AppNotificationService().showOngoingCallNotification(
+              callId: next.session!.id,
+              peerName: next.peer?.displayName ?? 'Explorer',
+              isVideo: next.session!.callType == CallType.video,
+            ),
+          );
+        }
       }
       if (next.awaitingPostCallRating && prev?.awaitingPostCallRating != true) {
         _durationTimer?.cancel();
@@ -134,24 +210,27 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       if (next.session?.isTerminal == true &&
           prev?.session?.isTerminal != true &&
           !next.awaitingPostCallRating) {
-        if (context.mounted && context.canPop()) {
-          context.pop();
-        }
+        unawaited(AppNotificationService().cancelCallNotification());
+        _safePopIfPossible();
       }
     });
 
     final discardReason = state.lastDiscardReason ?? session?.discardReason;
-    final statusLabel = state.errorMessage != null
-        ? 'Connection issue'
-        : discardReason != null
-            ? _discardLabel(discardReason)
-            : state.remoteParticipantId != null
-                ? _formatDuration(_elapsedSeconds)
-                : (session?.status == CallStatus.accepted
-                    ? 'Connecting...'
-                    : (session?.receivedAt != null
-                        ? 'Ringing...'
-                        : 'Calling...'));
+    final statusLabel = state.isReconnecting
+        ? 'Reconnecting…'
+        : state.isPeerReconnecting
+            ? 'Peer reconnecting…'
+            : state.errorMessage != null
+                ? 'Connection issue'
+                : discardReason != null
+                    ? _discardLabel(discardReason)
+                    : state.remoteParticipantId != null
+                        ? _formatDuration(_elapsedSeconds)
+                        : (session?.status == CallStatus.accepted
+                            ? 'Connecting…'
+                            : (session?.receivedAt != null
+                                ? 'Ringing…'
+                                : 'Calling…'));
 
     Widget buildBody() {
       final remoteVideoTrack = _firstVideoTrack(
@@ -159,21 +238,35 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       );
       final localVideoTrack = _firstVideoTrack(state.room?.localParticipant);
 
-      final showRemoteVideo = isVideoCall &&
-          session != null &&
+      final showRemoteVideo = session != null &&
           remoteVideoTrack != null &&
           state.remoteParticipantId != null &&
           state.isRemoteVideoEnabled;
+
+      final showLocalVideo = isVideoCall &&
+          localVideoTrack != null &&
+          state.isLocalVideoEnabled;
+      final mainIsLocal = _swapLocalAndRemote && showLocalVideo;
+      final mainTrack = mainIsLocal
+          ? localVideoTrack
+          : (showRemoteVideo ? remoteVideoTrack : null);
+      final pipTrack = mainIsLocal
+          ? (showRemoteVideo ? remoteVideoTrack : null)
+          : (showLocalVideo ? localVideoTrack : null);
+      final pipIsLocal = !mainIsLocal && showLocalVideo;
 
       return Scaffold(
       backgroundColor: colors.background,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (showRemoteVideo)
+          if (mainTrack != null)
             VideoTrackRenderer(
-              remoteVideoTrack,
+              mainTrack,
               fit: VideoViewFit.cover,
+              mirrorMode: mainIsLocal
+                  ? VideoViewMirrorMode.auto
+                  : VideoViewMirrorMode.off,
             )
           else
             _AudioCallBackdrop(
@@ -181,19 +274,26 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               avatarUrl: state.peer?.avatarUrl,
               statusLabel: statusLabel,
             ),
-          if (isVideoCall &&
-              localVideoTrack != null &&
-              state.isLocalVideoEnabled)
+          if (pipTrack != null)
             Positioned(
-              top: MediaQuery.of(context).padding.top + 16,
+              top: MediaQuery.of(context).padding.top + 68,
               right: 16,
-              width: 112,
-              height: 156,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: VideoTrackRenderer(
-                  localVideoTrack,
-                  fit: VideoViewFit.cover,
+              width: CallHardwareService.isMobile ? 112 : 192,
+              height: CallHardwareService.isMobile ? 156 : 112,
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _swapLocalAndRemote = !_swapLocalAndRemote);
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: VideoTrackRenderer(
+                    pipTrack,
+                    fit: VideoViewFit.cover,
+                    mirrorMode: pipIsLocal
+                        ? VideoViewMirrorMode.auto
+                        : VideoViewMirrorMode.off,
+                  ),
                 ),
               ),
             ),
@@ -204,46 +304,106 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   child: Row(
                     children: [
-                      IconButton(
-                        tooltip: 'Minimize',
-                        icon: Icon(LucideIcons.chevronDown, color: colors.textPrimary),
-                        onPressed: () {
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
                           if (context.canPop()) context.pop();
                         },
-                      ),
-                      const Spacer(),
-                      if (state.emojiFingerprint.isNotEmpty)
-                        CallE2eBadge(
-                          emojis: state.emojiFingerprint,
-                          isVerified: state.isE2eVerified,
-                          peerName: state.peer?.displayName ?? 'Explorer',
-                        )
-                      else if (showRemoteVideo)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
+                        child: Container(
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(20),
+                            color: colors.surface.withValues(alpha: 0.72),
+                            shape: BoxShape.circle,
                           ),
-                          child: Text(
-                            statusLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
+                          child: Icon(
+                            LucideIcons.chevronDown,
+                            color: colors.textPrimary,
+                            size: 20,
                           ),
                         ),
-                      const Spacer(),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Center(
+                          child: state.emojiFingerprint.isNotEmpty
+                              ? CallE2eBadge(
+                                  emojis: state.emojiFingerprint,
+                                  isVerified: state.isE2eVerified,
+                                  peerName:
+                                      state.peer?.displayName ?? 'Explorer',
+                                )
+                              : (showRemoteVideo
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black
+                                            .withValues(alpha: 0.45),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        statusLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink()),
+                        ),
+                      ),
                       const SizedBox(width: 48),
                     ],
                   ),
                 ),
                 const Spacer(),
+                if (state.isReconnecting ||
+                    state.isPeerReconnecting ||
+                    state.connectionQuality == ConnectionQuality.poor ||
+                    state.connectionQuality == ConnectionQuality.lost)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          LucideIcons.wifiOff,
+                          color: Colors.black87,
+                          size: 15,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          state.isReconnecting
+                              ? 'Reconnecting…'
+                              : state.isPeerReconnecting
+                                  ? 'Waiting for peer to reconnect…'
+                                  : 'Weak connection',
+                          style: const TextStyle(
+                            color: Colors.black87,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (state.errorMessage != null &&
                     state.errorMessage!.isNotEmpty)
                   Container(
@@ -277,81 +437,123 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                       ],
                     ),
                   ),
-                Container(
-                  margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: colors.surface.withValues(alpha: 0.9),
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(
-                      color: colors.textMuted.withValues(alpha: 0.16),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surface.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(
+                          color: colors.textMuted.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          _CallControlButton(
+                            icon: state.isMuted
+                                ? LucideIcons.micOff
+                                : LucideIcons.mic,
+                            label: state.isMuted ? 'Unmute' : 'Mute',
+                            active: state.isMuted,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              ref
+                                  .read(callControllerProvider.notifier)
+                                  .toggleMute();
+                            },
+                          ),
+                          if (CallHardwareService.isMobile)
+                            _CallControlButton(
+                              icon: state.isSpeakerOn
+                                  ? LucideIcons.volume2
+                                  : LucideIcons.volume1,
+                              label: 'Speaker',
+                              active: state.isSpeakerOn,
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                ref
+                                    .read(callControllerProvider.notifier)
+                                    .toggleSpeaker();
+                              },
+                            ),
+                          if (isVideoCall) ...[
+                            _CallControlButton(
+                              icon: state.isLocalVideoEnabled
+                                  ? LucideIcons.video
+                                  : LucideIcons.videoOff,
+                              label: 'Video',
+                              active: !state.isLocalVideoEnabled,
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                ref
+                                    .read(callControllerProvider.notifier)
+                                    .toggleCamera();
+                              },
+                            ),
+                            if (CallHardwareService.isMobile)
+                              _CallControlButton(
+                                icon: LucideIcons.refreshCw,
+                                label: 'Flip',
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  ref
+                                      .read(callControllerProvider.notifier)
+                                      .switchCamera();
+                                },
+                              ),
+                          ],
+                          if (!CallHardwareService.isMobile) ...[
+                            _CallControlButton(
+                              icon: LucideIcons.monitorUp,
+                              label: 'Share',
+                              active: state.isScreenSharing,
+                              onTap: () {
+                                ref
+                                    .read(callControllerProvider.notifier)
+                                    .toggleScreenShare();
+                              },
+                            ),
+                            if (state.room != null)
+                              _CallControlButton(
+                                icon: LucideIcons.slidersHorizontal,
+                                label: 'Devices',
+                                onTap: () => DesktopCallDevicesSheet.show(
+                                  context,
+                                  room: state.room!,
+                                  isVideoCall: isVideoCall,
+                                ),
+                              ),
+                          ],
+                          _CallControlButton(
+                            icon: LucideIcons.phoneOff,
+                            label: 'End',
+                            backgroundColor: colors.crimson,
+                            foregroundColor: Colors.white,
+                            onTap: () async {
+                              HapticFeedback.mediumImpact();
+                              unawaited(
+                                AppNotificationService()
+                                    .cancelCallNotification(),
+                              );
+                              await ref
+                                  .read(callControllerProvider.notifier)
+                                  .endCall();
+                              final latest = ref.read(callControllerProvider);
+                              if (!latest.awaitingPostCallRating) {
+                                _safePopIfPossible();
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _CallControlButton(
-                        icon: state.isMuted ? LucideIcons.micOff : LucideIcons.mic,
-                        label: state.isMuted ? 'Unmute' : 'Mute',
-                        active: state.isMuted,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          ref.read(callControllerProvider.notifier).toggleMute();
-                        },
-                      ),
-                      _CallControlButton(
-                        icon: state.isSpeakerOn
-                            ? LucideIcons.volume2
-                            : LucideIcons.volume1,
-                        label: 'Speaker',
-                        active: state.isSpeakerOn,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          ref.read(callControllerProvider.notifier).toggleSpeaker();
-                        },
-                      ),
-                      if (isVideoCall) ...[
-                        _CallControlButton(
-                          icon: state.isLocalVideoEnabled
-                              ? LucideIcons.video
-                              : LucideIcons.videoOff,
-                          label: 'Video',
-                          active: !state.isLocalVideoEnabled,
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            ref
-                                .read(callControllerProvider.notifier)
-                                .toggleCamera();
-                          },
-                        ),
-                        _CallControlButton(
-                          icon: LucideIcons.refreshCw,
-                          label: 'Flip',
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            ref
-                                .read(callControllerProvider.notifier)
-                                .switchCamera();
-                          },
-                        ),
-                      ],
-                      _CallControlButton(
-                        icon: LucideIcons.phoneOff,
-                        label: 'End',
-                        backgroundColor: colors.crimson,
-                        foregroundColor: Colors.white,
-                        onTap: () async {
-                          HapticFeedback.mediumImpact();
-                          await ref.read(callControllerProvider.notifier).endCall();
-                          final latest = ref.read(callControllerProvider);
-                          if (!latest.awaitingPostCallRating &&
-                              context.mounted &&
-                              context.canPop()) {
-                            context.pop();
-                          }
-                        },
-                      ),
-                    ],
                   ),
                 ),
               ],

@@ -342,7 +342,9 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
                     ),
                     const CommunitiesScreen(),
                     const EventsScreen(),
-                    const RadarScreen(),
+                    RadarScreen(
+                      onBack: () => _tabController.animateTo(0),
+                    ),
                   ],
                 ),
               ),

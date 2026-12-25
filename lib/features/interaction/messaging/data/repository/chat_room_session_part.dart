@@ -331,13 +331,20 @@ mixin _ChatRoomSessionPart on _ChatRepoBase {
       try {
         rows = await _supabase
             .from('chat_participants')
-            .select('userId, role')
+            .select('userId, role, custom_title, admin_title')
             .eq('roomId', roomId);
       } catch (_) {
-        rows = await _supabase
-            .from('chat_participants')
-            .select('userId')
-            .eq('roomId', roomId);
+        try {
+          rows = await _supabase
+              .from('chat_participants')
+              .select('userId, role')
+              .eq('roomId', roomId);
+        } catch (_) {
+          rows = await _supabase
+              .from('chat_participants')
+              .select('userId')
+              .eq('roomId', roomId);
+        }
       }
 
       final participantRows = rows.cast<Map<String, dynamic>>();
@@ -372,15 +379,46 @@ mixin _ChatRoomSessionPart on _ChatRepoBase {
                 ? rawUsername.trim()
                 : 'Explorer');
 
+        final avatarUrl = profile?['avatar_url'] as String?;
         result.add(
           RoomParticipant(
             userId: uid,
             name: displayName,
             username: rawUsername?.trim(),
-            avatarUrl: profile?['avatar_url'] as String?,
+            avatarUrl: avatarUrl,
             role: row['role'] as String?,
+            customTitle: row['custom_title'] as String?,
+            adminAssignedTitle: row['admin_title'] as String?,
           ),
         );
+
+        if (profile != null) {
+          try {
+            final existingProfile = _localDb.getCachedProfile(uid);
+            await _localDb.cacheProfile(
+              CachedMemberProfile(
+                userId: uid,
+                name: displayName,
+                username: rawUsername?.trim(),
+                avatarUrl: avatarUrl,
+                bio: existingProfile?.bio,
+                initials: existingProfile?.initials ??
+                    (displayName.isNotEmpty
+                        ? displayName[0].toUpperCase()
+                        : 'Q'),
+                level: existingProfile?.level ?? 1,
+                currentXp: existingProfile?.currentXp ?? 0,
+                xpToNextLevel: existingProfile?.xpToNextLevel ?? 100,
+                streak: existingProfile?.streak ?? 0,
+                archetypesJson: existingProfile?.archetypesJson ?? '[]',
+                badgesJson: existingProfile?.badgesJson ?? '[]',
+                cachedAt: DateTime.now(),
+              ),
+            );
+          } catch (e) {
+            debugPrint('[ChatRepository] participant profile cache error: $e');
+          }
+        }
       }
       return result;
     } catch (e) {

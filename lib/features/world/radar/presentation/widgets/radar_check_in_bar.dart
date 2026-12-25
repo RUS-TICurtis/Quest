@@ -1,7 +1,8 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/world/radar/data/radar_provider.dart';
 
 class RadarCheckInBar extends StatelessWidget {
@@ -18,92 +19,108 @@ class RadarCheckInBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.border)),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.border),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    hub.address,
-                    style: const TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      const Icon(LucideIcons.zap, color: AppColors.gold, size: 14),
-                      const SizedBox(width: 4),
-                      Text(
-                        '+${hub.xpBonus} XP Verified Check-in Bonus',
-                        style: const TextStyle(
-                          color: AppColors.gold,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hub.address,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textMuted,
+                        fontSize: 11,
                       ),
-                    ],
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Icon(
+                          LucideIcons.zap,
+                          color: AppColors.gold,
+                          size: 12,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '+${hub.xpBonus} XP check-in bonus',
+                          style: const TextStyle(
+                            color: AppColors.gold,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.card,
+                  color: colors.surface,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colors.border),
                 ),
                 child: Text(
-                  '${hub.activeMembersCount} here now',
-                  style: const TextStyle(
-                    color: AppColors.textPrimary70,
-                    fontSize: 11,
+                  '${hub.activeMembersCount} here',
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
-            height: 48,
+            height: 46,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
+                elevation: 0,
+                minimumSize: const Size(0, 46),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 backgroundColor: isCheckedIn
-                    ? AppColors.crimson.withValues(alpha: 0.2)
+                    ? colors.crimson.withValues(alpha: 0.16)
                     : AppColors.emerald,
-                foregroundColor: isCheckedIn
-                    ? AppColors.crimson
-                    : AppColors.background,
+                foregroundColor:
+                    isCheckedIn ? colors.crimson : Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(11),
                   side: isCheckedIn
-                      ? const BorderSide(color: AppColors.crimson)
+                      ? BorderSide(color: colors.crimson)
                       : BorderSide.none,
                 ),
               ),
-              icon: Icon(isCheckedIn ? LucideIcons.logOut : LucideIcons.badgeCheck, size: 20),
+              icon: Icon(
+                isCheckedIn ? LucideIcons.logOut : LucideIcons.badgeCheck,
+                size: 16,
+              ),
               label: Text(
-                isCheckedIn
-                    ? 'Leave & Check Out'
-                    : 'Check In To Physical Venue',
+                isCheckedIn ? 'Check Out' : 'Check In',
                 style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  height: 1.25,
                 ),
               ),
               onPressed: () {

@@ -132,8 +132,7 @@ class SupabaseAuthRepository implements AuthRepository {
       final errString = e.toString();
       if (errString.contains('10') || errString.contains('DEVELOPER_ERROR')) {
         throw const AuthException(
-          'Google Sign-In configuration error (Developer Error 10):\n'
-          'The SHA-1 fingerprint is not registered in Google Cloud Console under an Android OAuth Client ID for package "com.quest.quest".',
+          'Google Sign-In isn\'t configured for this app build yet. Check the Android OAuth client and SHA-1 fingerprint.',
         );
       }
       throw AuthException(

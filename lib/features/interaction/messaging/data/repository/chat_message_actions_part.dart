@@ -155,19 +155,62 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
     required String messageId,
     bool forEveryone = false,
   }) async {
-    await _localDb.deleteChatMessage(messageId);
-    if (!forEveryone) {
-      await _localStorage.addHiddenMessageId(messageId);
-    }
     final userId = _supabase.auth.currentUser?.id ?? 'me';
+    final room = _localDb.getChatRoom(threadId);
+    final isChannel = room?.roomType == 'channel';
+
+    if (isChannel) {
+      await _localDb.deleteChatMessage(messageId);
+      if (!forEveryone) {
+        await _localStorage.addHiddenMessageId(messageId);
+      }
+      _notifyLocalChange(userId);
+      if (forEveryone && userId != 'me') {
+        try {
+          await _supabase.from('chat_messages').delete().eq('id', messageId);
+        } catch (_) {}
+      }
+      return;
+    }
+
+    // For 1:1 chats, groups, and communities: leave a "Message deleted" tombstone
+    // so both the chat thread and the chat list preview reflect the deletion.
+    final existing = _localDb
+        .getMessagesForRoom(threadId)
+        .where((m) => m.messageId == messageId)
+        .firstOrNull;
+    final createdAt = existing?.createdAt ?? DateTime.now().toIso8601String();
+    final senderId = existing?.senderId ?? userId;
+
+    await _localDb.putChatMessage(
+      LocalChatMessage(
+        messageId: messageId,
+        clientId: existing?.clientId,
+        roomId: threadId,
+        text: 'Message deleted',
+        senderId: senderId,
+        createdAt: createdAt,
+        type: 'text',
+        isPending: false,
+        metadataJson: '{"isDeleted":true}',
+      ),
+    );
+    if (room != null) {
+      final roomMessages = _localDb.getMessagesForRoom(threadId);
+      if (roomMessages.isEmpty || roomMessages.last.messageId == messageId) {
+        room.lastMessageText = 'Message deleted';
+        await _localDb.putChatRoom(room);
+      }
+    }
     _notifyLocalChange(userId);
 
     if (forEveryone && userId != 'me') {
       try {
-        await _supabase
-            .from('chat_messages')
-            .delete()
-            .eq('id', messageId);
+        await _supabase.from('chat_messages').update({
+          'text': 'Message deleted',
+          'type': 'text',
+          'media_url': null,
+        }).eq('id', messageId);
       } catch (_) {}
     }
   }

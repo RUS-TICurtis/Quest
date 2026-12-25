@@ -1,23 +1,21 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'dart:io';
+import 'dart:io' show File;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/media_purpose.dart';
-import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
+import 'package:quest/features/interaction/create/data/models/draft_upload_item.dart';
+import 'package:quest/features/interaction/create/data/draft_uploads_provider.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/features/interaction/feed/data/feed_provider.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
-import 'package:quest/features/society/communities/data/community_posts_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
 import 'package:quest/features/interaction/create/presentation/widgets/sheets/community_picker_sheet.dart';
@@ -56,10 +54,10 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
   // Quest Linking
   QuestItem? _selectedQuest;
 
-  final List<String> _taggedUsers = [];
+  // Background upload queue
   bool _isUploading = false;
   String _uploadStatus = 'Preparing…';
-  bool _usedFallback = false;
+  final List<String> _taggedUsers = [];
   final TextEditingController _captionController = TextEditingController();
 
   // Media state
@@ -85,9 +83,9 @@ class _ShareExperienceScreenState extends ConsumerState<ShareExperienceScreen> {
   CreateSubmissionPayload get _effectivePayload {
     if (widget.payload != null) {
       return widget.payload!.copyWith(
-        overlayCaption: _captionController.text.isNotEmpty
+        bottomCaption: _captionController.text.isNotEmpty
             ? _captionController.text
-            : widget.payload!.overlayCaption,
+            : widget.payload!.bottomCaption,
       );
     }
     return CreateSubmissionPayload(

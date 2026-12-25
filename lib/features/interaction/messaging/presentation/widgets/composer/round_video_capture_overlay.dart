@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 /// Result of recording a Telegram-style 1:1 circular Round Video Note.
@@ -83,6 +84,31 @@ class _RoundVideoCaptureOverlayState extends State<RoundVideoCaptureOverlay>
 
   Future<void> _initCamera() async {
     try {
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        final cam = await Permission.camera.request();
+        if (!cam.isGranted) {
+          if (mounted) {
+            setState(() {
+              _error = cam.isPermanentlyDenied
+                  ? 'Camera permission is disabled in device settings.'
+                  : 'Allow camera access to record video notes.';
+            });
+          }
+          return;
+        }
+        final mic = await Permission.microphone.request();
+        if (!mic.isGranted) {
+          if (mounted) {
+            setState(() {
+              _error = mic.isPermanentlyDenied
+                  ? 'Microphone permission is disabled in device settings.'
+                  : 'Allow microphone access to record video notes.';
+            });
+          }
+          return;
+        }
+      }
+
       _cameras = await availableCameras();
       if (_cameras.isEmpty) {
         if (mounted) setState(() => _error = 'No camera available');

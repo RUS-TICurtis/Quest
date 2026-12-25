@@ -13,6 +13,8 @@ import 'package:quest/core/widgets/story/story_gesture_wrapper.dart';
 import 'package:video_player/video_player.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart' as sp;
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/quoted_reference_card.dart';
 import 'package:quest/core/utils/time_utils.dart';
 import 'package:quest/core/widgets/expandable_caption.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
@@ -20,10 +22,12 @@ import 'package:quest/core/widgets/media_overlay_layer.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/home/presentation/widgets/story_stream_video_player.dart';
 import 'package:quest/features/interaction/stories/data/story_prefetch_service.dart';
+import 'package:quest/features/interaction/stories/presentation/widgets/story_desktop_controls.dart';
 import 'package:quest/core/video/mux_stream_url_optimizer.dart';
 import 'package:quest/core/widgets/in_app_share_sheet.dart';
 
 part 'parts/story_viewer_sheets_part.dart';
+part 'parts/story_viewer_items_part.dart';
 part 'parts/story_local_video_player_part.dart';
 
 class _UserStoryGroup {
@@ -79,44 +83,85 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
   late List<_UserStoryGroup> _userGroups;
   late List<StoryController> _storyControllers;
   late final List<List<sv.StoryItem>> _storyItemsByGroup;
+  late final List<int> _initialStoryIndexByGroup;
+  final Set<String> _likedStoryIds = {};
+  bool _startedAllSeen = false;
   int _currentUserIndex = 0;
   int _currentStoryIndex = 0;
   bool _isChromeHidden = false;
+  bool _isManuallyPaused = false;
+
+  static String _authorKey({String? authorId, required String authorName}) {
+    return (authorId != null && authorId.isNotEmpty)
+        ? authorId
+        : authorName.toLowerCase();
+  }
 
   @override
   void initState() {
     super.initState();
-    final allStories = widget.customStories ?? ref.read(sp.storiesProvider).value ?? [];
+    final allStories = [
+      ...(widget.customStories ?? ref.read(sp.storiesProvider).value ?? []),
+    ]..sort((a, b) {
+        final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return aTime.compareTo(bTime);
+      });
 
-    // Group stories by author
+    // Group stories by author identity (stable authorId first, name fallback)
+    // and preserve chronological playback order within each author.
     final Map<String, _UserStoryGroup> grouped = {};
-    for (var story in allStories) {
-      if (!grouped.containsKey(story.authorName)) {
-        grouped[story.authorName] = _UserStoryGroup(
+    for (final story in allStories) {
+      final key = _authorKey(
+        authorId: story.authorId,
+        authorName: story.authorName,
+      );
+      grouped.putIfAbsent(
+        key,
+        () => _UserStoryGroup(
           authorId: story.authorId,
           authorName: story.authorName,
           authorAvatar: story.authorAvatar,
           stories: [],
-        );
-      }
-      grouped[story.authorName]!.stories.add(story);
+        ),
+      );
+      grouped[key]!.stories.add(story);
     }
 
     _userGroups = grouped.values.toList();
     _storyControllers = List.generate(_userGroups.length, (_) => StoryController());
     _storyItemsByGroup = List.generate(
       _userGroups.length,
-      (i) => _buildStoryItems(_userGroups[i], i),
+      (i) => _buildStoryItemsForGroup(_userGroups[i], i),
     );
 
     // Find which user group contains the initial story
-    if (widget.initialIndex > 0 && widget.initialIndex < allStories.length) {
+    if (widget.initialIndex >= 0 && widget.initialIndex < allStories.length) {
       final targetStory = allStories[widget.initialIndex];
-      _currentUserIndex = _userGroups.indexWhere((g) => g.authorName == targetStory.authorName);
+      final targetKey = _authorKey(
+        authorId: targetStory.authorId,
+        authorName: targetStory.authorName,
+      );
+      _currentUserIndex = _userGroups.indexWhere(
+        (g) => _authorKey(authorId: g.authorId, authorName: g.authorName) == targetKey,
+      );
       if (_currentUserIndex == -1) _currentUserIndex = 0;
-      
-      _currentStoryIndex = _userGroups[_currentUserIndex].stories.indexWhere((s) => s.id == targetStory.id);
+
+      _currentStoryIndex = _userGroups[_currentUserIndex].stories
+          .indexWhere((s) => s.id == targetStory.id);
       if (_currentStoryIndex == -1) _currentStoryIndex = 0;
+    }
+
+    _initialStoryIndexByGroup = List<int>.generate(_userGroups.length, (i) {
+      if (i == _currentUserIndex) return _currentStoryIndex;
+      final firstUnseen =
+          _userGroups[i].stories.indexWhere((s) => !s.isSeen);
+      return firstUnseen >= 0 ? firstUnseen : 0;
+    });
+    if (_userGroups.isNotEmpty) {
+      _startedAllSeen = _userGroups[_currentUserIndex]
+          .stories
+          .every((s) => s.isSeen);
     }
 
     _pageController = PageController(initialPage: _currentUserIndex);
@@ -132,6 +177,10 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
   }
 
   void _onStoryComplete() {
+    if (_startedAllSeen) {
+      Navigator.pop(context);
+      return;
+    }
     if (_currentUserIndex < _userGroups.length - 1) {
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
@@ -142,94 +191,51 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
     }
   }
 
-  List<sv.StoryItem> _buildStoryItems(_UserStoryGroup group, int groupIndex) {
-    final controller = _storyControllers[groupIndex];
-    return group.stories.map((s) {
-      final hasLocalCopy = s.localMediaPath != null &&
-          s.localMediaPath!.isNotEmpty &&
-          File(s.localMediaPath!).existsSync();
-      final rawMedia = hasLocalCopy
-          ? s.localMediaPath!
-          : (s.videoUrl ?? s.content ?? '');
-      final hasPlaybackId =
-          s.muxPlaybackId != null && s.muxPlaybackId!.isNotEmpty;
-      final isLocal = rawMedia.isNotEmpty &&
-          (!rawMedia.startsWith('http://') && !rawMedia.startsWith('https://'));
+  void _jumpToAuthor(int targetIndex) {
+    if (targetIndex < 0 || targetIndex >= _userGroups.length) return;
+    _pageController.animateToPage(
+      targetIndex,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
-      switch (s.mediaType) {
-        case sp.StoryMediaType.video:
-        case sp.StoryMediaType.audio:
-          if (isLocal) {
-            return sv.StoryItem(
-              _StoryLocalVideoPlayer(
-                key: ValueKey(s.id),
-                filePath: rawMedia,
-                controller: controller,
-              ),
-              duration: s.resolvedDuration,
-            );
-          }
-
-          final url = hasPlaybackId
-              ? 'https://stream.mux.com/${s.muxPlaybackId!}.m3u8'
-              : rawMedia;
-          final thumbnailUrl = MuxStreamUrlOptimizer.deriveThumbnailUrl(
-            muxPlaybackId: s.muxPlaybackId,
-            videoUrl: s.videoUrl ?? s.content,
-          );
-
-          return sv.StoryItem(
-            StoryStreamVideoPlayer(
-              key: ValueKey(s.id),
-              streamUrl: url,
-              thumbnailUrl: thumbnailUrl,
-              controller: controller,
-            ),
-            duration: s.resolvedDuration,
-          );
-
-        case sp.StoryMediaType.image:
-          if (isLocal) {
-            return sv.StoryItem.localImage(
-              key: ValueKey(s.id),
-              filePath: rawMedia,
-              controller: controller,
-              duration: s.resolvedDuration,
-            );
-          }
-          return sv.StoryItem.pageImage(
-            key: ValueKey(s.id),
-            url: rawMedia,
-            controller: controller,
-            duration: s.resolvedDuration,
-          );
-
-        case sp.StoryMediaType.text:
-          return sv.StoryItem.text(
-            key: ValueKey(s.id),
-            title: s.caption.isNotEmpty ? s.caption : 'No content',
-            backgroundColor: (s.gradient != null && s.gradient!.isNotEmpty)
-                ? s.gradient!.first
-                : s.ringColor,
-            duration: s.resolvedDuration,
-          );
-      }
-    }).toList();
+  void _toggleManualPause() {
+    if (_storyControllers.isEmpty) return;
+    final active = _storyControllers[_currentUserIndex];
+    if (_isManuallyPaused) {
+      active.play();
+    } else {
+      active.pause();
+    }
+    setState(() => _isManuallyPaused = !_isManuallyPaused);
   }
 
   @override
   Widget build(BuildContext context) {
     if (_userGroups.isEmpty) return const SizedBox.shrink();
 
+    final activeController = _storyControllers[_currentUserIndex];
+
     return Scaffold(
       backgroundColor: Colors.black,
-      body: StoryCubePageView(
+      body: StoryDesktopControls(
+        hasPreviousAuthor: _currentUserIndex > 0,
+        hasNextAuthor: _currentUserIndex < _userGroups.length - 1,
+        onNextSegment: activeController.next,
+        onPreviousSegment: activeController.previous,
+        onPreviousAuthor: () => _jumpToAuthor(_currentUserIndex - 1),
+        onNextAuthor: () => _jumpToAuthor(_currentUserIndex + 1),
+        onTogglePlayPause: _toggleManualPause,
+        onClose: () => Navigator.pop(context),
+        child: StoryCubePageView(
         controller: _pageController,
         onPageChanged: (index) {
           setState(() {
             _currentUserIndex = index;
             _currentStoryIndex = 0;
             _isChromeHidden = false;
+            _isManuallyPaused = false;
           });
           // Pause all other controllers
           for (int i = 0; i < _storyControllers.length; i++) {
@@ -263,7 +269,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
             },
             onSwipeUpReply: () {
               if (!_isStoryOwner(currentAppStory)) {
-                _showStoryReplySheet(context, group, currentAppStory);
+                _showStoryReplySheet(context, group, currentAppStory, controller);
               } else {
                 controller.play();
               }
@@ -479,33 +485,54 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                         child: GestureDetector(
                           onTap: () {
                             HapticFeedback.lightImpact();
-                            _showStoryReplySheet(context, group, currentAppStory);
+                            _showStoryReplySheet(
+                              context,
+                              group,
+                              currentAppStory,
+                              controller,
+                            );
                           },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
                               color: Colors.black.withValues(alpha: 0.55),
                               borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.25),
-                                width: 1,
-                              ),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                             ),
                             child: Text(
                               'Reply to ${group.authorName}…',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                fontSize: 13,
-                              ),
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13),
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      ...['🔥', '❤️', '👏', '🎯'].map((emoji) {
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          setState(() {
+                            if (!_likedStoryIds.add(currentAppStory.id)) {
+                              _likedStoryIds.remove(currentAppStory.id);
+                            }
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                          ),
+                          child: Icon(
+                            LucideIcons.heart,
+                            size: 17,
+                            color: _likedStoryIds.contains(currentAppStory.id)
+                                ? const Color(0xFFFF3B5C)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                      ...['🔥', '👏', '🎯'].map((emoji) {
                         return Padding(
                           padding: const EdgeInsets.only(left: 4),
                           child: GestureDetector(
@@ -517,23 +544,31 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                                     .read(chatProvider.notifier)
                                     .getOrCreateRoomForUser(targetId);
                                 if (roomId.isNotEmpty) {
-                                  await ref.read(chatProvider.notifier).sendMessage(
-                                    threadId: roomId,
-                                    text: emoji,
-                                    replyToSender: '${group.authorName} • Story',
-                                    replyToText: currentAppStory.caption.isNotEmpty
-                                        ? currentAppStory.caption
-                                        : 'Story',
-                                    mediaUrl: currentAppStory.content,
+                                  final meta = _buildStatusQuoteMetadata(
+                                    group,
+                                    currentAppStory,
                                   );
+                                  await ref
+                                      .read(chatProvider.notifier)
+                                      .sendMessage(
+                                        threadId: roomId,
+                                        text: emoji,
+                                        replyToSender:
+                                            '${meta.quotedAuthorName ?? group.authorName} • Status',
+                                        replyToText: currentAppStory
+                                                .caption.isNotEmpty
+                                            ? currentAppStory.caption
+                                            : (meta.quotedMediaType == 'video'
+                                                ? 'Video'
+                                                : 'Photo'),
+                                        metadata: meta,
+                                      );
                                 }
                               }
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text(
-                                      'Sent $emoji to @${group.authorName}!',
-                                    ),
+                                    content: Text('Sent $emoji to @${group.authorName}!'),
                                     behavior: SnackBarBehavior.floating,
                                     duration: const Duration(seconds: 1),
                                   ),
@@ -545,15 +580,9 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                               decoration: BoxDecoration(
                                 color: Colors.black.withValues(alpha: 0.55),
                                 shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.25),
-                                  width: 1,
-                                ),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                               ),
-                              child: Text(
-                                emoji,
-                                style: const TextStyle(fontSize: 16),
-                              ),
+                              child: Text(emoji, style: const TextStyle(fontSize: 16)),
                             ),
                           ),
                         );
@@ -571,6 +600,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
                 StoryView(
                   storyItems: storyItems,
                   controller: controller,
+                  initialIndex: _initialStoryIndexByGroup[index],
                   handleGestures: false,
                   hideChrome: _isChromeHidden,
                   onStoryShow: (s, pos) {
@@ -619,6 +649,7 @@ class _StoryViewerModalV2State extends ConsumerState<StoryViewerModalV2> {
             ),
           );
         },
+        ),
       ),
     );
   }

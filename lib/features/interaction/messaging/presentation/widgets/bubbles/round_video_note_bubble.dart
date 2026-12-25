@@ -18,6 +18,8 @@ class RoundVideoNoteBubble extends StatefulWidget {
   final bool isMe;
   final String time;
   final MessageStatus? status;
+  final VoidCallback? onCancelSend;
+  final VoidCallback? onRetrySend;
 
   const RoundVideoNoteBubble({
     super.key,
@@ -25,6 +27,8 @@ class RoundVideoNoteBubble extends StatefulWidget {
     required this.isMe,
     required this.time,
     this.status,
+    this.onCancelSend,
+    this.onRetrySend,
   });
 
   @override

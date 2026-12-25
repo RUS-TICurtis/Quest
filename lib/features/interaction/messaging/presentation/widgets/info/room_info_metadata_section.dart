@@ -20,6 +20,8 @@ class RoomInfoMetadataSection extends StatelessWidget {
   final VoidCallback onOpenMediaVisibility;
   final VoidCallback onClearHistory;
   final VoidCallback onLeave;
+  final VoidCallback? onEditDescription;
+  final VoidCallback? onEditDetails;
 
   const RoomInfoMetadataSection({
     super.key,
@@ -35,6 +37,8 @@ class RoomInfoMetadataSection extends StatelessWidget {
     required this.onOpenMediaVisibility,
     required this.onClearHistory,
     required this.onLeave,
+    this.onEditDescription,
+    this.onEditDetails,
   });
 
   @override
@@ -54,27 +58,52 @@ class RoomInfoMetadataSection extends StatelessWidget {
           dividerIndent: 16,
           children: [
             if (cleanDesc.isNotEmpty)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(
-                      cleanDesc,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        height: 1.38,
+              InkWell(
+                onTap: onEditDescription,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        cleanDesc,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          height: 1.38,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Description',
-                      style: TextStyle(color: colors.textMuted, fontSize: 12),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        onEditDescription != null
+                            ? 'Description · Tap to edit'
+                            : 'Description',
+                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
+              )
+            else if (isAdmin && onEditDescription != null)
+              ListTile(
+                leading: Icon(
+                  LucideIcons.pencil,
+                  size: 18,
+                  color: colors.questBlue,
+                ),
+                title: Text(
+                  'Add a description',
+                  style: TextStyle(
+                    color: colors.questBlue,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onEditDescription!();
+                },
               ),
             if (formattedLink != null)
               ListTile(
@@ -153,6 +182,27 @@ class RoomInfoMetadataSection extends StatelessWidget {
           FlatSection(
             dividerIndent: 56,
             children: [
+              if (onEditDetails != null)
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  leading: Icon(LucideIcons.pencil,
+                      color: colors.questBlue, size: 20),
+                  title: Text(
+                    isChannel ? 'Edit Channel Details' : 'Edit Group Details',
+                    style: TextStyle(color: colors.textPrimary, fontSize: 15),
+                  ),
+                  subtitle: Text(
+                    'Name, description, handle & photo',
+                    style: TextStyle(color: colors.textMuted, fontSize: 12),
+                  ),
+                  trailing: Icon(LucideIcons.chevronRight,
+                      size: 18, color: colors.textMuted),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    onEditDetails!();
+                  },
+                ),
               ListTile(
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 2),

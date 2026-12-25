@@ -5,6 +5,7 @@ import 'package:quest/core/widgets/quest_button.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/quest_brand_mark.dart';
 import 'dart:async';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/data/user_repository.dart';
@@ -95,8 +96,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         // Ignore results for stale input (user kept typing).
         if (!mounted || seq != _usernameCheckSeq) return;
         setState(() {
-          _usernameStatus =
-              ok ? _UsernameStatus.available : _UsernameStatus.taken;
+          _usernameStatus = ok
+              ? _UsernameStatus.available
+              : _UsernameStatus.taken;
           _usernameMessage = ok ? 'Username is available' : 'Already taken';
         });
       } catch (_) {
@@ -131,25 +133,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           children: [
             // Brand mark: owl on a brand-blue badge so it stays visible on
             // both light and dark backgrounds.
-            Padding(
+            const Padding(
               padding: EdgeInsets.fromLTRB(20, 10, 20, 10),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  padding: EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: context.colors.questBlue,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Image.asset(
-                    'assets/branding/quest_owl_transparent.webp',
-                    cacheWidth: 120,
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
-                ),
+                child: QuestBrandMark(size: 44, padding: 5),
               ),
             ),
 
@@ -262,7 +250,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         QuestButton(
           label: 'Continue',
           isFullWidth: true,
-          onPressed: _nameController.text.trim().isEmpty ||
+          onPressed:
+              _nameController.text.trim().isEmpty ||
                   _usernameStatus != _UsernameStatus.available
               ? null
               : _nextStep,
@@ -405,29 +394,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       key: ValueKey('step3'),
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Container(
-          width: 90,
-          height: 90,
-          decoration: BoxDecoration(
-            color: context.colors.questBlue.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: context.colors.questBlue.withValues(alpha: 0.5),
-              width: 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: context.colors.questBlue.withValues(alpha: 0.3),
-                blurRadius: 30,
-              ),
-            ],
-          ),
-          child: Icon(
-            LucideIcons.sparkles,
-            color: context.colors.questBlue,
-            size: 42,
-          ),
-        ),
+        const QuestBrandMark(size: 112, padding: 11, glow: true),
         SizedBox(height: 32),
         Text(
           'Identity Forged',
@@ -473,66 +440,70 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           label: _isSaving ? 'Forging...' : 'Enter Dashboard',
           isFullWidth: true,
           icon: _isSaving ? null : LucideIcons.arrowRight,
-          onPressed: _isSaving ? null : () async {
-            HapticFeedback.lightImpact();
-            setState(() => _isSaving = true);
-            
-            try {
-              final userNotifier = ref.read(userProvider.notifier);
-              final currentState = ref.read(userProvider).value;
-              
-              if (currentState != null) {
-                final split = _nameController.text.trim().split(' ');
-                String inits = 'Q';
-                if (split.isNotEmpty && split.first.isNotEmpty) {
-                  inits = split.first[0].toUpperCase();
-                  if (split.length > 1 && split.last.isNotEmpty) {
-                    inits += split.last[0].toUpperCase();
+          onPressed: _isSaving
+              ? null
+              : () async {
+                  HapticFeedback.lightImpact();
+                  setState(() => _isSaving = true);
+
+                  try {
+                    final userNotifier = ref.read(userProvider.notifier);
+                    final currentState = ref.read(userProvider).value;
+
+                    if (currentState != null) {
+                      final split = _nameController.text.trim().split(' ');
+                      String inits = 'Q';
+                      if (split.isNotEmpty && split.first.isNotEmpty) {
+                        inits = split.first[0].toUpperCase();
+                        if (split.length > 1 && split.last.isNotEmpty) {
+                          inits += split.last[0].toUpperCase();
+                        }
+                      }
+
+                      final updatedUser = currentState.copyWith(
+                        name: _nameController.text.trim(),
+                        username: UsernameRules.normalize(
+                          _usernameController.text,
+                        ),
+                        initials: inits,
+                        playStyle: archetypeLabels,
+                        onboardingCompleted: true,
+                        archetypes: _selectedArchetypes,
+                      );
+
+                      // Throws on failure; the notifier rolls state back so the router
+                      // will not advance past onboarding unless the save succeeded.
+                      await userNotifier.updateProfile(updatedUser);
+                    }
+                    // Navigation is owned by the router redirect (onboarding done → home).
+                  } on UsernameTakenException {
+                    if (mounted) {
+                      // Lost a race for the username: send the user back to pick another.
+                      setState(() {
+                        _step = 0;
+                        _usernameStatus = _UsernameStatus.taken;
+                        _usernameMessage = 'Someone just took that username';
+                      });
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            e is ProfileSaveException
+                                ? e.message
+                                : "Couldn't save your profile. Check your connection and try again.",
+                          ),
+                          backgroundColor: context.colors.crimson,
+                        ),
+                      );
+                    }
+                  } finally {
+                    if (mounted) {
+                      setState(() => _isSaving = false);
+                    }
                   }
-                }
-                
-                final updatedUser = currentState.copyWith(
-                  name: _nameController.text.trim(),
-                  username: UsernameRules.normalize(_usernameController.text),
-                  initials: inits,
-                  playStyle: archetypeLabels,
-                  onboardingCompleted: true,
-                  archetypes: _selectedArchetypes,
-                );
-                
-                // Throws on failure; the notifier rolls state back so the router
-                // will not advance past onboarding unless the save succeeded.
-                await userNotifier.updateProfile(updatedUser);
-              }
-              // Navigation is owned by the router redirect (onboarding done → home).
-            } on UsernameTakenException {
-              if (mounted) {
-                // Lost a race for the username: send the user back to pick another.
-                setState(() {
-                  _step = 0;
-                  _usernameStatus = _UsernameStatus.taken;
-                  _usernameMessage = 'Someone just took that username';
-                });
-              }
-            } catch (e) {
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      e is ProfileSaveException
-                          ? e.message
-                          : "Couldn't save your profile. Check your connection and try again.",
-                    ),
-                    backgroundColor: context.colors.crimson,
-                  ),
-                );
-              }
-            } finally {
-              if (mounted) {
-                setState(() => _isSaving = false);
-              }
-            }
-          },
+                },
         ),
       ],
     );

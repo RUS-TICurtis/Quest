@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 /// Circular avatar picker for Groups, Forums, and Channels.
@@ -27,9 +28,13 @@ class ContainerAvatarPicker extends StatelessWidget {
 
   Future<void> _pickImage(BuildContext context, ImageSource source) async {
     try {
+      final effectiveSource =
+          DesktopPermissionHelper.isDesktop && source == ImageSource.camera
+              ? ImageSource.gallery
+              : source;
       final picker = ImagePicker();
       final file = await picker.pickImage(
-        source: source,
+        source: effectiveSource,
         maxWidth: 1440,
         maxHeight: 1440,
         imageQuality: 90,
@@ -102,21 +107,24 @@ class ContainerAvatarPicker extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: Icon(LucideIcons.camera, color: colors.questBlue),
-                title: Text(
-                  'Take photo',
-                  style: TextStyle(color: colors.textPrimary),
+              if (!DesktopPermissionHelper.isDesktop)
+                ListTile(
+                  leading: Icon(LucideIcons.camera, color: colors.questBlue),
+                  title: Text(
+                    'Take photo',
+                    style: TextStyle(color: colors.textPrimary),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    _pickImage(context, ImageSource.camera);
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  _pickImage(context, ImageSource.camera);
-                },
-              ),
               ListTile(
                 leading: Icon(LucideIcons.image, color: colors.questBlue),
                 title: Text(
-                  'Choose from gallery',
+                  DesktopPermissionHelper.isDesktop
+                      ? 'Choose photo'
+                      : 'Choose from gallery',
                   style: TextStyle(color: colors.textPrimary),
                 ),
                 onTap: () {

@@ -8,6 +8,24 @@ import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/services/windows_toast_helper_stub.dart'
     if (dart.library.io) 'package:quest/core/services/windows_toast_helper.dart';
 
+/// Top-level background callback for Android/iOS notification actions
+/// (inline Reply / Dismiss) invoked when the app is backgrounded or terminated.
+@pragma('vm:entry-point')
+void questNotificationBackgroundHandler(NotificationResponse response) {
+  final service = AppNotificationService();
+  service.handleNotificationResponse(response);
+}
+
+class CallNotificationAction {
+  final String callId;
+  final String action; // 'accept' | 'decline' | 'end' | 'mute'
+
+  const CallNotificationAction({
+    required this.callId,
+    required this.action,
+  });
+}
+
 class InAppChatNotification {
   final String? roomId;
   final String senderName;
@@ -41,6 +59,8 @@ class AppNotificationService {
       StreamController<String>.broadcast();
   final StreamController<NotificationReply> _replyController =
       StreamController<NotificationReply>.broadcast();
+  final StreamController<CallNotificationAction> _callActionController =
+      StreamController<CallNotificationAction>.broadcast();
   final List<NotificationReply> _pendingReplies = [];
   final NotificationStackStore _store = NotificationStackStore.instance;
   String? _pendingLaunchRoute;
@@ -58,6 +78,10 @@ class AppNotificationService {
     _pendingReplies.clear();
     return out;
   }
+
+  /// Call notification actions (Answer / Decline / Mute / End).
+  Stream<CallNotificationAction> get callActionStream =>
+      _callActionController.stream;
 
   Stream<InAppChatNotification> get inAppChatStream =>
       _inAppChatController.stream;
@@ -125,6 +149,28 @@ class AppNotificationService {
       if (roomId != null) unawaited(cancelChatNotification(roomId));
       return;
     }
+    if (response.actionId == _callAcceptActionId ||
+        response.actionId == _callDeclineActionId ||
+        response.actionId == _callEndActionId ||
+        response.actionId == _callMuteActionId) {
+      final callId = route != null && route.startsWith('/call/')
+          ? route.substring('/call/'.length)
+          : '';
+      if (callId.isNotEmpty && !_callActionController.isClosed) {
+        _callActionController.add(
+          CallNotificationAction(
+            callId: callId,
+            action: response.actionId!,
+          ),
+        );
+      }
+      if (response.actionId == _callAcceptActionId &&
+          route != null &&
+          !_notificationTapController.isClosed) {
+        _notificationTapController.add(route);
+      }
+      return;
+    }
 
     if (route != null && !_notificationTapController.isClosed) {
       _notificationTapController.add(route);
@@ -137,12 +183,14 @@ class AppNotificationService {
   static const String _uploadChannelId = 'quest_uploads';
   static const String _chatChannelId = 'quest_chat';
   static const String _generalChannelId = 'quest_general';
+  static const String _callChannelId = 'quest_calls';
 
   // ─── Notification IDs ────────────────────────────────────────────────────
   static const int uploadProgressId = 1;
   static const int uploadCompleteId = 2;
   static const int chatId = 3;
   static const int generalId = 4;
+  static const int activeCallId = 5;
   static const int _chatSummaryId = 0x7ffffff0;
   static const int _generalSummaryId = 0x7fffffef;
 
@@ -150,6 +198,10 @@ class AppNotificationService {
   static const String _generalGroupKey = 'quest_general_all';
   static const String _replyActionId = 'reply';
   static const String _dismissActionId = 'dismiss';
+  static const String _callAcceptActionId = 'accept';
+  static const String _callDeclineActionId = 'decline';
+  static const String _callEndActionId = 'end';
+  static const String _callMuteActionId = 'mute';
 
   /// Initializes notification channels and tap handling without requesting permission.
   /// Permission should be requested later in a user-facing context.
@@ -177,6 +229,8 @@ class AppNotificationService {
     await _plugin.initialize(
       initSettings,
       onDidReceiveNotificationResponse: handleNotificationResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          questNotificationBackgroundHandler,
     );
 
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
@@ -231,10 +285,185 @@ class AppNotificationService {
         ),
       );
 
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _callChannelId,
+          'Calls',
+          description: 'Incoming and ongoing voice and video calls',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
     }
 
     _initialized = true;
     debugPrint('[AppNotificationService] Initialized.');
+  }
+
+  /// Requests OS notification permission on Android 13+ (`POST_NOTIFICATIONS`)
+  /// and iOS/macOS when triggered in a user-facing context (e.g. post-login).
+  Future<bool> requestMobilePermissions() async {
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) {
+      return true;
+    }
+    try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidPlugin = _plugin
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        return await androidPlugin?.requestNotificationsPermission() ?? true;
+      }
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final iosPlugin = _plugin
+            .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin
+            >();
+        return await iosPlugin?.requestPermissions(
+              alert: true,
+              badge: true,
+              sound: true,
+            ) ??
+            true;
+      }
+    } catch (e) {
+      debugPrint('[AppNotificationService] requestMobilePermissions: $e');
+    }
+    return false;
+  }
+
+  // ─── Call Notifications (Android Call Category & Full-Screen Intent) ────
+
+  /// Displays a high-priority incoming call notification on Android/iOS
+  /// using `AndroidNotificationCategory.call` and `fullScreenIntent: true`.
+  Future<void> showIncomingCallNotification({
+    required String callId,
+    required String callerName,
+    required bool isVideo,
+  }) async {
+    final subtitle = isVideo ? 'Incoming video call' : 'Incoming voice call';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      unawaited(showWindowsToast(title: callerName, body: subtitle));
+      return;
+    }
+    if (!_initialized || kIsWeb) {
+      return;
+    }
+    try {
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          _callChannelId,
+          'Calls',
+          channelDescription: 'Incoming and ongoing voice and video calls',
+          importance: Importance.max,
+          priority: Priority.max,
+          category: AndroidNotificationCategory.call,
+          fullScreenIntent: true,
+          ongoing: true,
+          autoCancel: false,
+          visibility: NotificationVisibility.public,
+          icon: '@drawable/ic_stat_quest',
+          ticker: '$callerName • $subtitle',
+          actions: const <AndroidNotificationAction>[
+            AndroidNotificationAction(
+              _callDeclineActionId,
+              'Decline',
+              cancelNotification: true,
+            ),
+            AndroidNotificationAction(
+              _callAcceptActionId,
+              'Answer',
+              showsUserInterface: true,
+              cancelNotification: true,
+            ),
+          ],
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive,
+        ),
+      );
+      await _plugin.show(
+        activeCallId,
+        callerName,
+        subtitle,
+        details,
+        payload: '/call/$callId',
+      );
+    } catch (e) {
+      debugPrint('[AppNotificationService] showIncomingCallNotification: $e');
+    }
+  }
+
+  /// Displays an ongoing in-call status notification so users can tap back
+  /// into `/call/:id` or mute/end from the system shade.
+  Future<void> showOngoingCallNotification({
+    required String callId,
+    required String peerName,
+    required bool isVideo,
+  }) async {
+    if (!_initialized ||
+        kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
+    try {
+      final subtitle = isVideo ? 'Ongoing video call' : 'Ongoing voice call';
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          _callChannelId,
+          'Calls',
+          channelDescription: 'Incoming and ongoing voice and video calls',
+          importance: Importance.low,
+          priority: Priority.low,
+          category: AndroidNotificationCategory.call,
+          ongoing: true,
+          autoCancel: false,
+          playSound: false,
+          enableVibration: false,
+          usesChronometer: true,
+          icon: '@drawable/ic_stat_quest',
+          actions: const <AndroidNotificationAction>[
+            AndroidNotificationAction(
+              _callMuteActionId,
+              'Mute',
+            ),
+            AndroidNotificationAction(
+              _callEndActionId,
+              'End Call',
+              cancelNotification: true,
+            ),
+          ],
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: false,
+          presentSound: false,
+        ),
+      );
+      await _plugin.show(
+        activeCallId,
+        peerName,
+        subtitle,
+        details,
+        payload: '/call/$callId',
+      );
+    } catch (e) {
+      debugPrint('[AppNotificationService] showOngoingCallNotification: $e');
+    }
+  }
+
+  /// Dismisses any active incoming or ongoing call notification.
+  Future<void> cancelCallNotification() async {
+    if (!_initialized ||
+        kIsWeb ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      return;
+    }
+    try {
+      await _plugin.cancel(activeCallId);
+    } catch (_) {}
   }
 
   // ─── Upload Notifications ─────────────────────────────────────────────────

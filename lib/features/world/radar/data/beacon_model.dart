@@ -14,6 +14,8 @@ class BeaconModel {
   final int xpReward;
   final double angleRatio;
   final double radiusRatio;
+  final double? lat;
+  final double? lng;
 
   BeaconModel({
     required this.id,
@@ -31,7 +33,11 @@ class BeaconModel {
     this.xpReward = 50,
     required this.angleRatio,
     required this.radiusRatio,
+    this.lat,
+    this.lng,
   });
+
+  bool get hasCoordinates => lat != null && lng != null;
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 
@@ -70,6 +76,8 @@ class BeaconModel {
     int? xpReward,
     double? angleRatio,
     double? radiusRatio,
+    double? lat,
+    double? lng,
   }) {
     return BeaconModel(
       id: id ?? this.id,
@@ -87,6 +95,8 @@ class BeaconModel {
       xpReward: xpReward ?? this.xpReward,
       angleRatio: angleRatio ?? this.angleRatio,
       radiusRatio: radiusRatio ?? this.radiusRatio,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
     );
   }
 
@@ -127,6 +137,8 @@ class BeaconModel {
       radiusRatio: (json['radius_ratio'] as num?)?.toDouble() ??
           (json['radiusRatio'] as num?)?.toDouble() ??
           0.55,
+      lat: (json['lat'] as num?)?.toDouble(),
+      lng: (json['lng'] as num?)?.toDouble(),
     );
   }
 
@@ -147,6 +159,8 @@ class BeaconModel {
       'xp_reward': xpReward,
       'angle_ratio': angleRatio,
       'radius_ratio': radiusRatio,
+      if (lat != null) 'lat': lat,
+      if (lng != null) 'lng': lng,
     };
   }
 }

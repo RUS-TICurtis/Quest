@@ -15,4 +15,4 @@ Lightweight zero-dependency static site hosted on **Vercel (free tier)** for:
 1. Replace `REPLACE_WITH_RELEASE_SHA256_FINGERPRINT` in `.well-known/assetlinks.json` with your Android release keystore SHA-256 fingerprint (`keytool -list -v -keystore <keystore>` or Play Console App Signing).
 2. Replace `REPLACE_WITH_APPLE_TEAM_ID` in `.well-known/apple-app-site-association` with your Apple Developer Team ID.
 3. Replace `YOUR_APP.vercel.app` in `android/app/src/main/AndroidManifest.xml` with your actual Vercel domain (and keep `qwst.run` for when you attach a custom domain later).
-4. Update `support@qwst.run` in the HTML pages if you use a different contact email.
+4. Contact email is currently set to `curtispapaankomahpoku@gmail.com` in the HTML pages (replace with a custom domain email later if desired).

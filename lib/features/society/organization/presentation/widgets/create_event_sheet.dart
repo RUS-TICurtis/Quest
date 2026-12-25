@@ -6,6 +6,7 @@ import 'package:quest/features/society/communities/data/communities_provider.dar
 import 'package:quest/features/society/events/data/events_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/world/radar/presentation/widgets/map_location_picker_sheet.dart';
 
 class CreateEventSheet extends ConsumerStatefulWidget {
   const CreateEventSheet({super.key});
@@ -33,6 +34,8 @@ class _CreateEventSheetState extends ConsumerState<CreateEventSheet> {
   int _xpReward = 150;
   DateTime _eventDate = DateTime.now().add(Duration(days: 2));
   TimeOfDay _eventTime = TimeOfDay(hour: 18, minute: 30);
+  double? _pickedLat;
+  double? _pickedLng;
 
   final List<String> _categories = [
     'Technology',
@@ -70,6 +73,14 @@ class _CreateEventSheetState extends ConsumerState<CreateEventSheet> {
     final dateStr =
         '${_eventDate.month}/${_eventDate.day} @ ${_eventTime.format(context)}';
 
+    final startsAt = DateTime(
+      _eventDate.year,
+      _eventDate.month,
+      _eventDate.day,
+      _eventTime.hour,
+      _eventTime.minute,
+    );
+
     final newEvent = Event(
       id: newId,
       title: title,
@@ -84,6 +95,9 @@ class _CreateEventSheetState extends ConsumerState<CreateEventSheet> {
           'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800',
       attendeesCount: 1,
       isRsvpd: true,
+      latitude: _pickedLat,
+      longitude: _pickedLng,
+      startsAt: startsAt,
     );
 
     ref.read(eventsProvider.notifier).addEvent(newEvent);
@@ -204,12 +218,37 @@ class _CreateEventSheetState extends ConsumerState<CreateEventSheet> {
             TextField(
               textCapitalization: TextCapitalization.sentences,
               controller: _locationController,
-              style: TextStyle(color: Colors.white),
+              style: TextStyle(color: context.colors.textPrimary),
               decoration: InputDecoration(
                 labelText: 'Location / Venue / Link',
                 prefixIcon: Icon(
                   LucideIcons.mapPin,
                   color: context.colors.questBlue,
+                ),
+                suffixIcon: IconButton(
+                  tooltip: 'Pick on Map',
+                  icon: Icon(
+                    LucideIcons.map,
+                    color: _pickedLat != null
+                        ? context.colors.emerald
+                        : context.colors.questBlue,
+                    size: 19,
+                  ),
+                  onPressed: () async {
+                    final res = await MapLocationPickerSheet.show(
+                      context,
+                      initialLabel: _locationController.text.trim(),
+                      title: 'Event Site Location',
+                      confirmLabel: 'Set Event Site',
+                    );
+                    if (res != null && mounted) {
+                      setState(() {
+                        _pickedLat = res.lat;
+                        _pickedLng = res.lng;
+                        _locationController.text = res.label;
+                      });
+                    }
+                  },
                 ),
                 labelStyle: TextStyle(color: context.colors.textMuted),
                 filled: true,

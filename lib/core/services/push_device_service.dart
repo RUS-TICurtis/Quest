@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quest/core/env/env.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/services/push_notification_processor.dart';
 import 'package:quest/core/services/push_payload.dart';
@@ -52,7 +53,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// (`unregister_push_device`), and FCM foreground/tap listeners.
 class PushDeviceService {
   static const Duration registrationThrottle = Duration(hours: 24);
-  static const String _defaultAppVersion = '1.0.0+1';
+  static String get _defaultAppVersion => '1.0.0+1-${Env.flavor}';
 
   static bool _firebaseAvailable = false;
   static bool get isFirebaseAvailable => _firebaseAvailable;
@@ -188,6 +189,30 @@ class PushDeviceService {
     DateTime? now,
   }) async {
     if (_disposed || isGuest || userId.isEmpty) return;
+    if (_ensureFirebaseOverride == null && isFcmPlatformSupported) {
+      unawaited(AppNotificationService().requestMobilePermissions());
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        unawaited(
+          FirebaseMessaging.instance
+              .requestPermission(alert: true, badge: true, sound: true)
+              .catchError((_) => const NotificationSettings(
+                    authorizationStatus: AuthorizationStatus.notDetermined,
+                    alert: AppleNotificationSetting.notSupported,
+                    announcement: AppleNotificationSetting.notSupported,
+                    badge: AppleNotificationSetting.notSupported,
+                    carPlay: AppleNotificationSetting.notSupported,
+                    criticalAlert: AppleNotificationSetting.notSupported,
+                    lockScreen: AppleNotificationSetting.notSupported,
+                    notificationCenter: AppleNotificationSetting.notSupported,
+                    providesAppNotificationSettings:
+                        AppleNotificationSetting.notSupported,
+                    showPreviews: AppleShowPreviewSetting.notSupported,
+                    sound: AppleNotificationSetting.notSupported,
+                    timeSensitive: AppleNotificationSetting.notSupported,
+                  )),
+        );
+      }
+    }
     await registerDeviceIfNeeded(
       userId: userId,
       isGuest: isGuest,

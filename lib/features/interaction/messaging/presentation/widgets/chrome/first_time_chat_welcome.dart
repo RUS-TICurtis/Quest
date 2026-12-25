@@ -1,21 +1,25 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/theme/app_theme.dart';
 import 'package:quest/features/interaction/messaging/data/klipy_service.dart';
 
-/// Telegram-style greeting card shown in empty 1:1 chats before the first message.
-/// Fetches a greeting sticker from Klipy (`KlipyService`) with an emoji fallback.
+/// Clean, Telegram-style empty-chat greeting card shown before the first message.
+/// - 1-on-1 chats: frosted card with title, subtitle, and a large tappable greeting sticker.
+/// - Self-chat (`My Pocket`): bookmark icon + short bullet list.
 class FirstTimeChatWelcome extends StatefulWidget {
   final String peerName;
   final bool isAiGuide;
+  final bool isSelfPocket;
   final ValueChanged<String> onSendGreeting;
 
   const FirstTimeChatWelcome({
     super.key,
     required this.peerName,
     required this.isAiGuide,
+    this.isSelfPocket = false,
     required this.onSendGreeting,
   });
 
@@ -24,32 +28,59 @@ class FirstTimeChatWelcome extends StatefulWidget {
 }
 
 class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
-  static const _quickGreetings = ['👋', '🙌', '✨', '🔥'];
-  static String? _cachedStickerUrl;
+  static const _greetingQueries = [
+    'hello cute',
+    'hey wave',
+    'hi sticker',
+    'welcome wave',
+    'wave hi',
+  ];
+  static const Duration _rotationInterval = Duration(hours: 1);
+  static List<String> _cachedStickerUrls = const [];
+  static DateTime? _lastFetchAt;
+  static int _lastPickedHour = -1;
   String? _stickerUrl;
 
   @override
   void initState() {
     super.initState();
-    _stickerUrl = _cachedStickerUrl;
-    if (_stickerUrl == null) {
-      _loadGreetingSticker();
+    if (!widget.isSelfPocket) {
+      final now = DateTime.now();
+      final isStale = _lastFetchAt == null ||
+          now.difference(_lastFetchAt!) >= _rotationInterval ||
+          _lastPickedHour != now.hour;
+      if (_cachedStickerUrls.isNotEmpty && !isStale) {
+        _stickerUrl = _pickForCurrentHour(_cachedStickerUrls, now);
+      } else {
+        _loadGreetingSticker(now);
+      }
     }
   }
 
-  Future<void> _loadGreetingSticker() async {
+  String _pickForCurrentHour(List<String> urls, DateTime now) {
+    // Rotate through the fetched pool hourly (offset by 1 so it skips the old index 0).
+    final idx = (now.hour + 1) % urls.length;
+    return urls[idx];
+  }
+
+  Future<void> _loadGreetingSticker(DateTime now) async {
     try {
       final service = KlipyService();
-      var items = await service.search('wave hi', stickers: true, limit: 6);
+      final query = _greetingQueries[now.hour % _greetingQueries.length];
+      var items = await service.search(query, stickers: true, limit: 12);
       if (items.isEmpty) {
-        items = await service.getTrending(stickers: true, limit: 6);
+        items = await service.getTrending(stickers: true, limit: 12);
       }
-      final url = items
+      final urls = items
           .map((e) => e.previewUrl.isNotEmpty ? e.previewUrl : e.mediaUrl)
-          .firstWhere((u) => u.isNotEmpty, orElse: () => '');
-      if (url.isNotEmpty) {
-        _cachedStickerUrl = url;
-        if (mounted) setState(() => _stickerUrl = url);
+          .where((u) => u.isNotEmpty)
+          .toList(growable: false);
+      if (urls.isNotEmpty) {
+        _cachedStickerUrls = urls;
+        _lastFetchAt = now;
+        _lastPickedHour = now.hour;
+        final picked = _pickForCurrentHour(urls, now);
+        if (mounted) setState(() => _stickerUrl = picked);
       }
     } catch (e) {
       debugPrint('[FirstTimeChatWelcome] Klipy sticker fallback: $e');
@@ -58,8 +89,8 @@ class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
 
   Widget _emojiFallback(AppColorsExtension colors) {
     return Container(
-      width: 68,
-      height: 68,
+      width: 96,
+      height: 96,
       decoration: BoxDecoration(
         color: colors.questBlue.withValues(alpha: 0.12),
         shape: BoxShape.circle,
@@ -68,7 +99,7 @@ class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
       child: const Text(
         '👋',
         style: TextStyle(
-          fontSize: 34,
+          fontSize: 48,
           fontFamilyFallback: AppTheme.emojiFontFallback,
         ),
       ),
@@ -78,123 +109,161 @@ class _FirstTimeChatWelcomeState extends State<FirstTimeChatWelcome> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final peerName = widget.peerName;
-    final isAiGuide = widget.isAiGuide;
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+    if (widget.isSelfPocket) {
+      return Center(
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 320),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          width: 256,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
           decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: colors.border),
+            color: colors.surface.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: colors.border.withValues(alpha: 0.7),
+              width: 0.8,
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: colors.questBlue.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.bookmark,
+                  color: colors.questBlue,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'My Pocket',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const _PocketHintRow(
+                icon: LucideIcons.stickyNote,
+                text: 'Notes, ideas, and reminders',
+              ),
+              const SizedBox(height: 6),
+              const _PocketHintRow(
+                icon: LucideIcons.link,
+                text: 'Links, photos, and voice notes',
+              ),
+              const SizedBox(height: 6),
+              const _PocketHintRow(
+                icon: LucideIcons.forward,
+                text: 'Forward messages here anytime',
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Center(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          final sticker = _stickerUrl;
+          widget.onSendGreeting(
+            (sticker != null && sticker.startsWith('http')) ? sticker : '👋',
+          );
+        },
+        child: Container(
+          width: 236,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          decoration: BoxDecoration(
+            color: colors.surface.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: colors.border.withValues(alpha: 0.7),
+              width: 0.8,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'No messages here yet...',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  height: 1.25,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.isAiGuide
+                    ? 'Ask ${widget.peerName} anything or tap below.'
+                    : 'Send a message or tap the greeting sticker below.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: colors.textMuted,
+                  fontSize: 13,
+                  height: 1.3,
+                ),
+              ),
+              const SizedBox(height: 14),
               SizedBox(
-                width: 96,
-                height: 96,
+                width: 120,
+                height: 120,
                 child: _stickerUrl != null
                     ? CachedNetworkImage(
-                        memCacheWidth: 240,
+                        memCacheWidth: 260,
                         imageUrl: _stickerUrl!,
                         fit: BoxFit.contain,
                         errorWidget: (_, _, _) => _emojiFallback(colors),
                       )
                     : Center(child: _emojiFallback(colors)),
               ),
-              const SizedBox(height: 14),
-              Text(
-                'No messages here yet',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                isAiGuide
-                    ? 'Ask $peerName anything to get started.'
-                    : 'Send a greeting to start chatting with $peerName.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colors.textMuted,
-                  fontSize: 13,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  widget.onSendGreeting('Hi $peerName! 👋');
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.questBlue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 11,
-                  ),
-                ),
-                icon: const Text(
-                  '👋',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontFamilyFallback: AppTheme.emojiFontFallback,
-                  ),
-                ),
-                label: const Text(
-                  'Say Hi',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: _quickGreetings.map((emoji) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        widget.onSendGreeting(emoji);
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.border),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontFamilyFallback: AppTheme.emojiFontFallback,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PocketHintRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _PocketHintRow({
+    required this.icon,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: colors.questBlue),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12.5,
+              height: 1.25,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

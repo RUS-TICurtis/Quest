@@ -68,7 +68,6 @@ dependencies:
   emojis: ^3.3.0
   characters: ^1.3.0
   lottie: ^3.1.2
-  noto_3d_emoji: ^1.0.1
   flutter_local_notifications: ^18.0.1
   firebase_core: ^4.14.0
   firebase_messaging: ^16.6.0
@@ -90,6 +89,7 @@ dependencies:
   camera_windows: ^0.3.1
   quick_actions: ^1.1.1
   home_widget: ^0.11.0
+  desktop_drop: ^0.8.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -132,6 +132,8 @@ flutter:
     - .env
     - assets/images/cortex_mascot.png
     - assets/branding/
+    - assets/emojis/
+    - assets/emojis/lottie/
   #   - images/a_dot_ham.jpeg
 
   # An image asset can refer to one or more resolution-specific "variants", see

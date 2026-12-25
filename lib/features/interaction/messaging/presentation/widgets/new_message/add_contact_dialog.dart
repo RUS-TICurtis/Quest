@@ -70,6 +70,12 @@ class _AddContactDialogState extends State<AddContactDialog> {
       Navigator.pop(context);
       HapticFeedback.lightImpact();
 
+      final currentUserId = Supabase.instance.client.auth.currentUser?.id;
+      if (currentUserId != null && resolvedUserId == currentUserId) {
+        context.push('/connect/pocket');
+        return;
+      }
+
       final encodedName = Uri.encodeComponent(resolvedName ?? raw);
       context.push('/connect/dm/$resolvedUserId?name=$encodedName');
     } catch (_) {

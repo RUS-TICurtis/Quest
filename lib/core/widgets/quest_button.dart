@@ -8,6 +8,10 @@ class QuestButton extends StatefulWidget {
   final QuestButtonVariant variant;
   final bool isFullWidth;
   final IconData? icon;
+
+  /// Custom leading artwork (for example a brand logo). Takes precedence over
+  /// [icon] when both are supplied.
+  final Widget? leading;
   final bool isLoading;
 
   const QuestButton({
@@ -17,6 +21,7 @@ class QuestButton extends StatefulWidget {
     this.variant = QuestButtonVariant.primary,
     this.isFullWidth = false,
     this.icon,
+    this.leading,
     this.isLoading = false,
   });
 
@@ -57,7 +62,7 @@ class _QuestButtonState extends State<QuestButton>
     switch (widget.variant) {
       case QuestButtonVariant.secondary:
         bgColor = context.colors.card;
-        fgColor = Colors.white;
+        fgColor = context.colors.textPrimary;
         shadows = [];
         break;
       case QuestButtonVariant.xp:
@@ -91,7 +96,9 @@ class _QuestButtonState extends State<QuestButton>
 
     return GestureDetector(
       onTapDown: (_) {
-        if (!widget.isLoading && widget.onPressed != null) _controller.forward();
+        if (!widget.isLoading && widget.onPressed != null) {
+          _controller.forward();
+        }
       },
       onTapUp: (_) {
         _controller.reverse();
@@ -127,6 +134,9 @@ class _QuestButtonState extends State<QuestButton>
                     color: fgColor,
                   ),
                 ),
+                const SizedBox(width: 10),
+              ] else if (widget.leading != null) ...[
+                widget.leading!,
                 const SizedBox(width: 10),
               ] else if (widget.icon != null) ...[
                 Icon(widget.icon, color: fgColor, size: 20),

@@ -12,7 +12,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_image_viewer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_video_player.dart';
-import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_reaction_overlay.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_reaction_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/delete_message_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
 
@@ -235,7 +235,9 @@ class ChatMessageActions {
             originalMessageId: targetMessage.id,
             senderId: targetMessage.isMe
                 ? 'me'
-                : (targetMessage.senderName ?? 'user'),
+                : ((targetMessage.senderId?.trim().isNotEmpty ?? false)
+                    ? targetMessage.senderId!.trim()
+                    : (targetMessage.senderName ?? 'user')),
             senderName: targetMessage.isMe
                 ? 'You'
                 : (targetMessage.senderName ?? 'User'),

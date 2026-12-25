@@ -12,6 +12,7 @@ import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:record/record.dart';
+import 'package:video_player/video_player.dart';
 
 /// Modular WhatsApp/Telegram-style voice recording bar with:
 /// - Live pulsing recording dot & tabular `0:00` timer (up to 5 minutes)
@@ -19,6 +20,7 @@ import 'package:record/record.dart';
 /// - Explicit Trash/Cancel button & circular Send button
 class VoiceRecordBar extends StatefulWidget {
   final Color sendColor;
+  final bool isLocked;
   final void Function(int durationSeconds, String filePath) onSend;
   final VoidCallback onCancel;
   final ValueChanged<String>? onError;
@@ -26,6 +28,7 @@ class VoiceRecordBar extends StatefulWidget {
   const VoiceRecordBar({
     super.key,
     required this.sendColor,
+    this.isLocked = false,
     required this.onSend,
     required this.onCancel,
     this.onError,
@@ -48,6 +51,9 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
   int _elapsedSeconds = 0;
   String? _outputPath;
   bool _isStopping = false;
+  bool _isPreviewing = false;
+  VideoPlayerController? _previewController;
+  bool _isPreviewPlaying = false;
   final List<double> _amplitudes = List<double>.filled(_barCount, 0.15);
 
   @override
@@ -163,7 +169,73 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
     if (mounted) widget.onCancel();
   }
 
+  Future<void> _handleStopForPreview() async {
+    if (_isStopping || _isPreviewing) return;
+    _isStopping = true;
+    HapticFeedback.selectionClick();
+    _elapsedTimer?.cancel();
+    _ampTimer?.cancel();
+    try {
+      final path = await _recorder.stop() ?? _outputPath;
+      if (path == null || path.isEmpty) {
+        widget.onError?.call('Voice recording was empty');
+        if (mounted) widget.onCancel();
+        return;
+      }
+      _outputPath = path;
+      if (!kIsWeb) {
+        final ctrl = VideoPlayerController.file(File(path));
+        await ctrl.initialize();
+        ctrl.addListener(() {
+          if (!mounted) return;
+          final ended = ctrl.value.duration > Duration.zero &&
+              ctrl.value.position >= ctrl.value.duration &&
+              !ctrl.value.isPlaying;
+          if (ended) {
+            ctrl.seekTo(Duration.zero);
+            setState(() => _isPreviewPlaying = false);
+          } else if (_isPreviewPlaying != ctrl.value.isPlaying) {
+            setState(() => _isPreviewPlaying = ctrl.value.isPlaying);
+          }
+        });
+        _previewController = ctrl;
+      }
+      if (mounted) {
+        setState(() {
+          _isPreviewing = true;
+          _isStopping = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('[VoiceRecordBar] Preview stop error: $e');
+      if (mounted) widget.onCancel();
+    }
+  }
+
+  Future<void> _togglePreviewPlayback() async {
+    final ctrl = _previewController;
+    if (ctrl == null) return;
+    HapticFeedback.selectionClick();
+    if (ctrl.value.isPlaying) {
+      await ctrl.pause();
+    } else {
+      await ctrl.play();
+    }
+  }
+
   Future<void> _handleSend() async {
+    if (_isPreviewing) {
+      final path = _outputPath;
+      if (path == null || path.isEmpty) {
+        if (mounted) widget.onCancel();
+        return;
+      }
+      await _previewController?.dispose();
+      _previewController = null;
+      final duration = _elapsedSeconds < 1 ? 1 : _elapsedSeconds;
+      if (mounted) widget.onSend(duration, path);
+      return;
+    }
     if (_isStopping) return;
     _isStopping = true;
     HapticFeedback.mediumImpact();
@@ -197,6 +269,7 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
     _elapsedTimer?.cancel();
     _ampTimer?.cancel();
     _pulseCtrl.dispose();
+    _previewController?.dispose();
     _recorder.dispose();
     super.dispose();
   }
@@ -233,18 +306,32 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
                   onPressed: _handleCancel,
                 ),
                 const SizedBox(width: 4),
-                // Pulsing red recording dot
-                FadeTransition(
-                  opacity: Tween<double>(begin: 0.3, end: 1.0).animate(_pulseCtrl),
-                  child: Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: colors.crimson,
-                      shape: BoxShape.circle,
+                // Pulsing red recording dot (or Play/Pause in locked preview)
+                if (_isPreviewing)
+                  IconButton(
+                    tooltip: _isPreviewPlaying ? 'Pause' : 'Play',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    icon: Icon(
+                      _isPreviewPlaying ? LucideIcons.pause : LucideIcons.play,
+                      color: widget.sendColor,
+                      size: 19,
+                    ),
+                    onPressed: _togglePreviewPlayback,
+                  )
+                else
+                  FadeTransition(
+                    opacity: Tween<double>(begin: 0.3, end: 1.0).animate(_pulseCtrl),
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: colors.crimson,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(width: 8),
                 // Elapsed timer
                 Text(
@@ -285,6 +372,18 @@ class _VoiceRecordBarState extends State<VoiceRecordBar>
           ),
         ),
         const SizedBox(width: 8),
+        if (widget.isLocked && !_isPreviewing) ...[
+          IconButton(
+            tooltip: 'Preview',
+            onPressed: _handleStopForPreview,
+            icon: Icon(LucideIcons.square, color: colors.crimson, size: 18),
+            style: IconButton.styleFrom(
+              backgroundColor: colors.crimson.withValues(alpha: 0.14),
+              minimumSize: const Size(40, 40),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
         // Prominent circular Send button
         GestureDetector(
           onTap: _handleSend,

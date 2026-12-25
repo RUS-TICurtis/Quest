@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
+import 'package:quest/features/identity/profile/presentation/widgets/draft_uploads_section.dart';
+import 'package:quest/features/interaction/create/data/draft_uploads_provider.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/widgets/in_app_share_sheet.dart';
 import 'package:quest/core/utils/time_utils.dart';
@@ -22,12 +24,13 @@ class ManageVideosScreen extends ConsumerStatefulWidget {
 
 class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
     with _ManageVideosSheetsPart {
-  String _selectedFilter = 'All'; // 'All', 'Most Viewed', 'Most Liked'
+  String _selectedFilter = 'All'; // 'All', 'Drafts', 'Most Viewed', 'Most Liked'
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final videosAsync = ref.watch(creatorVideosProvider);
+    final drafts = ref.watch(draftUploadsProvider);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -49,6 +52,14 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
         ),
         actions: [
           IconButton(
+            icon: Icon(LucideIcons.plus, color: colors.questBlue),
+            tooltip: 'New Upload',
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              context.push('/create');
+            },
+          ),
+          IconButton(
             icon: Icon(LucideIcons.refreshCw, color: colors.questBlue),
             tooltip: 'Refresh',
             onPressed: () {
@@ -57,6 +68,19 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
             },
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: colors.questBlue,
+        foregroundColor: Colors.white,
+        icon: const Icon(LucideIcons.plus, size: 18),
+        label: const Text(
+          'Upload',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        onPressed: () {
+          HapticFeedback.lightImpact();
+          context.push('/create');
+        },
       ),
       body: videosAsync.when(
         loading: () => Center(
@@ -96,7 +120,7 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
           ),
         ),
         data: (videos) {
-          if (videos.isEmpty) {
+          if (videos.isEmpty && drafts.isEmpty) {
             return _buildEmptyState(context);
           }
 
@@ -110,15 +134,25 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
           final totalShares =
               videos.fold<int>(0, (sum, v) => sum + v.shareCount);
 
+          final effectiveFilter =
+              (_selectedFilter == 'Drafts' && drafts.isEmpty)
+                  ? 'All'
+                  : _selectedFilter;
+
           // Apply sort
           final sortedVideos = List<CreatorVideo>.from(videos);
-          if (_selectedFilter == 'Most Viewed') {
+          if (effectiveFilter == 'Most Viewed') {
             sortedVideos.sort((a, b) => b.viewCount.compareTo(a.viewCount));
-          } else if (_selectedFilter == 'Most Liked') {
+          } else if (effectiveFilter == 'Most Liked') {
             sortedVideos.sort((a, b) => b.likeCount.compareTo(a.likeCount));
           } else {
             sortedVideos.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           }
+
+          final showDrafts =
+              drafts.isNotEmpty &&
+              (effectiveFilter == 'All' || effectiveFilter == 'Drafts');
+          final showPublished = effectiveFilter != 'Drafts';
 
           return RefreshIndicator(
             color: colors.questBlue,
@@ -137,41 +171,55 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
                 const SizedBox(height: 20),
 
                 // Filter Chips Row
-                Row(
-                  children: ['All', 'Most Viewed', 'Most Liked'].map((filter) {
-                    final isSelected = _selectedFilter == filter;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(filter),
-                        selected: isSelected,
-                        selectedColor: colors.questBlue,
-                        backgroundColor: colors.surface,
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : colors.textMuted,
-                          fontSize: 12.5,
-                          fontWeight:
-                              isSelected ? FontWeight.bold : FontWeight.w500,
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      'All',
+                      if (drafts.isNotEmpty) 'Drafts',
+                      'Most Viewed',
+                      'Most Liked',
+                    ].map((filter) {
+                      final isSelected = effectiveFilter == filter;
+                      final label = filter == 'Drafts'
+                          ? 'Drafts (${drafts.length})'
+                          : filter;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(label),
+                          selected: isSelected,
+                          selectedColor: colors.questBlue,
+                          backgroundColor: colors.surface,
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : colors.textMuted,
+                            fontSize: 12.5,
+                            fontWeight:
+                                isSelected ? FontWeight.bold : FontWeight.w500,
+                          ),
+                          side: BorderSide(
+                            color: isSelected
+                                ? colors.questBlue
+                                : colors.border.withValues(alpha: 0.6),
+                          ),
+                          onSelected: (val) {
+                            if (val) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _selectedFilter = filter);
+                            }
+                          },
                         ),
-                        side: BorderSide(
-                          color: isSelected
-                              ? colors.questBlue
-                              : colors.border.withValues(alpha: 0.6),
-                        ),
-                        onSelected: (val) {
-                          if (val) {
-                            HapticFeedback.selectionClick();
-                            setState(() => _selectedFilter = filter);
-                          }
-                        },
-                      ),
-                    );
-                  }).toList(),
+                      );
+                    }).toList(),
+                  ),
                 ),
                 const SizedBox(height: 14),
 
-                // Videos List
-                ...sortedVideos.map((video) => _buildVideoCard(video)),
+                if (showDrafts) DraftUploadsSection(items: drafts),
+
+                // Published Videos List
+                if (showPublished)
+                  ...sortedVideos.map((video) => _buildVideoCard(video)),
               ],
             ),
           );
@@ -308,9 +356,18 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.border.withValues(alpha: 0.7)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            _showEditDetailsDialog(video);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Thumbnail Preview Container
@@ -409,6 +466,8 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
                             _showEditDetailsDialog(video);
                           } else if (val == 'visibility') {
                             _showVisibilitySheet(video);
+                          } else if (val == 'copy') {
+                            _copyVideoLink(video);
                           } else if (val == 'share') {
                             _shareVideo(video);
                           } else if (val == 'delete') {
@@ -433,6 +492,16 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
                                 Icon(LucideIcons.eye, size: 18),
                                 SizedBox(width: 10),
                                 Text('Change Visibility'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'copy',
+                            child: Row(
+                              children: [
+                                Icon(LucideIcons.link, size: 18),
+                                SizedBox(width: 10),
+                                Text('Copy Link'),
                               ],
                             ),
                           ),
@@ -517,6 +586,8 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );

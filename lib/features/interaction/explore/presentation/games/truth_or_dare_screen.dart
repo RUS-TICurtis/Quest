@@ -367,9 +367,12 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
             ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
           children: [
             if (widget.isOnlineMatch)
               Padding(
@@ -407,11 +410,12 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
               ),
             Expanded(
               child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(26),
-                  decoration: BoxDecoration(color: colors.surface),
+                child: SingleChildScrollView(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(26),
+                    decoration: BoxDecoration(color: colors.surface),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -462,6 +466,7 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
             ),
@@ -578,6 +583,8 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

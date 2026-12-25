@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,26 +6,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:image_cropper/image_cropper.dart';
+import 'package:quest/core/media/media_compressor.dart';
 import 'package:quest/core/media/media_purpose.dart';
-import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
-import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
-import 'package:quest/features/interaction/create/data/background_upload_queue.dart';
+import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/create/data/media_burn_in_exporter.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
-import 'package:quest/features/interaction/stories/data/stories_provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:quest/features/interaction/create/domain/video_compression_estimator.dart';
 import 'package:video_player/video_player.dart';
 
-import 'widgets/edit/caption_snap_guides.dart';
 import 'widgets/edit/draggable_media_overlay.dart';
 import 'widgets/edit/edit_bottom_bar.dart';
 import 'widgets/edit/edit_caption_overlay.dart';
 import 'widgets/edit/edit_drawing_layer.dart';
+import 'widgets/edit/edit_drawing_top_bar.dart';
 import 'widgets/edit/edit_filter_strip.dart';
 import 'widgets/edit/edit_sticker_drawer.dart';
 import 'widgets/edit/edit_top_bar.dart';
+import 'widgets/edit/video_trim_playback_bar.dart';
+
+part 'parts/media_edit_export_part.dart';
 
 class MediaEditPreviewScreen extends ConsumerStatefulWidget {
   final CreateSubmissionPayload payload;
@@ -39,63 +41,79 @@ class MediaEditPreviewScreen extends ConsumerStatefulWidget {
       _MediaEditPreviewScreenState();
 }
 
-class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen> {
+class _MediaEditPreviewScreenState
+    extends ConsumerState<MediaEditPreviewScreen> {
   final GlobalKey _canvasRepaintKey = GlobalKey();
-  final ValueNotifier<SnapGuideState> _snapGuidesNotifier =
-      ValueNotifier<SnapGuideState>(SnapGuideState.none);
-  final ValueNotifier<({bool dragging, bool overTrash})> _dragStateNotifier =
-      ValueNotifier<({bool dragging, bool overTrash})>(
-    (dragging: false, overTrash: false),
-  );
 
   VideoPlayerController? _videoController;
   bool _isVideoInitialized = false;
   bool _isMuted = false;
   bool _isExporting = false;
-  String? _lastBurnedTempPath;
+  bool _showTrimHandles = false;
+  Duration _trimStart = Duration.zero;
+  Duration _trimEnd = Duration.zero;
 
-  String _caption = '';
-  Color _captionColor = Colors.black87;
-  CaptionStyleMode _captionStyleMode = CaptionStyleMode.solidPill;
-  CaptionFontStyle _captionFontStyle = CaptionFontStyle.sans;
-  TextAlign _captionTextAlign = TextAlign.center;
+  String? _currentMediaPath;
+  bool _hasCropped = false;
+  String? _lastBurnedTempPath;
+  bool _isHd = false;
+  int? _sourceFileSizeBytes;
+  int? _preCompressedSizeBytes;
+  String? _preCompressedPath;
+  bool _preCompressedForHd = false;
+  bool _isPreCompressing = false;
+  Timer? _preCompressTimer;
+  int _compressionToken = 0;
+
   bool _isEditingCaption = false;
   String? _editingOverlayId;
+  String _draftCaption = '';
+  Color _draftColor = Colors.black87;
+  CaptionStyleMode _draftStyle = CaptionStyleMode.solidPill;
+  CaptionFontStyle _draftFont = CaptionFontStyle.sans;
+  TextAlign _draftAlign = TextAlign.center;
+
   bool _isDrawingMode = false;
   bool _showFilters = false;
   int _selectedFilterIndex = 0;
   Color _drawColor = Colors.white;
-  double _drawStrokeWidth = 6.0;
+  static const double _drawStrokeWidth = 6.0;
   final List<MediaDrawingStroke> _strokes = [];
   MediaDrawingStroke? _activeStroke;
   final List<MediaOverlayItem> _overlayItems = [];
-  late final InlineMarkdownEditingController _bottomCaptionController;
 
   bool get _hasVisualEdits =>
-      _overlayItems.isNotEmpty || _strokes.isNotEmpty || _selectedFilterIndex != 0;
+      _overlayItems.isNotEmpty ||
+      _strokes.isNotEmpty ||
+      _selectedFilterIndex != 0 ||
+      _hasCropped;
+
+  bool get _hasTrimEdits {
+    final total = _videoController?.value.duration ?? Duration.zero;
+    if (total <= Duration.zero) return false;
+    return _trimStart > Duration.zero || _trimEnd < total;
+  }
 
   @override
   void initState() {
     super.initState();
-    _caption = widget.payload.overlayCaption ?? '';
-    _captionColor = widget.payload.overlayColor ?? Colors.black87;
+    _currentMediaPath = widget.payload.mediaPath;
     _isMuted = widget.payload.isMuted;
+    _isHd = widget.payload.isHd;
     _lastBurnedTempPath = widget.payload.burnedMediaPath;
-    _bottomCaptionController = InlineMarkdownEditingController(
-      text: widget.payload.bottomCaption ?? '',
-    );
 
     if (widget.payload.overlayItems.isNotEmpty) {
       _overlayItems.addAll(widget.payload.overlayItems);
     } else {
-      if (_caption.isNotEmpty) {
+      final initialCaption = widget.payload.overlayCaption ?? '';
+      if (initialCaption.isNotEmpty) {
         _overlayItems.add(
           MediaOverlayItem(
             id: 'cap_init',
             type: MediaOverlayType.caption,
-            text: _caption,
+            text: initialCaption,
             y: 0.72,
-            color: _captionColor,
+            color: widget.payload.overlayColor ?? Colors.black87,
           ),
         );
       }
@@ -112,31 +130,171 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
       }
     }
 
-    if (widget.payload.isVideo && widget.payload.mediaPath != null && !kIsWeb) {
-      _initVideo(widget.payload.mediaPath!);
+    if (widget.payload.isVideo && _currentMediaPath != null && !kIsWeb) {
+      _initVideo(_currentMediaPath!);
     }
   }
 
   Future<void> _initVideo(String path) async {
     try {
       final file = File(path);
-      _videoController = VideoPlayerController.file(file);
-      await _videoController!.initialize();
-      _videoController!.setLooping(true);
-      _videoController!.setVolume(_isMuted ? 0.0 : 1.0);
-      await _videoController!.play();
-      if (mounted) setState(() => _isVideoInitialized = true);
+      final sizeBytes = await file.length();
+      final controller = VideoPlayerController.file(file);
+      _videoController = controller;
+      await controller.initialize();
+      final total = controller.value.duration;
+      _sourceFileSizeBytes = sizeBytes;
+      _trimStart = widget.payload.trimStartMs != null
+          ? Duration(
+              milliseconds:
+                  widget.payload.trimStartMs!.clamp(0, total.inMilliseconds),
+            )
+          : Duration.zero;
+      _trimEnd = widget.payload.trimEndMs != null
+          ? Duration(
+              milliseconds:
+                  widget.payload.trimEndMs!.clamp(0, total.inMilliseconds),
+            )
+          : total;
+      if (_trimEnd <= _trimStart) _trimEnd = total;
+
+      controller.setLooping(true);
+      controller.setVolume(_isMuted ? 0.0 : 1.0);
+      controller.addListener(_enforceTrimBounds);
+      if (_trimStart > Duration.zero) {
+        await controller.seekTo(_trimStart);
+      }
+      await controller.play();
+      if (mounted) {
+        setState(() => _isVideoInitialized = true);
+        _scheduleBackgroundCompression();
+      }
     } catch (e) {
       debugPrint('[MediaEditPreviewScreen] Video init error: $e');
     }
   }
 
+  void _scheduleBackgroundCompression() {
+    if (!widget.payload.isVideo || kIsWeb) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (_hasTrimEdits) return; // Trim edits change clip bounds on upload
+
+    _preCompressTimer?.cancel();
+    final token = ++_compressionToken;
+    final targetHd = _isHd;
+    final sourcePath = _currentMediaPath;
+    if (sourcePath == null || sourcePath.isEmpty) return;
+
+    // Cancel any stale native encoder pass immediately.
+    if (_isPreCompressing) {
+      unawaited(MediaCompressor.cancelVideoCompression());
+    }
+
+    // Pass-through: skip re-encoding if source is already at/below target bitrate.
+    final activeDuration = _trimEnd > _trimStart
+        ? _trimEnd - _trimStart
+        : (_videoController?.value.duration ?? Duration.zero);
+    final predicted = VideoCompressionEstimator.estimateBytes(
+      duration: activeDuration,
+      isHd: targetHd,
+    );
+    if (_sourceFileSizeBytes != null &&
+        _sourceFileSizeBytes! > 0 &&
+        _sourceFileSizeBytes! <= predicted) {
+      setState(() {
+        _isPreCompressing = false;
+        _preCompressedPath = sourcePath;
+        _preCompressedSizeBytes = _sourceFileSizeBytes;
+        _preCompressedForHd = targetHd;
+      });
+      return;
+    }
+
+    _preCompressTimer = Timer(const Duration(milliseconds: 500), () async {
+      if (!mounted || token != _compressionToken) return;
+      final pausePreviewForCodec = !kIsWeb && Platform.isAndroid;
+      final wasPlaying =
+          pausePreviewForCodec && (_videoController?.value.isPlaying ?? false);
+      if (wasPlaying) {
+        await _videoController?.pause();
+      }
+      if (!mounted || token != _compressionToken) return;
+      setState(() => _isPreCompressing = true);
+      File? compressed;
+      try {
+        compressed = await MediaCompressor.compressVideo(
+          File(sourcePath),
+          MediaPurpose.feed,
+          isHd: targetHd,
+        );
+      } finally {
+        if (wasPlaying && mounted && _videoController != null) {
+          unawaited(_videoController!.play());
+        }
+      }
+      if (!mounted || token != _compressionToken) return;
+      int? compressedBytes;
+      if (compressed != null && await compressed.exists()) {
+        compressedBytes = await compressed.length();
+      }
+      if (!mounted || token != _compressionToken) return;
+      setState(() {
+        _isPreCompressing = false;
+        if (compressed != null && compressedBytes != null) {
+          _preCompressedPath = compressed.path;
+          _preCompressedSizeBytes = compressedBytes;
+          _preCompressedForHd = targetHd;
+        }
+      });
+    });
+  }
+
+  String? get _videoMetaBadge {
+    if (!widget.payload.isVideo || !_isVideoInitialized) return null;
+    final activeDuration = _trimEnd > _trimStart
+        ? _trimEnd - _trimStart
+        : (_videoController?.value.duration ?? Duration.zero);
+    final useActualBytes = !_hasTrimEdits &&
+        _preCompressedForHd == _isHd &&
+        _preCompressedSizeBytes != null;
+    return VideoCompressionEstimator.buildBadgeLabel(
+      duration: activeDuration,
+      isHd: _isHd,
+      sourceBytes: _sourceFileSizeBytes,
+      actualCompressedBytes: useActualBytes ? _preCompressedSizeBytes : null,
+    );
+  }
+
+  void _toggleHd() {
+    setState(() {
+      _isHd = !_isHd;
+      if (_preCompressedForHd != _isHd) {
+        _preCompressedSizeBytes = null;
+        _preCompressedPath = null;
+      }
+    });
+    _scheduleBackgroundCompression();
+  }
+
+  void _enforceTrimBounds() {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (_trimEnd <= _trimStart) return;
+    final pos = controller.value.position;
+    if (pos >= _trimEnd || pos < _trimStart) {
+      controller.seekTo(_trimStart);
+    }
+  }
+
   @override
   void dispose() {
+    _preCompressTimer?.cancel();
+    _compressionToken++;
+    if (_isPreCompressing) {
+      unawaited(MediaCompressor.cancelVideoCompression());
+    }
+    _videoController?.removeListener(_enforceTrimBounds);
     _videoController?.dispose();
-    _bottomCaptionController.dispose();
-    _snapGuidesNotifier.dispose();
-    _dragStateNotifier.dispose();
     super.dispose();
   }
 
@@ -163,35 +321,33 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
 
   void _openCaptionEditor({MediaOverlayItem? existing}) {
     setState(() {
-      _editingOverlayId = existing?.id;
-      _caption = existing?.text ?? '';
-      _captionColor = existing?.color ?? _captionColor;
-      _captionStyleMode = existing?.styleMode ?? _captionStyleMode;
-      _captionFontStyle = existing?.fontStyle ?? _captionFontStyle;
-      _captionTextAlign = existing?.textAlign ?? _captionTextAlign;
+      _isDrawingMode = false;
+      _showFilters = false;
       _isEditingCaption = true;
+      _editingOverlayId = existing?.id;
+      _draftCaption = existing?.text ?? '';
+      _draftColor = existing?.color ?? Colors.black87;
+      _draftStyle = existing?.styleMode ?? CaptionStyleMode.solidPill;
+      _draftFont = existing?.fontStyle ?? CaptionFontStyle.sans;
+      _draftAlign = existing?.textAlign ?? TextAlign.center;
     });
   }
 
-  void _commitCaptionEdit() {
-    final trimmed = _caption.trim();
+  void _commitCaptionEditor() {
+    final trimmed = _draftCaption.trim();
     setState(() {
       if (_editingOverlayId != null) {
-        final idx = _overlayItems.indexWhere((e) => e.id == _editingOverlayId);
-        if (idx != -1) {
-          if (trimmed.isEmpty) {
-            _overlayItems.removeAt(idx);
-          } else {
-            final isClassic = _captionStyleMode == CaptionStyleMode.classicBar;
+        if (trimmed.isEmpty) {
+          _overlayItems.removeWhere((e) => e.id == _editingOverlayId);
+        } else {
+          final idx = _overlayItems.indexWhere((e) => e.id == _editingOverlayId);
+          if (idx != -1) {
             _overlayItems[idx] = _overlayItems[idx].copyWith(
               text: trimmed,
-              color: _captionColor,
-              styleMode: _captionStyleMode,
-              fontStyle: _captionFontStyle,
-              textAlign: _captionTextAlign,
-              x: isClassic ? 0.5 : null,
-              scale: isClassic ? 1.0 : null,
-              rotation: isClassic ? 0.0 : null,
+              color: _draftColor,
+              styleMode: _draftStyle,
+              fontStyle: _draftFont,
+              textAlign: _draftAlign,
             );
           }
         }
@@ -202,184 +358,62 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
             type: MediaOverlayType.caption,
             text: trimmed,
             x: 0.5,
-            y: 0.68,
-            color: _captionColor,
-            styleMode: _captionStyleMode,
-            fontStyle: _captionFontStyle,
-            textAlign: _captionTextAlign,
+            y: 0.5,
+            color: _draftColor,
+            styleMode: _draftStyle,
+            fontStyle: _draftFont,
+            textAlign: _draftAlign,
           ),
         );
       }
-      _editingOverlayId = null;
       _isEditingCaption = false;
+      _editingOverlayId = null;
     });
   }
 
-  Future<void> _onQuickStory() async {
-    if (_isExporting) return;
-    setState(() => _isExporting = true);
-
-    String? burnedPath;
-    Uint8List? burnedBytes;
-    if (widget.payload.isImage && _hasVisualEdits) {
-      final result = await MediaBurnInExporter.exportRepaintBoundary(
-        _canvasRepaintKey,
-        previousTempPath: _lastBurnedTempPath,
+  Future<void> _onCropImage() async {
+    final path = _currentMediaPath;
+    if (path == null || !widget.payload.isImage) return;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cropping is available on mobile devices.')),
       );
-      burnedPath = result.path;
-      burnedBytes = result.bytes;
-      _lastBurnedTempPath = burnedPath;
+      return;
     }
 
-    if (!mounted) return;
-    final caption = _bottomCaptionController.text.trim();
-    final mediaPath = widget.payload.mediaPath;
-    final isVideo = widget.payload.isVideo;
-    final overlays = List<MediaOverlayItem>.unmodifiable(_overlayItems);
-    final queue = ref.read(backgroundUploadQueueProvider.notifier);
-    final storiesNotifier = ref.read(storiesProvider.notifier);
-
-    // Pop back to live camera immediately (<100ms perceived speed)
-    context.pop();
-
-    queue.enqueue(
-      label: 'Sending to My Story...',
-      tempExportPath: burnedPath,
-      task: () async {
-        String? uploadedUrl;
-        String? muxPlaybackId;
-        if (burnedBytes != null && burnedBytes.isNotEmpty) {
-          uploadedUrl = await MediaServiceGateway.uploadImageBytes(
-            burnedBytes,
-            MediaPurpose.feed,
-          );
-        } else if (mediaPath != null && mediaPath.isNotEmpty) {
-          final file = File(mediaPath);
-          if (isVideo) {
-            final res = await MediaServiceGateway.uploadVideo(
-              file,
-              MediaPurpose.feed,
-            );
-            if (res != null) {
-              if (res.usedFallback) {
-                uploadedUrl = res.url;
-              } else {
-                muxPlaybackId = res.url;
-              }
-            }
-          } else {
-            uploadedUrl = await MediaServiceGateway.uploadImage(
-              file,
-              MediaPurpose.feed,
-            );
-          }
-        }
-        final userId = Supabase.instance.client.auth.currentUser?.id;
-        await storiesNotifier.addStory(
-          StoryItem(
-            id: 'tmp_${DateTime.now().millisecondsSinceEpoch}',
-            authorId: userId,
-            authorName: 'You',
-            communityName: 'Quest',
-            caption: caption,
-            createdAt: DateTime.now(),
-            content: isVideo ? null : uploadedUrl,
-            videoUrl: isVideo ? uploadedUrl : null,
-            muxPlaybackId: muxPlaybackId,
-            isMe: true,
-            overlayItems: overlays,
-            mediaType: isVideo ? StoryMediaType.video : StoryMediaType.image,
+    final accent = context.colors.questBlue;
+    try {
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: path,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Crop Photo',
+            toolbarColor: Colors.black,
+            toolbarWidgetColor: Colors.white,
+            activeControlsWidgetColor: accent,
+            backgroundColor: Colors.black,
+            lockAspectRatio: false,
           ),
-        );
-      },
-    );
-  }
-
-  Future<void> _onNext() async {
-    if (_isExporting) return;
-    setState(() => _isExporting = true);
-
-    String? burnedPath;
-    Uint8List? burnedBytes;
-    if (widget.payload.isImage && _hasVisualEdits) {
-      final result = await MediaBurnInExporter.exportRepaintBoundary(
-        _canvasRepaintKey,
-        previousTempPath: _lastBurnedTempPath,
+          IOSUiSettings(title: 'Crop Photo'),
+        ],
       );
-      burnedPath = result.path;
-      burnedBytes = result.bytes;
-      _lastBurnedTempPath = burnedPath;
+      if (cropped != null && mounted) {
+        setState(() {
+          _currentMediaPath = cropped.path;
+          _hasCropped = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('[MediaEditPreviewScreen] Crop error: $e');
     }
-
-    if (!mounted) return;
-    setState(() => _isExporting = false);
-
-    final captions = _overlayItems
-        .where((e) => e.type == MediaOverlayType.caption)
-        .map((e) => e.text)
-        .toList();
-    final stickers = _overlayItems
-        .where((e) => e.type == MediaOverlayType.sticker)
-        .map((e) => e.text)
-        .toList();
-
-    final bottomCaption = _bottomCaptionController.text.trim();
-    final updatedPayload = widget.payload.copyWith(
-      burnedMediaPath: burnedPath,
-      burnedMediaBytes: burnedBytes,
-      clearBurnedMedia: !widget.payload.isImage || !_hasVisualEdits,
-      overlayCaption: captions.isNotEmpty ? captions.join(' ') : null,
-      bottomCaption: bottomCaption.isNotEmpty ? bottomCaption : null,
-      overlayColor: _captionColor,
-      stickers: stickers,
-      overlayItems: List.unmodifiable(_overlayItems),
-      isMuted: _isMuted,
-    );
-    context.push('/share-experience', extra: updatedPayload);
   }
 
-  Future<void> _onDiscard() async {
-    if (_hasVisualEdits) {
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.grey[900],
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text(
-            'Discard edits?',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: const Text(
-            'If you go back now, you will lose your caption and stickers.',
-            style: TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text(
-                'Keep Editing',
-                style: TextStyle(color: Colors.white70),
-              ),
-            ),
-            ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-              onPressed: () => Navigator.pop(ctx, true),
-              child:
-                  const Text('Discard', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      );
-      if (discard != true) return;
-    }
-    if (mounted) context.pop();
-  }
+  void _setExporting(bool value) => setState(() => _isExporting = value);
 
   @override
   Widget build(BuildContext context) {
-    final mediaPath = widget.payload.mediaPath;
+    final activeFilter = MediaColorFilterPreset.presets[_selectedFilterIndex];
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -387,7 +421,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1 & 2. Clean Burn-In RepaintBoundary (Media + Overlays ONLY)
+          // 1. Media preview canvas (with filter, drawing, and overlays)
           RepaintBoundary(
             key: _canvasRepaintKey,
             child: Stack(
@@ -396,8 +430,8 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                 GestureDetector(
                   onTap: () {
                     if (_isEditingCaption) {
-                      _commitCaptionEdit();
-                    } else if (_videoController != null) {
+                      _commitCaptionEditor();
+                    } else if (_videoController != null && _isVideoInitialized) {
                       if (_videoController!.value.isPlaying) {
                         _videoController!.pause();
                       } else {
@@ -406,37 +440,11 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                     }
                   },
                   child: Center(
-                    child: MediaColorFilterPreset.presets[_selectedFilterIndex].apply(
-                      widget.payload.isVideo
-                          ? (_isVideoInitialized && _videoController != null)
-                              ? AspectRatio(
-                                  aspectRatio:
-                                      _videoController!.value.aspectRatio,
-                                  child: VideoPlayer(_videoController!),
-                                )
-                              : const CircularProgressIndicator(
-                                  color: Colors.white,
-                                )
-                          : (mediaPath != null)
-                              ? (kIsWeb
-                                  ? Image.network(
-                                      mediaPath,
-                                      fit: BoxFit.contain,
-                                      width: double.infinity,
-                                      height: double.infinity,
-                                    )
-                                  : Image.file(
-                                      File(mediaPath),
-                                      fit: BoxFit.contain,
-                                      width: double.infinity,
-                                      height: double.infinity,
-                                    ))
-                              : const SizedBox.shrink(),
-                    ),
+                    child: activeFilter.apply(_buildMediaContent()),
                   ),
                 ),
 
-                // Freehand Drawing Layer (inside RepaintBoundary for burn-in)
+                // Drawing layer
                 if (_strokes.isNotEmpty || _activeStroke != null || _isDrawingMode)
                   Positioned.fill(
                     child: EditDrawingLayer(
@@ -468,6 +476,7 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                     ),
                   ),
 
+                // Draggable overlays
                 if (_overlayItems.isNotEmpty && !_isEditingCaption)
                   Positioned.fill(
                     child: LayoutBuilder(
@@ -483,42 +492,10 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                               key: ValueKey(item.id),
                               item: item,
                               canvasSize: canvasSize,
-                              snapGuidesNotifier: _snapGuidesNotifier,
                               onChanged: (updated) {
                                 final idx = _overlayItems
                                     .indexWhere((e) => e.id == updated.id);
                                 if (idx != -1) _overlayItems[idx] = updated;
-                              },
-                              onTap: item.type == MediaOverlayType.caption
-                                  ? () => _openCaptionEditor(existing: item)
-                                  : null,
-                              onDoubleTap: item.type == MediaOverlayType.caption
-                                  ? () {
-                                      HapticFeedback.selectionClick();
-                                      setState(() {
-                                        final idx = _overlayItems.indexWhere(
-                                            (e) => e.id == item.id);
-                                        if (idx != -1) {
-                                          final nextMode =
-                                              _overlayItems[idx].styleMode.next;
-                                          final isClassic = nextMode ==
-                                              CaptionStyleMode.classicBar;
-                                          _overlayItems[idx] =
-                                              _overlayItems[idx].copyWith(
-                                            styleMode: nextMode,
-                                            x: isClassic ? 0.5 : null,
-                                            scale: isClassic ? 1.0 : null,
-                                            rotation: isClassic ? 0.0 : null,
-                                          );
-                                        }
-                                      });
-                                    }
-                                  : null,
-                              onDragStateChanged: (dragging, overTrash) {
-                                _dragStateNotifier.value = (
-                                  dragging: dragging,
-                                  overTrash: overTrash,
-                                );
                               },
                               onDelete: () {
                                 setState(() {
@@ -526,6 +503,12 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
                                       .removeWhere((e) => e.id == item.id);
                                 });
                               },
+                              onTap: item.type == MediaOverlayType.caption
+                                  ? () => _openCaptionEditor(existing: item)
+                                  : null,
+                              onDoubleTap: item.type == MediaOverlayType.caption
+                                  ? () => _openCaptionEditor(existing: item)
+                                  : null,
                             );
                           }).toList(),
                         );
@@ -536,147 +519,148 @@ class _MediaEditPreviewScreenState extends ConsumerState<MediaEditPreviewScreen>
             ),
           ),
 
-          // 3. Magnetic Center Snap Guides (excluded from burn-in)
-          Positioned.fill(
-            child: CaptionSnapGuides(notifier: _snapGuidesNotifier),
-          ),
+          // 2. Top chrome (normal or drawing toolbar)
+          if (!_isEditingCaption)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _isDrawingMode
+                  ? EditDrawingTopBar(
+                      selectedColor: _drawColor,
+                      canUndo: _strokes.isNotEmpty,
+                      onSelectColor: (c) => setState(() => _drawColor = c),
+                      onUndo: () => setState(() => _strokes.removeLast()),
+                      onDone: () => setState(() => _isDrawingMode = false),
+                    )
+                  : EditTopBar(
+                      isVideo: widget.payload.isVideo,
+                      isMuted: _isMuted,
+                      isCaptionActive: _overlayItems
+                          .any((e) => e.type == MediaOverlayType.caption),
+                      isDrawingActive: _strokes.isNotEmpty,
+                      isFilterActive:
+                          _showFilters || _selectedFilterIndex != 0,
+                      isTrimActive: _showTrimHandles || _hasTrimEdits,
+                      isHd: _isHd,
+                      isCompressing: _isPreCompressing,
+                      videoMetaBadge: _videoMetaBadge,
+                      onDiscard: _onDiscard,
+                      onToggleMute: _toggleMute,
+                      onToggleHd: (!kIsWeb &&
+                              (Platform.isAndroid || Platform.isIOS))
+                          ? _toggleHd
+                          : null,
+                      onToggleCaption: () => _openCaptionEditor(),
+                      onToggleDrawing: () => setState(() {
+                        _isDrawingMode = true;
+                        _showFilters = false;
+                      }),
+                      onToggleFilters: () =>
+                          setState(() => _showFilters = !_showFilters),
+                      onToggleCropping: (!kIsWeb &&
+                              (Platform.isAndroid || Platform.isIOS))
+                          ? _onCropImage
+                          : null,
+                      onToggleTrim: () =>
+                          setState(() => _showTrimHandles = !_showTrimHandles),
+                      onOpenStickers: () => EditStickerDrawer.show(
+                        context,
+                        onSelected: _onStickerSelected,
+                      ),
+                    ),
+            ),
 
-          // 4. Drag-to-Delete Trash Zone + Top/Bottom Chrome via ValueNotifier
-          ValueListenableBuilder<({bool dragging, bool overTrash})>(
-            valueListenable: _dragStateNotifier,
-            builder: (context, dragState, _) {
-              return Stack(
-                fit: StackFit.expand,
+          // 3. Bottom stack: optional filter strip, video playback/trim bar, Next button
+          if (!_isEditingCaption && !_isDrawingMode)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (dragState.dragging && !_isEditingCaption)
-                    Positioned(
-                      bottom: 36,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: dragState.overTrash ? 64 : 52,
-                          height: dragState.overTrash ? 64 : 52,
-                          decoration: BoxDecoration(
-                            color: dragState.overTrash
-                                ? Colors.redAccent
-                                : Colors.black54,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white70,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: const Icon(
-                            LucideIcons.trash2,
-                            color: Colors.white,
-                            size: 26,
-                          ),
-                        ),
-                      ),
+                  if (_showFilters) ...[
+                    EditFilterStrip(
+                      selectedIndex: _selectedFilterIndex,
+                      onSelected: (i) =>
+                          setState(() => _selectedFilterIndex = i),
                     ),
-                  if (!_isEditingCaption && !_isDrawingMode && !dragState.dragging)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: EditTopBar(
-                        isVideo: widget.payload.isVideo,
-                        isMuted: _isMuted,
-                        isCaptionActive: _overlayItems
-                            .any((e) => e.type == MediaOverlayType.caption),
-                        isDrawingActive: _strokes.isNotEmpty,
-                        isFilterActive: _showFilters || _selectedFilterIndex != 0,
-                        onDiscard: _onDiscard,
-                        onToggleMute: _toggleMute,
-                        onToggleCaption: () => _openCaptionEditor(),
-                        onToggleDrawing: () => setState(() {
-                          _isDrawingMode = true;
-                          _showFilters = false;
-                        }),
-                        onToggleFilters: () =>
-                            setState(() => _showFilters = !_showFilters),
-                        onOpenStickers: () => EditStickerDrawer.show(
-                          context,
-                          onSelected: _onStickerSelected,
-                        ),
-                      ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (widget.payload.isVideo &&
+                      _isVideoInitialized &&
+                      _videoController != null) ...[
+                    VideoTrimPlaybackBar(
+                      controller: _videoController!,
+                      trimStart: _trimStart,
+                      trimEnd: _trimEnd,
+                      showTrimHandles: _showTrimHandles,
+                      onTrimStartChanged: (d) =>
+                          setState(() => _trimStart = d),
+                      onTrimEndChanged: (d) => setState(() => _trimEnd = d),
                     ),
-                  if (!_isEditingCaption && !_isDrawingMode && !dragState.dragging)
-                    Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_showFilters) ...[
-                            EditFilterStrip(
-                              selectedIndex: _selectedFilterIndex,
-                              onSelected: (i) =>
-                                  setState(() => _selectedFilterIndex = i),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          EditBottomBar(
-                            captionController: _bottomCaptionController,
-                            onNext: _onNext,
-                            onQuickStory: _onQuickStory,
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_isDrawingMode)
-                    Positioned.fill(
-                      child: EditDrawingControls(
-                        activeColor: _drawColor,
-                        strokeWidth: _drawStrokeWidth,
-                        canUndo: _strokes.isNotEmpty,
-                        onColorChanged: (c) => setState(() => _drawColor = c),
-                        onStrokeWidthChanged: (w) =>
-                            setState(() => _drawStrokeWidth = w),
-                        onUndo: () {
-                          if (_strokes.isNotEmpty) {
-                            setState(() => _strokes.removeLast());
-                          }
-                        },
-                        onClear: () => setState(() => _strokes.clear()),
-                        onDone: () => setState(() => _isDrawingMode = false),
-                      ),
-                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  EditBottomBar(
+                    isExporting: _isExporting,
+                    onNext: _onNext,
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+            ),
 
-          // 5. Active Caption Overlay Editor
+          // 4. Full-screen text overlay editor
           if (_isEditingCaption)
             Positioned.fill(
               child: EditCaptionOverlay(
-                caption: _caption,
-                backgroundColor: _captionColor,
-                styleMode: _captionStyleMode,
-                fontStyle: _captionFontStyle,
-                textAlign: _captionTextAlign,
-                onCaptionChanged: (val) => _caption = val,
-                onColorChanged: (c) => setState(() => _captionColor = c),
-                onStyleChanged: (m) => setState(() => _captionStyleMode = m),
-                onFontChanged: (f) => setState(() => _captionFontStyle = f),
-                onAlignChanged: (a) => setState(() => _captionTextAlign = a),
-                onDismiss: _commitCaptionEdit,
+                caption: _draftCaption,
+                backgroundColor: _draftColor,
+                styleMode: _draftStyle,
+                fontStyle: _draftFont,
+                textAlign: _draftAlign,
+                onCaptionChanged: (v) => setState(() => _draftCaption = v),
+                onColorChanged: (c) => setState(() => _draftColor = c),
+                onStyleChanged: (s) => setState(() => _draftStyle = s),
+                onFontChanged: (f) => setState(() => _draftFont = f),
+                onAlignChanged: (a) => setState(() => _draftAlign = a),
+                onDismiss: _commitCaptionEditor,
               ),
             ),
 
           if (_isExporting)
-            Container(
-              color: Colors.black45,
-              child: const Center(
-                child: CircularProgressIndicator(color: Colors.white),
-              ),
+            const Center(
+              child: CircularProgressIndicator(color: Colors.white),
             ),
         ],
       ),
     );
+  }
+
+  Widget _buildMediaContent() {
+    if (kIsWeb) {
+      return const Text(
+        'Preview unavailable on web',
+        style: TextStyle(color: Colors.white70),
+      );
+    }
+    if (widget.payload.isVideo) {
+      if (_isVideoInitialized && _videoController != null) {
+        return AspectRatio(
+          aspectRatio: _videoController!.value.aspectRatio,
+          child: VideoPlayer(_videoController!),
+        );
+      }
+      return const CircularProgressIndicator(color: Colors.white);
+    }
+    if (_currentMediaPath != null) {
+      return Image.file(
+        File(_currentMediaPath!),
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: double.infinity,
+      );
+    }
+    return const SizedBox.shrink();
   }
 }

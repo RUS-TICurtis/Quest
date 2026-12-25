@@ -8,11 +8,14 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
+import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/domain/emoji_message_helper.dart';
 import 'package:quest/features/interaction/messaging/domain/sender_color_palette.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/bubble_types.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/channel_post_bubble.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/chat_file_opener.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/chat_quoted_card_builder.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/group_message_row.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/location_and_profile_bubbles.dart';
@@ -60,23 +63,8 @@ class ChatMessageBubble extends ConsumerWidget {
     required this.onOpenVideo,
   });
 
-  static bool isLegacyMediaUrl(String text, {required bool isSticker}) {
-    final trimmed = text.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-      return false;
-    }
-    if (trimmed.contains(' ')) return false;
-    final lower = trimmed.toLowerCase();
-    final isKlipyOrTenor =
-        lower.contains('klipy.com') ||
-        lower.contains('tenor.com') ||
-        lower.contains('giphy.com');
-    if (isSticker) {
-      return isKlipyOrTenor && lower.endsWith('.webp');
-    }
-    return lower.endsWith('.gif') ||
-        (isKlipyOrTenor && !lower.endsWith('.webp'));
-  }
+  static bool isLegacyMediaUrl(String text, {required bool isSticker}) =>
+      detectLegacyMediaUrl(text, isSticker: isSticker);
 
   void _toggleReaction(
     WidgetRef ref,
@@ -112,6 +100,18 @@ class ChatMessageBubble extends ConsumerWidget {
     final isGroup = thread?.isGroup ?? false;
     final isChannel = thread?.isChannel ?? false;
 
+    // --- Channel identity take priority over group participants ---
+    // For channels, we always resolve from thread (channel) identity, never from
+    // per-member participant lists (which are empty for channels anyway).
+    final channelSenderName = isChannel
+        ? (msg.senderName?.trim() ?? (thread?.title ?? 'Channel'))
+        : null;
+    final channelSenderAvatar = isChannel
+        ? thread?.avatarUrl
+        : null;
+
+    final displayTime =
+        msg.metadata.isEdited ? 'edited · ${msg.time}' : msg.time;
     final gameInviteId = msg.metadata.gameInviteId;
     if (gameInviteId != null && gameInviteId.isNotEmpty) {
       return GameInviteBubble(
@@ -128,6 +128,7 @@ class ChatMessageBubble extends ConsumerWidget {
       );
     }
 
+    // Determine sender display: channels use thread identity; groups use participant resolution
     final isFirstInStack =
         groupPos == MessageGroupPosition.first ||
         groupPos == MessageGroupPosition.alone;
@@ -135,20 +136,63 @@ class ChatMessageBubble extends ConsumerWidget {
         groupPos == MessageGroupPosition.last ||
         groupPos == MessageGroupPosition.alone;
 
-    final rawSenderName = isMe
+    final participants = isChannel
+        ? const <RoomParticipant>[]
+        : (isGroup && !isMe)
+            ? (ref.watch(roomParticipantsProvider(threadId)).value ??
+                const <RoomParticipant>[])
+            : const <RoomParticipant>[];
+    RoomParticipant? senderParticipant;
+    if (!isMe && !isChannel) {
+      final rawSenderId = msg.senderId?.trim() ?? '';
+      if (rawSenderId.isNotEmpty) {
+        senderParticipant = participants
+            .where((p) => p.userId == rawSenderId)
+            .firstOrNull;
+      }
+      final rawSenderName = msg.senderName?.trim() ?? '';
+      if (senderParticipant == null && rawSenderName.isNotEmpty) {
+        senderParticipant = participants
+            .where((p) => p.name.toLowerCase() == rawSenderName.toLowerCase())
+            .firstOrNull;
+      }
+    }
+    // For channels: use thread identity; for groups: use resolved participant
+    final resolvedSenderName = isMe
         ? null
-        : (msg.senderName ?? (isAi ? 'Quest AI' : null));
-    final senderName = (isGroup && !isFirstInStack) ? null : rawSenderName;
+        : isChannel
+            ? channelSenderName
+            : ((msg.senderName?.trim().isNotEmpty ?? false)
+                ? msg.senderName!.trim()
+                : (senderParticipant?.name ?? (isAi ? 'Quest AI' : null)));
+    final resolvedSenderAvatar = isMe
+        ? null
+        : isChannel
+            ? channelSenderAvatar
+            : (senderParticipant?.avatarUrl ?? (isGroup ? null : thread?.avatarUrl));
+    final senderTitle = isGroup ? senderParticipant?.effectiveTitle : null;
+    final senderDisplay = (resolvedSenderName != null &&
+            senderTitle != null &&
+            senderTitle.isNotEmpty)
+        ? '$resolvedSenderName · $senderTitle'
+        : resolvedSenderName;
+    final senderName = ((isGroup || isAi) && isFirstInStack)
+        ? senderDisplay
+        : null;
     final senderColor = isAi
         ? context.colors.questBlue
-        : SenderColorPalette.colorForSender(rawSenderName ?? msg.id);
+        : SenderColorPalette.colorForSender(resolvedSenderName ?? msg.id);
 
     if (isChannel && msg.type == MessageType.text) {
       return ChannelPostBubble(
         channelName: thread?.title ?? 'Channel',
         channelAvatarUrl: thread?.avatarUrl,
         text: msg.text,
-        time: msg.time,
+        time: displayTime,
+        authorSignature: (msg.senderName != null &&
+                msg.senderName!.trim().isNotEmpty)
+            ? msg.senderName!.trim()
+            : null,
         reactions: msg.reactions,
         currentUserId: Supabase.instance.client.auth.currentUser?.id,
         onToggleReaction: (emoji) => _toggleReaction(ref, emoji),
@@ -156,28 +200,48 @@ class ChatMessageBubble extends ConsumerWidget {
       );
     }
 
-    final bubble = _inner(context, ref, senderName, senderColor);
+    final bubble = _inner(
+      context,
+      ref,
+      senderName,
+      senderColor,
+      resolvedSenderName,
+      resolvedSenderAvatar,
+    );
+    final wrappedBubble = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (isMe)
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onEnterSelection,
+              child: const SizedBox(height: 36),
+            ),
+          ),
+        Flexible(flex: 0, child: bubble),
+        if (!isMe)
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onEnterSelection,
+              child: const SizedBox(height: 36),
+            ),
+          ),
+      ],
+    );
     if (isGroup && !isMe && !isAi) {
-      final participants =
-          ref.read(roomParticipantsProvider(threadId)).value ?? const [];
-      final match = rawSenderName == null
-          ? null
-          : participants
-                .where(
-                  (p) => p.name.toLowerCase() == rawSenderName.toLowerCase(),
-                )
-                .firstOrNull;
       return GroupMessageRow(
-        senderName: rawSenderName ?? 'Member',
-        avatarUrl: match?.avatarUrl,
+        senderName: resolvedSenderName ?? 'Member',
+        avatarUrl: resolvedSenderAvatar,
         showAvatar: isLastInStack,
-        onAvatarTap: match != null
-            ? () => context.push('/profile/${match.userId}')
+        onAvatarTap: senderParticipant != null
+            ? () => context.push('/profile/${senderParticipant!.userId}')
             : null,
-        child: bubble,
+        child: wrappedBubble,
       );
     }
-    return bubble;
+    return wrappedBubble;
   }
 
   Widget _inner(
@@ -185,8 +249,12 @@ class ChatMessageBubble extends ConsumerWidget {
     WidgetRef ref,
     String? senderName,
     Color senderColor,
+    String? resolvedSenderName,
+    String? resolvedSenderAvatar,
   ) {
     final isMe = msg.isMe;
+    final displayTime =
+        msg.metadata.isEdited ? 'edited · ${msg.time}' : msg.time;
     final status =
         msg.status ?? (isMe ? MessageStatus.read : MessageStatus.sent);
 
@@ -194,7 +262,7 @@ class ChatMessageBubble extends ConsumerWidget {
       return RoundVideoNoteBubble(
         mediaUrl: msg.mediaUrl!,
         isMe: isMe,
-        time: msg.time,
+        time: displayTime,
         status: msg.status,
       );
     }
@@ -207,7 +275,7 @@ class ChatMessageBubble extends ConsumerWidget {
         longitude: msg.metadata.longitude!,
         label: msg.metadata.locationLabel ?? 'Shared Location',
         isMe: isMe,
-        time: msg.time,
+        time: displayTime,
         onTap: () => context.go('/connect'),
       );
     }
@@ -218,7 +286,7 @@ class ChatMessageBubble extends ConsumerWidget {
         name: msg.metadata.sharedProfileName ?? 'Explorer',
         avatarUrl: msg.metadata.sharedProfileAvatar,
         isMe: isMe,
-        time: msg.time,
+        time: displayTime,
         onTap: () => context.push('/profile/${msg.metadata.sharedProfileId}'),
       );
     }
@@ -237,7 +305,7 @@ class ChatMessageBubble extends ConsumerWidget {
         return ViewOnceMediaPill(
           isVideo: false,
           isMe: isMe,
-          time: msg.time,
+          time: displayTime,
           onOpenOnce: () =>
               onOpenImage(msg.mediaUrl!, QuestMediaCategory.images),
         );
@@ -245,7 +313,7 @@ class ChatMessageBubble extends ConsumerWidget {
       Widget bubble = ImageMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         groupPosition: groupPos,
         imageUrl: msg.mediaUrl!,
@@ -305,7 +373,7 @@ class ChatMessageBubble extends ConsumerWidget {
       return StickerMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         mediaUrl: stickerUrl,
         reactions: msg.reactions,
@@ -326,7 +394,7 @@ class ChatMessageBubble extends ConsumerWidget {
       return GifMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         groupPosition: groupPos,
         mediaUrl: gifUrl,
@@ -365,12 +433,15 @@ class ChatMessageBubble extends ConsumerWidget {
                   ? ((me?.name?.trim().isNotEmpty ?? false)
                       ? me!.name!.trim()
                       : 'User')
-                  : (msg.senderName ?? recipientName);
+                  : (resolvedSenderName ??
+                      (recipientName.trim().isNotEmpty
+                          ? recipientName.trim()
+                          : 'Member'));
               final resolvedAvatar = msg.isMe
                   ? ((me?.avatarUrl?.trim().isNotEmpty ?? false)
                       ? me!.avatarUrl!.trim()
                       : null)
-                  : null;
+                  : resolvedSenderAvatar;
               return VoiceNoteBubble(
                 messageId: msg.id,
                 durationSeconds: msg.voiceDurationSeconds > 0
@@ -383,7 +454,7 @@ class ChatMessageBubble extends ConsumerWidget {
                 waveform: msg.waveform,
                 senderName: resolvedName,
                 senderAvatarUrl: resolvedAvatar,
-                time: msg.time,
+                time: displayTime,
                 status: msg.status ??
                     (isMe ? MessageStatus.sent : MessageStatus.read),
               );
@@ -395,17 +466,28 @@ class ChatMessageBubble extends ConsumerWidget {
 
     // 3. File
     if (msg.type == MessageType.file) {
+      final fName = msg.fileName ?? 'file';
+      final fUrl = msg.mediaUrl ?? '';
       return FileMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         groupPosition: groupPos,
-        fileName: msg.fileName ?? 'file.pdf',
-        fileSize: msg.fileSize ?? 1024000,
-        fileUrl: msg.mediaUrl ?? 'https://quest.app/files/file.pdf',
+        fileName: fName,
+        fileSize: msg.fileSize ?? 0,
+        fileUrl: fUrl,
         reactions: msg.reactions,
+        onTap: () => tapOr(
+          () => openChatFileAttachment(
+            fileName: fName,
+            fileUrl: fUrl,
+            onOpenImage: onOpenImage,
+            onOpenVideo: onOpenVideo,
+          ),
+        ),
         onLongPress: onEnterSelection,
+        onMoreTap: onEnterSelection,
       );
     }
 
@@ -414,7 +496,7 @@ class ChatMessageBubble extends ConsumerWidget {
       return PollMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         groupPosition: groupPos,
         pollData: msg.pollData!,
         reactions: msg.reactions,
@@ -430,14 +512,14 @@ class ChatMessageBubble extends ConsumerWidget {
         return ViewOnceMediaPill(
           isVideo: true,
           isMe: isMe,
-          time: msg.time,
+          time: displayTime,
           onOpenOnce: onOpenVideo,
         );
       }
       Widget videoBubble = VideoMessageBubble(
         messageId: msg.id,
         isMeSender: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         groupPosition: groupPos,
         videoUrl: msg.mediaUrl!,
@@ -463,7 +545,7 @@ class ChatMessageBubble extends ConsumerWidget {
         analysis: emojiAnalysis,
         messageId: msg.id,
         isMe: isMe,
-        time: msg.time,
+        time: displayTime,
         status: status,
         groupPosition: groupPos,
         reactions: msg.reactions,
@@ -475,17 +557,32 @@ class ChatMessageBubble extends ConsumerWidget {
       );
     }
 
-    // 7. Standard text
+    // 7. Standard text / Status reply / Feed share
+    final hasStatusQuote = msg.metadata.isStatusReply;
+    final quotedCard = buildChatQuotedReferenceCard(
+      context: context,
+      ref: ref,
+      msg: msg,
+      isMe: isMe,
+      isSelectionMode: isSelectionMode,
+      onTapMessage: onTapMessage,
+    );
+
+    final isSingleEmojiStatusReply =
+        hasStatusQuote && emojiAnalysis.mode != MessageRenderMode.standardBubble;
+
     return TextMessageBubble(
       messageId: msg.id,
       isMeSender: isMe,
-      time: msg.time,
+      time: displayTime,
       text: msg.text,
       status: status,
       groupPosition: groupPos,
       senderName: senderName,
       senderColor: senderColor,
       replyTo: msg.replyTo,
+      quotedCard: quotedCard,
+      isLargeEmojiReply: isSingleEmojiStatusReply,
       reactions: msg.reactions,
       searchQuery: searchQuery,
       linkPreview: msg.linkTargetRoute != null

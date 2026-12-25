@@ -1,13 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+const _preferredOAuthPorts = [43821, 43822, 43823, 43824, 43825];
+
+Future<HttpServer> _bindLoopbackOAuthServer() async {
+  for (final port in _preferredOAuthPorts) {
+    try {
+      return await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    } on SocketException {
+      continue;
+    }
+  }
+  return HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+}
 
 /// Runs a temporary loopback HTTP callback server on desktop (Windows/macOS/Linux)
 /// so Supabase PKCE Google OAuth redirects back into the app instead of failing
 /// without a registered custom OS URL scheme.
 Future<AuthResponse?> signInWithGoogleDesktopOAuth(SupabaseClient client) async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final server = await _bindLoopbackOAuthServer();
   final redirectUri = 'http://127.0.0.1:${server.port}/auth/callback';
 
   try {
@@ -33,13 +47,16 @@ Future<AuthResponse?> signInWithGoogleDesktopOAuth(SupabaseClient client) async 
 
       final errorDesc = request.uri.queryParameters['error_description'] ??
           request.uri.queryParameters['error'];
+      final escapedError = errorDesc != null
+          ? const HtmlEscape().convert(errorDesc)
+          : null;
 
       request.response
         ..statusCode = HttpStatus.ok
         ..headers.contentType = ContentType.html
         ..write(
-          errorDesc != null
-              ? '<html><body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;"><div><h2>Sign-in failed</h2><p>$errorDesc</p></div></body></html>'
+          escapedError != null
+              ? '<html><body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;"><div><h2>Sign-in failed</h2><p>$escapedError</p></div></body></html>'
               : '<html><body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;"><div><h2>You\'re signed in to Quest!</h2><p>You can close this browser tab and return to the app.</p></div></body></html>',
         );
       await request.response.close();

@@ -28,11 +28,13 @@ class QuestQuickLauncherWidget : HomeWidgetProvider() {
                 views.setViewVisibility(R.id.widget_unread_badge, View.GONE)
             }
 
+            val launchScheme = if (context.packageName.endsWith(".dev")) "quest-dev" else "quest"
+
             fun bindAction(viewId: Int, action: String) {
                 val intent = HomeWidgetLaunchIntent.getActivity(
                     context,
                     MainActivity::class.java,
-                    Uri.parse("quest://launch/$action"),
+                    Uri.parse("$launchScheme://launch/$action"),
                 )
                 views.setOnClickPendingIntent(viewId, intent)
             }

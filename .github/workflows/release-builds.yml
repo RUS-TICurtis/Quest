@@ -68,12 +68,12 @@ jobs:
           if [ -n "$ENV_FILE" ]; then printf '%s\n' "$ENV_FILE" > .env; elif [ -f .env.example ]; then cp .env.example .env; fi
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
-      - run: flutter build apk --release --target-platform android-arm64
-      - run: mv build/app/outputs/flutter-apk/app-release.apk Quest-android-arm64.apk
-      - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk Quest-android-universal.apk
-      - run: flutter build appbundle --release
-      - run: mv build/app/outputs/bundle/release/app-release.aab Quest-android.aab
+      - run: flutter build apk --flavor prod --release --target-platform android-arm64
+      - run: mv build/app/outputs/flutter-apk/app-prod-release.apk Quest-android-arm64.apk
+      - run: flutter build apk --flavor prod --release
+      - run: mv build/app/outputs/flutter-apk/app-prod-release.apk Quest-android-universal.apk
+      - run: flutter build appbundle --flavor prod --release
+      - run: mv build/app/outputs/bundle/prodRelease/app-prod-release.aab Quest-android.aab
       - uses: actions/upload-artifact@v4
         with:
           name: release-android

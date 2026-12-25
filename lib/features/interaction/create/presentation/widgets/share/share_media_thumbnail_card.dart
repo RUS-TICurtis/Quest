@@ -2,6 +2,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:quest/core/media/media_compressor.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/create/data/models/create_submission_payload.dart';
 
@@ -20,8 +21,9 @@ class ShareMediaThumbnailCard extends StatelessWidget {
     final colors = context.colors;
     final isVideo = payload.isVideo;
     final isImage = payload.isImage;
-    final mediaPath = payload.mediaPath;
-    final caption = payload.overlayCaption;
+    final mediaPath = payload.effectiveUploadPath;
+    final caption = payload.bottomCaption ?? payload.overlayCaption;
+    final trimmed = payload.trimmedDuration;
 
     return Container(
       decoration: BoxDecoration(
@@ -44,17 +46,23 @@ class ShareMediaThumbnailCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if ((isImage || isVideo) && mediaPath != null && !mediaPath.startsWith('http'))
+                  if (isImage && mediaPath != null && !mediaPath.startsWith('http'))
                     Image.file(
                       File(mediaPath),
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Container(
                         color: colors.card,
                         child: Icon(
-                          isVideo ? LucideIcons.video : LucideIcons.image,
+                          LucideIcons.image,
                           color: colors.textMuted,
                         ),
                       ),
+                    )
+                  else if (isVideo)
+                    _VideoThumbPreview(
+                      mediaPath: mediaPath,
+                      fallbackColor: colors.card,
+                      accentColor: colors.questBlue,
                     )
                   else if (payload.isText)
                     Container(
@@ -133,6 +141,18 @@ class ShareMediaThumbnailCard extends StatelessWidget {
                         style: TextStyle(color: colors.textMuted, fontSize: 11),
                       ),
                     ],
+                    if (trimmed != null) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '${trimmed.inMinutes}:${(trimmed.inSeconds % 60).toString().padLeft(2, '0')}',
+                        style: TextStyle(
+                          color: colors.questBlue,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -171,6 +191,60 @@ class ShareMediaThumbnailCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _VideoThumbPreview extends StatelessWidget {
+  final String? mediaPath;
+  final Color fallbackColor;
+  final Color accentColor;
+
+  static final Map<String, File?> _cache = {};
+
+  const _VideoThumbPreview({
+    required this.mediaPath,
+    required this.fallbackColor,
+    required this.accentColor,
+  });
+
+  Widget _fallback() => Container(
+        color: fallbackColor,
+        child: Icon(LucideIcons.clapperboard, color: accentColor, size: 26),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final path = mediaPath;
+    if (path == null || path.isEmpty || path.startsWith('http')) {
+      return _fallback();
+    }
+    if (_cache.containsKey(path)) {
+      final cached = _cache[path];
+      if (cached != null) {
+        return Image.file(
+          cached,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _fallback(),
+        );
+      }
+      return _fallback();
+    }
+
+    return FutureBuilder<File?>(
+      future: MediaCompressor.extractVideoThumbnail(File(path)).then((f) {
+        _cache[path] = f;
+        return f;
+      }),
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return _fallback();
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _fallback(),
+        );
+      },
     );
   }
 }

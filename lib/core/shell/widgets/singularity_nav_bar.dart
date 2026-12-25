@@ -143,7 +143,7 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                                       color: activeColor,
                                       borderRadius: BorderRadius.circular(9),
                                       border: Border.all(
-                                        color: isSelected ? pillColor : bgColor,
+                                        color: bgColor,
                                         width: 1.5,
                                       ),
                                     ),
@@ -156,6 +156,9 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
                                         height: 1.0,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -172,9 +175,7 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                             fontSize: 12,
                             fontWeight:
                                 isSelected ? FontWeight.w700 : FontWeight.w500,
-                            color: isSelected
-                                ? colors.textPrimary
-                                : inactiveColor,
+                            color: isSelected ? activeColor : inactiveColor,
                           ),
                         ),
                       ],

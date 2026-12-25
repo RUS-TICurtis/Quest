@@ -2,7 +2,8 @@
     [switch]$release = $true,
     [switch]$DebugBuild = $false,
     [switch]$Offline = $false,
-    [switch]$PruneOld = $false
+    [switch]$PruneOld = $false,
+    [string]$Flavor = "prod"
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
@@ -12,10 +13,10 @@ Stop-StaleGradleDaemons
 $isRelease = $release -and (-not $DebugBuild)
 $modeLabel = if ($isRelease) { "release" } else { "debug" }
 
-Write-Host "Building Flutter Split APKs ($modeLabel)..." -ForegroundColor Cyan
+Write-Host "Building Flutter Split APKs ($Flavor / $modeLabel)..." -ForegroundColor Cyan
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-$flutterArgs = @("build", "apk", "--$modeLabel", "--split-per-abi")
+$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--split-per-abi", "--dart-define=FLAVOR=$Flavor")
 if ($Offline -or -not (Test-NeedsPubGet)) {
     $flutterArgs += "--no-pub"
     Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
@@ -34,7 +35,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $appName = "Quest"
 $targetDir = "build\app\outputs\flutter-apk"
-$generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-$modeLabel.apk" -ErrorAction SilentlyContinue
+$generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-$Flavor-$modeLabel.apk" -ErrorAction SilentlyContinue
 
 if ($generatedApks.Count -gt 0) {
     $buildNum = Get-NextBuildNumber

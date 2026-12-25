@@ -109,34 +109,56 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
           isConnecting: false,
           isConnected: true,
         );
-        if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        if (CallHardwareService.isMobile) {
           unawaited(() async {
             try {
+              await CallHardwareService.instance.setCallAudioMode(true);
               await _rtcGateway?.setSpeakerphoneOn(state.isSpeakerOn);
+              await CallHardwareService.instance.setKeepScreenOn(isVideo);
+              await CallHardwareService.instance
+                  .setProximityEnabled(!isVideo && !state.isSpeakerOn);
+              await CallHardwareService.instance
+                  .setSideKeyInterceptMode(CallSideKeyMode.active);
+              await CallHardwareService.instance.startCallForegroundService(
+                peerName: state.peer?.displayName ?? 'Quest Call',
+                isVideo: isVideo,
+              );
             } catch (e) {
-              debugPrint('[CallController] setSpeakerphoneOn notice: $e');
+              debugPrint('[CallController] call hardware setup notice: $e');
             }
           }());
         }
       },
       onRemoteJoined: (participantId) {
         if (_disposed) return;
+        _peerDropGraceTimer?.cancel();
+        _peerDropGraceTimer = null;
         _connectedAt ??= DateTime.now();
         _debugCollector?.markRtcRemoteJoined(participantId.hashCode & 0x7fffffff);
         state = state.copyWith(
           room: gateway.room,
           remoteParticipantId: participantId,
           connectedAt: _connectedAt,
+          isPeerReconnecting: false,
           isRemoteVideoEnabled: isVideo,
         );
       },
       onRemoteLeft: (participantId) {
-        if (_disposed) return;
+        if (_disposed || _terminalHandled) return;
+        // Allow a 15-second grace window for peer Wi-Fi/cellular handoff before ending
         state = state.copyWith(
-          clearRemoteParticipantId: true,
+          isPeerReconnecting: true,
           isRemoteVideoEnabled: false,
         );
-        unawaited(endCall(reason: CallDiscardReason.hangup));
+        _peerDropGraceTimer?.cancel();
+        _peerDropGraceTimer = Timer(const Duration(seconds: 15), () {
+          if (_disposed || _terminalHandled) return;
+          state = state.copyWith(
+            clearRemoteParticipantId: true,
+            isPeerReconnecting: false,
+          );
+          unawaited(endCall(reason: CallDiscardReason.hangup));
+        });
       },
       onRemoteVideoChanged: (active) {
         if (_disposed) return;
@@ -150,16 +172,39 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         _debugCollector?.incrementConnectionLost();
         state = state.copyWith(
           isConnected: false,
-          errorMessage: 'Connection lost. Reconnecting...',
+          isReconnecting: true,
+          clearError: true,
         );
+        _reconnectTimeoutTimer?.cancel();
+        _reconnectTimeoutTimer = Timer(const Duration(seconds: 30), () {
+          if (_disposed || _terminalHandled || !state.isReconnecting) return;
+          unawaited(endCall(reason: CallDiscardReason.disconnect));
+        });
       },
       onReconnected: () {
         if (_disposed) return;
+        _reconnectTimeoutTimer?.cancel();
+        _reconnectTimeoutTimer = null;
         _debugCollector?.incrementReconnect();
         state = state.copyWith(
           isConnected: true,
+          isReconnecting: false,
           clearError: true,
         );
+        // Re-assert mic, camera, and audio route after network interface switch
+        unawaited(() async {
+          await _rtcGateway?.setMicrophoneEnabled(!state.isMuted);
+          if (isVideo) {
+            await _rtcGateway?.setCameraEnabled(state.isLocalVideoEnabled);
+          }
+          if (CallHardwareService.isMobile) {
+            await _rtcGateway?.setSpeakerphoneOn(state.isSpeakerOn);
+          }
+        }());
+      },
+      onConnectionQualityChanged: (quality) {
+        if (_disposed) return;
+        state = state.copyWith(connectionQuality: quality);
       },
       onDisconnected: (reason) {
         if (_disposed || _terminalHandled) return;
@@ -212,6 +257,10 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
     _terminalHandled = true;
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _peerDropGraceTimer?.cancel();
+    _peerDropGraceTimer = null;
+    _reconnectTimeoutTimer?.cancel();
+    _reconnectTimeoutTimer = null;
 
     final inferredReason = updated.discardReason ??
         (updated.status == CallStatus.missed
@@ -239,6 +288,8 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
     _sessionSub = null;
     _signalSub?.cancel();
     _signalSub = null;
+    unawaited(AppNotificationService().cancelCallNotification());
+    unawaited(CallHardwareService.instance.resetAll());
     await _releaseGateway();
 
     if (updated.needDebug ||
@@ -252,6 +303,10 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
         session: updated.copyWith(durationSeconds: computedDuration),
         isConnecting: false,
         isConnected: false,
+        isReconnecting: false,
+        isPeerReconnecting: false,
+        isScreenSharing: false,
+        connectionQuality: ConnectionQuality.unknown,
         clearRoom: true,
         clearRemoteParticipantId: true,
         clearConnectedAt: true,
@@ -289,8 +344,14 @@ mixin _CallRtcLifecyclePart on _CallControllerBase {
 
   @override
   Future<void> _resetCallRuntimeState() async {
+    unawaited(AppNotificationService().cancelCallNotification());
+    unawaited(CallHardwareService.instance.resetAll());
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _peerDropGraceTimer?.cancel();
+    _peerDropGraceTimer = null;
+    _reconnectTimeoutTimer?.cancel();
+    _reconnectTimeoutTimer = null;
     await _sessionSub?.cancel();
     _sessionSub = null;
     await _signalSub?.cancel();

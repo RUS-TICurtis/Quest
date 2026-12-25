@@ -203,13 +203,18 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
       );
     }
 
-    final avatarColor = isAi ? primaryColor : colors.auroraPurple;
+    final isPocket = thread.id == 'pocket' || thread.id == 'saved_messages';
+    final avatarColor = isAi
+        ? primaryColor
+        : (isPocket ? primaryColor : colors.auroraPurple);
     String statusSubtitle = thread.isOnline
         ? 'online'
         : thread.isAway
             ? 'away'
             : (thread.lastSeenText ?? 'offline');
-    if (isAi) {
+    if (isPocket) {
+      statusSubtitle = 'Private space';
+    } else if (isAi) {
       statusSubtitle = 'bot';
     } else if (isPeerTyping) {
       statusSubtitle = 'typing...';
@@ -265,14 +270,20 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 color: avatarColor,
                                 size: 20,
                               )
-                            : Text(
-                                thread.name.isNotEmpty ? thread.name[0] : 'Q',
-                                style: TextStyle(
-                                  color: avatarColor,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                              ))
+                            : (isPocket
+                                ? Icon(
+                                    LucideIcons.bookmark,
+                                    color: avatarColor,
+                                    size: 19,
+                                  )
+                                : Text(
+                                    thread.name.isNotEmpty ? thread.name[0] : 'Q',
+                                    style: TextStyle(
+                                      color: avatarColor,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  )))
                         : null,
                   ),
                   if (thread.isOnline || isAi)

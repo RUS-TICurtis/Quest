@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:camera/camera.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
@@ -18,6 +19,7 @@ import 'package:quest/features/interaction/create/presentation/widgets/camera/ni
 import 'package:quest/features/interaction/create/presentation/widgets/camera/upload_status_pill.dart';
 
 part 'parts/create_camera_part.dart';
+part 'parts/create_camera_gestures_part.dart';
 
 class CreateScreen extends ConsumerStatefulWidget {
   const CreateScreen({super.key});
@@ -64,6 +66,24 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       if (_selectedOptionIndex != 0 &&
           !_isCameraInitialized &&
           !_isInitializingCamera) {
+        if (_cameraPermissionDenied) {
+          // Only re-init on resume if the user actually granted camera access
+          // (e.g. after returning from system App Settings).
+          if (!kIsWeb && !DesktopPermissionHelper.isDesktop) {
+            Permission.camera.isGranted.then((granted) {
+              if (granted &&
+                  mounted &&
+                  _selectedOptionIndex != 0 &&
+                  !_isCameraInitialized &&
+                  !_isInitializingCamera) {
+                _cameraPermissionDenied = false;
+                _cameraPermissionPermanentlyDenied = false;
+                _initCameraWithIndex(_selectedCameraIndex);
+              }
+            });
+          }
+          return;
+        }
         _initCameraWithIndex(_selectedCameraIndex);
       }
     }
@@ -89,6 +109,8 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   bool _isCameraInitialized = false;
   bool _isInitializingCamera = false;
   bool _isRecording = false;
+  bool _cameraPermissionDenied = false;
+  bool _cameraPermissionPermanentlyDenied = false;
   String? _cameraErrorMessage;
 
   // Flash state
@@ -109,16 +131,12 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
   bool _isToolbarExpanded = false;
   bool _isPostTextEditing = false;
 
-  // Tap-to-focus & pinch-to-zoom state
-  double _minZoom = 1.0;
-  double _maxZoom = 1.0;
-  double _currentZoom = 1.0;
-  double _baseScale = 1.0;
+  // Tap-to-focus, exposure & pinch-to-zoom state
+  double _minZoom = 1.0, _maxZoom = 1.0, _currentZoom = 1.0, _baseScale = 1.0;
+  double _minExposureOffset = -2.0, _maxExposureOffset = 2.0, _currentExposureOffset = 0.0;
   Offset? _focusPoint;
-  bool _showFocusReticle = false;
-  Timer? _focusTimer;
-  bool _showZoomBadge = false;
-  Timer? _zoomBadgeTimer;
+  bool _showFocusReticle = false, _showZoomBadge = false;
+  Timer? _focusTimer, _zoomBadgeTimer;
 
   // Aspect Ratio selection: 4:5 (default), 9:16, 1:1, Full
   int _selectedAspectRatioIndex = 0; // Default to 4:5 ratio as requested
@@ -260,6 +278,9 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
               top: 100,
               child: CameraToolbar(
                 onSwitchCamera: _switchCamera,
+                canFlipCamera: !DesktopPermissionHelper.isDesktop &&
+                    (_cameras?.length ?? 0) > 1,
+                supportsHardwareControls: !DesktopPermissionHelper.isDesktop,
                 timerSeconds: _timerSeconds,
                 onCycleTimer: _cycleTimer,
                 maxRecordingSeconds: _maxRecordingSeconds,
@@ -278,7 +299,11 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
                 onToggleFlash: _toggleFlash,
               ),
             )
-          else if (!isTextMode && _isCameraInitialized && _isRecording)
+          else if (!isTextMode &&
+              _isCameraInitialized &&
+              _isRecording &&
+              !DesktopPermissionHelper.isDesktop &&
+              (_cameras?.length ?? 0) > 1)
             Positioned(
               right: 14,
               top: 100,
@@ -579,19 +604,30 @@ class _CreateScreenState extends ConsumerState<CreateScreen>
       cameraErrorMessage: _cameraErrorMessage,
       isCameraInitialized: _isCameraInitialized,
       cameraController: _cameraController,
+      isPermanentlyDenied: _cameraPermissionPermanentlyDenied,
+      onOpenSettings: () async {
+        HapticFeedback.lightImpact();
+        await openAppSettings();
+      },
       onRetryCamera: () {
+        _cameraPermissionDenied = false;
+        _cameraPermissionPermanentlyDenied = false;
         _initCameraWithIndex(
           _selectedCameraIndex,
-          forcePrompt: DesktopPermissionHelper.isDesktop,
+          forcePrompt: true,
         );
       },
       onOpenGallery: _pickFromGallery,
       targetRatio: _aspectRatios[_selectedAspectRatioIndex].ratio,
       showFocusReticle: _showFocusReticle,
       focusPoint: _focusPoint,
+      normalizedExposure: _normalizedExposure,
       showZoomBadge: _showZoomBadge,
       currentZoom: _currentZoom,
-      onTapDown: _onViewfinderTap,
+      onTapUp: _onViewfinderTap,
+      onDoubleTap: (!DesktopPermissionHelper.isDesktop && (_cameras?.length ?? 0) > 1)
+          ? _switchCamera
+          : null,
       onScaleStart: _onScaleStart,
       onScaleUpdate: _onScaleUpdate,
     );

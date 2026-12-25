@@ -6,7 +6,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_media_actions.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_message_actions.dart';
-import 'package:quest/features/interaction/messaging/presentation/chat_v2/chat_v2_pinned_banner.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_pinned_banner.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/channel_read_only_footer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/chat_scroll_sync.dart';
@@ -16,6 +16,7 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/compos
 import 'package:quest/features/interaction/messaging/presentation/widgets/messages/chat_messages_list.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/scheduled_messages_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_banner_overlays.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_desktop_drop_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/telegram_wallpaper.dart';
 
 class ChatScreenBody extends ConsumerWidget {
@@ -109,7 +110,12 @@ class ChatScreenBody extends ConsumerWidget {
         .toList(growable: false);
     final isChannelReadOnly = thread.isChannel && !thread.canSendMessages;
 
-    return TelegramWallpaper(
+    return ChatDesktopDropOverlay(
+      enabled: !isChannelReadOnly,
+      chatName: thread.name,
+      onFilesDropped: (files, {required asFile}) =>
+          mediaActions.sendDroppedFiles(files: files, asFile: asFile),
+      child: TelegramWallpaper(
       isDark: isDark,
       child: Column(
         children: [
@@ -139,10 +145,17 @@ class ChatScreenBody extends ConsumerWidget {
                       isSelectionMode: isSelectionMode,
                       highlightedMessageId: highlightedMessageId,
                       itemKeys: itemKeys,
-                      onSendGreeting: (text) {
-                        ref
-                            .read(chatProvider.notifier)
-                            .sendMessage(threadId: threadId, text: text);
+                      onSendGreeting: (value) {
+                        final isStickerUrl = value.startsWith('http://') ||
+                            value.startsWith('https://');
+                        ref.read(chatProvider.notifier).sendMessage(
+                              threadId: threadId,
+                              text: isStickerUrl ? '' : value,
+                              type: isStickerUrl
+                                  ? MessageType.sticker
+                                  : MessageType.text,
+                              mediaUrl: isStickerUrl ? value : null,
+                            );
                       },
                       onReply: onReply,
                       onBubbleTap: messageActions.onBubbleTap,
@@ -461,6 +474,7 @@ class ChatScreenBody extends ConsumerWidget {
               ),
           ],
         ],
+      ),
       ),
     );
   }

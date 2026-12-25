@@ -30,6 +30,9 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
   bool _requireApproval = false;
   bool _restrictSaving = false;
   bool _isForum = false;
+  bool _isChannel = false;
+  bool _isPublic = false;
+  final TextEditingController _handleController = TextEditingController();
 
   static const _slowModeOptions = <int, String>{
     0: 'Off',
@@ -47,12 +50,18 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
     _loadSettings();
   }
 
+  @override
+  void dispose() {
+    _handleController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSettings() async {
     try {
       final row = await _supabase
           .from('chat_rooms')
           .select(
-            'room_type, default_member_permissions, slow_mode_seconds, '
+            'room_type, is_public, handle, default_member_permissions, slow_mode_seconds, '
             'auto_delete_seconds, history_visible_to_new_members, '
             'require_admin_approval, restrict_saving_content',
           )
@@ -60,8 +69,12 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
           .single();
 
       if (!mounted) return;
+      final roomType = row['room_type'] as String?;
       setState(() {
-        _isForum = (row['room_type'] as String?) == 'forum';
+        _isChannel = roomType == 'channel';
+        _isForum = roomType == 'forum';
+        _isPublic = row['is_public'] as bool? ?? false;
+        _handleController.text = (row['handle'] as String? ?? '').trim();
         _permissions = (row['default_member_permissions'] as num?)?.toInt() ??
             ChatPermission.defaultMemberMask;
         _slowModeSeconds = (row['slow_mode_seconds'] as num?)?.toInt() ?? 0;
@@ -81,8 +94,15 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
     HapticFeedback.mediumImpact();
     setState(() => _isSaving = true);
     try {
+      final cleanHandle =
+          _handleController.text.trim().toLowerCase().replaceFirst('@', '');
+      final nextRoomType = _isChannel
+          ? 'channel'
+          : (_isForum ? 'forum' : 'group');
       await _supabase.from('chat_rooms').update({
-        'room_type': _isForum ? 'forum' : 'group',
+        'room_type': nextRoomType,
+        'is_public': _isPublic,
+        'handle': _isPublic && cleanHandle.isNotEmpty ? cleanHandle : null,
         'default_member_permissions': _permissions,
         'slow_mode_seconds': _slowModeSeconds,
         'auto_delete_seconds': _autoDeleteSeconds,
@@ -182,6 +202,87 @@ class _RoomPermissionsScreenState extends State<RoomPermissionsScreen> {
           ? Center(child: CircularProgressIndicator(color: colors.questBlue))
           : ListView(
               children: [
+                const FlatSectionHeader('Visibility & Invite Links'),
+                _card(
+                  context,
+                  [
+                    SwitchListTile.adaptive(
+                      activeThumbColor: colors.questBlue,
+                      secondary: Icon(
+                        _isPublic ? LucideIcons.globe : LucideIcons.lock,
+                        color: colors.questBlue,
+                        size: 20,
+                      ),
+                      title: Text(
+                        _isPublic ? 'Public' : 'Private',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _isPublic
+                            ? 'Anyone can find and join using a link or @handle.'
+                            : 'Only people with an invite link can join.',
+                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                      ),
+                      value: _isPublic,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _isPublic = v);
+                      },
+                    ),
+                    if (_isPublic)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: TextField(
+                          controller: _handleController,
+                          textCapitalization: TextCapitalization.none,
+                          autocorrect: false,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Public handle',
+                            hintText: 'my_group',
+                            prefixText: '@',
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ListTile(
+                      leading: Icon(
+                        LucideIcons.link,
+                        color: colors.questBlue,
+                        size: 20,
+                      ),
+                      title: Text(
+                        'Invite Links',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14.5,
+                        ),
+                      ),
+                      trailing: Icon(
+                        LucideIcons.chevronRight,
+                        size: 16,
+                        color: colors.textMuted,
+                      ),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        context.push(
+                          '/connect/room/${widget.roomId}/invite-links',
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const FlatSectionBand(),
                 const FlatSectionHeader('Default Member Rights'),
                 _card(
                   context,

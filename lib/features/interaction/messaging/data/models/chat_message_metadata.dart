@@ -13,6 +13,7 @@ class ChatMessageMetadata {
   final bool isRoundVideo;
   final bool isSilent;
   final bool isVoicePlayed;
+  final bool isEdited;
   final String? microThumbnail;
   final List<double>? waveform;
   final double? latitude;
@@ -22,6 +23,15 @@ class ChatMessageMetadata {
   final String? sharedProfileName;
   final String? sharedProfileAvatar;
   final String? gameInviteId;
+  // Self-contained quoted reference (status reply or feed share)
+  final String? quotedType; // 'status' | 'feed'
+  final String? quotedItemId;
+  final String? quotedAuthorName;
+  final String? quotedMediaType; // 'image' | 'video' | 'text' | 'voice'
+  final int? quotedDurationSeconds;
+  final String? quotedText;
+  final String? quotedBgColorHex;
+  final String? quotedExpiresAt;
 
   const ChatMessageMetadata({
     this.isHd = false,
@@ -31,6 +41,7 @@ class ChatMessageMetadata {
     this.isRoundVideo = false,
     this.isSilent = false,
     this.isVoicePlayed = false,
+    this.isEdited = false,
     this.microThumbnail,
     this.waveform,
     this.latitude,
@@ -40,6 +51,14 @@ class ChatMessageMetadata {
     this.sharedProfileName,
     this.sharedProfileAvatar,
     this.gameInviteId,
+    this.quotedType,
+    this.quotedItemId,
+    this.quotedAuthorName,
+    this.quotedMediaType,
+    this.quotedDurationSeconds,
+    this.quotedText,
+    this.quotedBgColorHex,
+    this.quotedExpiresAt,
   });
 
   static const ChatMessageMetadata empty = ChatMessageMetadata();
@@ -52,12 +71,27 @@ class ChatMessageMetadata {
       !isRoundVideo &&
       !isSilent &&
       !isVoicePlayed &&
+      !isEdited &&
       (microThumbnail == null || microThumbnail!.isEmpty) &&
       (waveform == null || waveform!.isEmpty) &&
       latitude == null &&
       longitude == null &&
       (sharedProfileId == null || sharedProfileId!.isEmpty) &&
-      (gameInviteId == null || gameInviteId!.isEmpty);
+      (gameInviteId == null || gameInviteId!.isEmpty) &&
+      (quotedType == null || quotedType!.isEmpty);
+
+  bool get isStatusReply => quotedType == 'status';
+  bool get isFeedShare => quotedType == 'feed';
+  bool get hasQuotedReference => isStatusReply || isFeedShare;
+
+  bool get isQuotedStatusExpired {
+    if (!isStatusReply || quotedExpiresAt == null || quotedExpiresAt!.isEmpty) {
+      return false;
+    }
+    final expires = DateTime.tryParse(quotedExpiresAt!);
+    if (expires == null) return false;
+    return DateTime.now().isAfter(expires);
+  }
 
   ChatMessageMetadata copyWith({
     bool? isHd,
@@ -67,6 +101,7 @@ class ChatMessageMetadata {
     bool? isRoundVideo,
     bool? isSilent,
     bool? isVoicePlayed,
+    bool? isEdited,
     String? microThumbnail,
     List<double>? waveform,
     double? latitude,
@@ -76,6 +111,14 @@ class ChatMessageMetadata {
     String? sharedProfileName,
     String? sharedProfileAvatar,
     String? gameInviteId,
+    String? quotedType,
+    String? quotedItemId,
+    String? quotedAuthorName,
+    String? quotedMediaType,
+    int? quotedDurationSeconds,
+    String? quotedText,
+    String? quotedBgColorHex,
+    String? quotedExpiresAt,
   }) {
     return ChatMessageMetadata(
       isHd: isHd ?? this.isHd,
@@ -85,6 +128,7 @@ class ChatMessageMetadata {
       isRoundVideo: isRoundVideo ?? this.isRoundVideo,
       isSilent: isSilent ?? this.isSilent,
       isVoicePlayed: isVoicePlayed ?? this.isVoicePlayed,
+      isEdited: isEdited ?? this.isEdited,
       microThumbnail: microThumbnail ?? this.microThumbnail,
       waveform: waveform ?? this.waveform,
       latitude: latitude ?? this.latitude,
@@ -94,6 +138,15 @@ class ChatMessageMetadata {
       sharedProfileName: sharedProfileName ?? this.sharedProfileName,
       sharedProfileAvatar: sharedProfileAvatar ?? this.sharedProfileAvatar,
       gameInviteId: gameInviteId ?? this.gameInviteId,
+      quotedType: quotedType ?? this.quotedType,
+      quotedItemId: quotedItemId ?? this.quotedItemId,
+      quotedAuthorName: quotedAuthorName ?? this.quotedAuthorName,
+      quotedMediaType: quotedMediaType ?? this.quotedMediaType,
+      quotedDurationSeconds:
+          quotedDurationSeconds ?? this.quotedDurationSeconds,
+      quotedText: quotedText ?? this.quotedText,
+      quotedBgColorHex: quotedBgColorHex ?? this.quotedBgColorHex,
+      quotedExpiresAt: quotedExpiresAt ?? this.quotedExpiresAt,
     );
   }
 
@@ -106,6 +159,7 @@ class ChatMessageMetadata {
     if (isRoundVideo) map['is_round_video'] = true;
     if (isSilent) map['is_silent'] = true;
     if (isVoicePlayed) map['voice_played'] = true;
+    if (isEdited) map['is_edited'] = true;
     if (microThumbnail != null && microThumbnail!.isNotEmpty) {
       map['micro_thumb'] = microThumbnail;
     }
@@ -129,6 +183,30 @@ class ChatMessageMetadata {
     }
     if (gameInviteId != null && gameInviteId!.isNotEmpty) {
       map['game_invite_id'] = gameInviteId;
+    }
+    if (quotedType != null && quotedType!.isNotEmpty) {
+      map['quoted_type'] = quotedType;
+    }
+    if (quotedItemId != null && quotedItemId!.isNotEmpty) {
+      map['quoted_item_id'] = quotedItemId;
+    }
+    if (quotedAuthorName != null && quotedAuthorName!.isNotEmpty) {
+      map['quoted_author_name'] = quotedAuthorName;
+    }
+    if (quotedMediaType != null && quotedMediaType!.isNotEmpty) {
+      map['quoted_media_type'] = quotedMediaType;
+    }
+    if (quotedDurationSeconds != null) {
+      map['quoted_duration_seconds'] = quotedDurationSeconds;
+    }
+    if (quotedText != null && quotedText!.isNotEmpty) {
+      map['quoted_text'] = quotedText;
+    }
+    if (quotedBgColorHex != null && quotedBgColorHex!.isNotEmpty) {
+      map['quoted_bg_color'] = quotedBgColorHex;
+    }
+    if (quotedExpiresAt != null && quotedExpiresAt!.isNotEmpty) {
+      map['quoted_expires_at'] = quotedExpiresAt;
     }
     return map;
   }
@@ -158,6 +236,7 @@ class ChatMessageMetadata {
       isRoundVideo: map['is_round_video'] == true,
       isSilent: map['is_silent'] == true,
       isVoicePlayed: map['voice_played'] == true,
+      isEdited: map['is_edited'] == true,
       microThumbnail: map['micro_thumb'] as String?,
       waveform: parsedWave,
       latitude: (map['lat'] as num?)?.toDouble(),
@@ -167,6 +246,14 @@ class ChatMessageMetadata {
       sharedProfileName: map['shared_profile_name'] as String?,
       sharedProfileAvatar: map['shared_profile_avatar'] as String?,
       gameInviteId: map['game_invite_id'] as String?,
+      quotedType: map['quoted_type'] as String?,
+      quotedItemId: map['quoted_item_id'] as String?,
+      quotedAuthorName: map['quoted_author_name'] as String?,
+      quotedMediaType: map['quoted_media_type'] as String?,
+      quotedDurationSeconds: (map['quoted_duration_seconds'] as num?)?.toInt(),
+      quotedText: map['quoted_text'] as String?,
+      quotedBgColorHex: map['quoted_bg_color'] as String?,
+      quotedExpiresAt: map['quoted_expires_at'] as String?,
     );
   }
 

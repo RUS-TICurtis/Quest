@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:quest/core/services/app_notification_service.dart';
+import 'package:quest/core/services/call_hardware_service.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/interaction/calls/data/active_call_state.dart';
 import 'package:quest/features/interaction/calls/data/call_crypto_service.dart';
@@ -64,6 +66,8 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
   final Set<String> _ackedCallIds = <String>{};
 
   Timer? _ringTimeoutTimer;
+  Timer? _peerDropGraceTimer;
+  Timer? _reconnectTimeoutTimer;
   DhKeyPair? _localKeyPair;
   bool _isCaller = false;
   bool _dhCompleted = false;
@@ -96,10 +100,16 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       _disposed = true;
       _ringTimeoutTimer?.cancel();
       _ringTimeoutTimer = null;
+      _peerDropGraceTimer?.cancel();
+      _peerDropGraceTimer = null;
+      _reconnectTimeoutTimer?.cancel();
+      _reconnectTimeoutTimer = null;
       _sessionSub?.cancel();
       _sessionSub = null;
       _signalSub?.cancel();
       _signalSub = null;
+      unawaited(AppNotificationService().cancelCallNotification());
+      unawaited(CallHardwareService.instance.resetAll());
       unawaited(_releaseGateway());
       if (!_signalingController.isClosed) {
         unawaited(_signalingController.close());
@@ -398,18 +408,37 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
   }
 
   Future<void> toggleSpeaker() async {
+    if (!CallHardwareService.isMobile) return;
     final next = !state.isSpeakerOn;
     await _rtcGateway?.setSpeakerphoneOn(next);
     state = state.copyWith(isSpeakerOn: next);
+    // Near-ear proximity screen-off applies ONLY on earpiece voice calls
+    final isVideo = state.session?.callType == CallType.video;
+    await CallHardwareService.instance.setProximityEnabled(!isVideo && !next);
   }
 
   Future<void> toggleCamera() async {
     final next = !state.isLocalVideoEnabled;
+    if (next && CallHardwareService.isMobile) {
+      var camStatus = await Permission.camera.status;
+      if (!camStatus.isGranted) {
+        camStatus = await Permission.camera.request();
+      }
+      if (!camStatus.isGranted) return;
+    }
     await _rtcGateway?.setCameraEnabled(next);
     state = state.copyWith(isLocalVideoEnabled: next);
   }
 
+  Future<void> toggleScreenShare() async {
+    if (CallHardwareService.isMobile) return;
+    final next = !state.isScreenSharing;
+    await _rtcGateway?.setScreenShareEnabled(next);
+    state = state.copyWith(isScreenSharing: next);
+  }
+
   Future<void> switchCamera() async {
+    if (!CallHardwareService.isMobile) return;
     await _rtcGateway?.switchCamera();
   }
 
@@ -422,6 +451,10 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     _terminalHandled = true;
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _peerDropGraceTimer?.cancel();
+    _peerDropGraceTimer = null;
+    _reconnectTimeoutTimer?.cancel();
+    _reconnectTimeoutTimer = null;
 
     final session = state.session;
     final callId = session?.id;
@@ -451,6 +484,8 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     _sessionSub = null;
     _signalSub?.cancel();
     _signalSub = null;
+    unawaited(AppNotificationService().cancelCallNotification());
+    unawaited(CallHardwareService.instance.resetAll());
     await _releaseGateway();
 
     if (callId != null) {
@@ -487,6 +522,10 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       session: terminalSession,
       isConnecting: false,
       isConnected: false,
+      isReconnecting: false,
+      isPeerReconnecting: false,
+      isScreenSharing: false,
+      connectionQuality: ConnectionQuality.unknown,
       clearRoom: true,
       clearRemoteParticipantId: true,
       clearConnectedAt: true,

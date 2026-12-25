@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
+import 'package:quest/features/identity/auth/presentation/widgets/auth_brand_header.dart';
+import 'package:quest/features/identity/auth/presentation/widgets/quest_google_button.dart';
 import 'package:quest/core/widgets/quest_button.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -138,8 +140,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       if (kIsWeb) {
         // Web uses a full-page OAuth redirect, so intent cannot be evaluated
         // after the handshake. Known limitation (see audit report).
-        await Supabase.instance.client.auth
-            .signInWithOAuth(OAuthProvider.google);
+        await Supabase.instance.client.auth.signInWithOAuth(
+          OAuthProvider.google,
+        );
       } else {
         final outcome = await ref
             .read(authProvider.notifier)
@@ -202,7 +205,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
     final colors = context.colors;
-    
+
     try {
       await ref.read(authProvider.notifier).signInAnonymously();
       if (!mounted) return;
@@ -276,7 +279,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     ),
                   ),
                 ),
-                
+
                 Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
@@ -290,51 +293,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // Header Logo & Branding
-                          Center(
-                            child: Column(
-                              children: [
-                                Container(
-                                  width: 52,
-                                  height: 52,
-                                  decoration: BoxDecoration(
-                                    color: context.colors.questBlue,
-                                    borderRadius: BorderRadius.circular(16),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: context.colors.questBlue.withValues(
-                                          alpha: 0.4,
-                                        ),
-                                        blurRadius: 18,
-                                        spreadRadius: 2,
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    LucideIcons.sparkles,
-                                    color: Colors.white,
-                                    size: 28,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                Text(
-                                  'Quest',
-                                  style: TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                    color: context.colors.textPrimary,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Forge your real-world identity',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: context.colors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          const AuthBrandHeader(
+                            subtitle: 'Forge your real-world identity',
                           ),
                           const SizedBox(height: 48),
 
@@ -357,25 +317,27 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 // Google OAuth Button at the top
-                                QuestButton(
-                                  label: 'Continue with Google',
-                                  isFullWidth: true,
-                                  variant: QuestButtonVariant.secondary,
-                                  icon: LucideIcons.globe,
+                                QuestGoogleButton(
                                   isLoading: _isLoading,
-                                  onPressed: _isLoading ? null : _handleGoogleSignIn,
+                                  onPressed: _isLoading
+                                      ? null
+                                      : _handleGoogleSignIn,
                                 ),
-                                
+
                                 const SizedBox(height: 24),
-                                
+
                                 // Divider
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: Divider(color: context.colors.border),
+                                      child: Divider(
+                                        color: context.colors.border,
+                                      ),
                                     ),
                                     Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                      ),
                                       child: Text(
                                         'or',
                                         style: TextStyle(
@@ -385,11 +347,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                       ),
                                     ),
                                     Expanded(
-                                      child: Divider(color: context.colors.border),
+                                      child: Divider(
+                                        color: context.colors.border,
+                                      ),
                                     ),
                                   ],
                                 ),
-                                
+
                                 const SizedBox(height: 20),
 
                                 // Full Name
@@ -522,7 +486,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                         color: context.colors.textMuted,
                                       ),
                                       onPressed: () => setState(
-                                        () => _obscurePassword = !_obscurePassword,
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
                                       ),
                                     ),
                                     filled: true,
@@ -620,12 +585,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                     return null;
                                   },
                                 ),
-                                
+
                                 const SizedBox(height: 24),
 
                                 // Submit Button
                                 QuestButton(
-                                  label: _isLoading ? 'Please wait...' : 'Create Account',
+                                  label: _isLoading
+                                      ? 'Please wait...'
+                                      : 'Create Account',
                                   icon: LucideIcons.rocket,
                                   isFullWidth: true,
                                   onPressed: _isLoading ? null : _submit,

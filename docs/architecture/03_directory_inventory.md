@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-22_
+_Last Modified: 2026-12-24_
 
 ## 3. Directory & File Inventory (Exhaustive)
 
@@ -8,6 +8,10 @@ _Last Modified: 2026-12-22_
 Quest/
 ├── .agents/
 │   └── AGENTS.md                                   # Project-level agent rules & living doc guidelines
+├── assets/
+│   └── branding/
+│       ├── quest_owl_transparent.webp              # Primary owl mascot for splash/auth/onboarding
+│       └── google_g_logo.png                       # Official Google "G" mark for OAuth buttons
 ├── android/                                        # Android native project config (AGP 8.x, Gradle 8.x)
 ├── ios/                                            # iOS native workspace & Podfile
 ├── web/                                            # Web platform entry point & PWA manifest
@@ -48,10 +52,13 @@ Quest/
 │   │   │       ├── cached_feed_video.dart          # Hive TypeAdapter (typeId 10) for feed caching
 │   │   │       ├── cached_member_profile.dart      # Hive TypeAdapter (typeId 11) for member caching
 │   │   │       └── cached_story.dart               # Hive TypeAdapter (typeId 12) for story caching
-│   │   └── theme/
-│   │       ├── app_colors.dart                     # Standardized design system color palette
-│   │       ├── app_theme.dart                      # ThemeData configuration (Dark/Light)
-│   │       └── quest_icons.dart                    # Custom rounded line icons & symbols
+│   │   ├── theme/
+│   │   │   ├── app_colors.dart                     # Standardized design system color palette
+│   │   │   ├── app_theme.dart                      # ThemeData configuration (Dark/Light)
+│   │   │   └── quest_icons.dart                    # Custom rounded line icons & symbols
+│   │   └── widgets/
+│   │       ├── quest_button.dart                   # Standardized button (IconData or custom leading widget)
+│   │       └── quest_brand_mark.dart               # Owl mascot brand badge for auth/onboarding surfaces
 │   ├── shared/
 │   │   ├── models/
 │   │   │   └── creator_video.dart                  # Creator video domain model
@@ -70,7 +77,10 @@ Quest/
 │       │   │       ├── landing_screen.dart             # Welcome screen with value proposition
 │       │   │       ├── login_screen.dart               # Segmented Sign In / Create Account with Supabase Auth
 │       │   │       ├── oauth_consent_screen.dart       # OAuth 2.1 client authorization & scope consent UI
-│       │   │       └── onboarding_screen.dart          # Multi-step archetype & interest selection
+│       │   │       ├── onboarding_screen.dart          # Multi-step archetype & interest selection
+│       │   │       └── widgets/
+│       │   │           ├── auth_brand_header.dart      # Shared owl brand lockup for auth screens
+│       │   │           └── quest_google_button.dart    # Continue with Google button with official G logo
 │       │   ├── leaderboard/
 │       │   │   ├── data/
 │       │   │   │   ├── leaderboard_provider.dart       # Season standings & archetype rankings

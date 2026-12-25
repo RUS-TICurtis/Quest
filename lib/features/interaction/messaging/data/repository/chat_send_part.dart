@@ -72,8 +72,10 @@ mixin _ChatSendPart on _ChatRepoBase {
       senderId: userId,
       createdAt: now.toIso8601String(),
       type: type.toString().split('.').last,
-      isPending:
-          userId != 'me' && threadId != 'ai_coach' && threadId != 'saved_messages',
+      isPending: userId != 'me' &&
+          threadId != 'ai_coach' &&
+          threadId != 'pocket' &&
+          threadId != 'saved_messages',
       mediaUrl: mediaUrl,
       localMediaPath: localMediaPath,
       fileName: fileName,
@@ -141,8 +143,8 @@ mixin _ChatSendPart on _ChatRepoBase {
       );
     }
 
-    // 2.5 Handle Saved Messages (self-chat) & Cortex AI Coach response
-    if (threadId == 'saved_messages') {
+    // 2.5 Handle My Pocket (self-chat) & Cortex AI Coach response
+    if (threadId == 'pocket' || threadId == 'saved_messages') {
       _notifyLocalChange(userId);
       return;
     }

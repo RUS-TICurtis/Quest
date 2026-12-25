@@ -1,6 +1,6 @@
 ﻿param(
     [string]$OutputDir = "build\windows_dist",
-    [string]$DefaultInstallDir = "{autopf}\Quest",
+    [string]$DefaultInstallDir = "{localappdata}\Programs\Quest",
     [switch]$DebugBuild = $false,
     [switch]$CreateMsix = $false,
     [switch]$CreateExe = $false,
@@ -16,31 +16,21 @@
 $appVersion = Get-PubspecAppVersion
 
 Write-Host "=======================================================" -ForegroundColor Cyan
-Write-Host " Quest - Windows Build & Package Tool (v$($appVersion.SemVer))" -ForegroundColor Cyan
+Write-Host " Quest - Windows Prod Build & Package Tool (v$($appVersion.SemVer))" -ForegroundColor Cyan
+Write-Host " Flavor: prod (standalone desktop)" -ForegroundColor White
 Write-Host " Target Output Directory: $OutputDir" -ForegroundColor White
 Write-Host "=======================================================" -ForegroundColor Cyan
 
-# 1. Build Mode Selection (strictly validated)
-if (-not $DebugBuild) {
-    Write-Host "`nSelect Windows build mode:" -ForegroundColor Yellow
-    Write-Host "  [0] Release (Default)" -ForegroundColor White
-    Write-Host "  [1] Debug" -ForegroundColor White
-    $modeChoice = $null
-    while ($null -eq $modeChoice) {
-        $rawMode = (Read-Host "Enter choice [0-1] (press Enter for 0)").Trim()
-        if ($rawMode -eq "" -or $rawMode -eq "0") {
-            $modeChoice = "0"
-        } elseif ($rawMode -eq "1") {
-            $modeChoice = "1"
-            $DebugBuild = $true
-        } else {
-            Write-Host "Invalid choice '$rawMode'. Enter 0 or 1." -ForegroundColor Red
-        }
-    }
+# Desktop ships strictly as standalone prod Release.
+# -DebugBuild is permitted only for local unpackaged developer diagnostics.
+if ($DebugBuild -and ($CreateMsix -or $CreateExe -or $CreateMsi)) {
+    Write-Host "[!] Refusing to package a Debug Windows build into an installer (.exe/.msi/.msix)." -ForegroundColor Red
+    Write-Host "    Debug builds depend on non-redistributable CRT DLLs (vcruntime140d/ucrtbased) and must not ship under prod identity." -ForegroundColor Yellow
+    exit 1
 }
 
-# 2. Package Type Selection (strictly validated)
-if (-not $CreateMsix -and -not $CreateExe -and -not $CreateMsi) {
+# 1. Package Type Selection (strictly validated; Release prod only)
+if (-not $DebugBuild -and -not $CreateMsix -and -not $CreateExe -and -not $CreateMsi) {
     Write-Host "`nSelect build package type:" -ForegroundColor Yellow
     Write-Host "  [0] Portable .zip only (Default)" -ForegroundColor White
     Write-Host "  [1] Portable .zip + Setup .exe (Inno Setup)" -ForegroundColor White
@@ -64,8 +54,8 @@ if (-not $CreateMsix -and -not $CreateExe -and -not $CreateMsi) {
     }
 }
 
-if (($CreateExe -or $CreateMsi) -and $DefaultInstallDir -eq "{autopf}\Quest") {
-    $customInstallDir = (Read-Host "`nDefault install directory for installer (press Enter for {autopf}\Quest)").Trim()
+if (($CreateExe -or $CreateMsi) -and $DefaultInstallDir -eq "{localappdata}\Programs\Quest") {
+    $customInstallDir = (Read-Host "`nDefault install directory for installer (press Enter for {localappdata}\Programs\Quest)").Trim()
     if ($customInstallDir -ne "") {
         $DefaultInstallDir = $customInstallDir
     }
@@ -124,7 +114,7 @@ if (Test-Path $CMakeCache) {
 }
 
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-$flutterArgs = @("build", "windows", "--$buildMode")
+$flutterArgs = @("build", "windows", "--$buildMode", "--dart-define=FLAVOR=prod")
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet -DidClean:$Clean)
 if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"
@@ -273,8 +263,8 @@ if ($CreateMsi) {
         if ([string]::IsNullOrWhiteSpace($msiFolderName) -or $msiFolderName -match '^[{}]') {
             $msiFolderName = "Quest"
         }
-        if ($DefaultInstallDir -ne "{autopf}\Quest") {
-            Write-Host "[!] Note: WiX MSI installs under ProgramFiles64Folder\$msiFolderName (use Inno Setup [1] for arbitrary default install paths)." -ForegroundColor Yellow
+        if ($DefaultInstallDir -ne "{localappdata}\Programs\Quest" -and $DefaultInstallDir -ne "{autopf}\Quest") {
+            Write-Host "[!] Note: WiX MSI installs per-machine under ProgramFiles64Folder\$msiFolderName (use Inno Setup [1] for per-user installs without UAC)." -ForegroundColor Yellow
         }
         $WxsPath = Join-Path $OutputDir "Quest.wxs"
         $MsiOut = Join-Path $OutputDir "Quest-windows-$buildMode-$buildNum.msi"

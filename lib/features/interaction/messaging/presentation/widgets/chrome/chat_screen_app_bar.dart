@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
+import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/call_type_sheet.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -53,40 +54,44 @@ class ChatScreenAppBar extends ConsumerWidget implements PreferredSizeWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isPeerTyping =
         ref.watch(isPeerTypingProvider(threadId)).value ?? false;
+    final isPocket = threadId == 'pocket' || threadId == 'saved_messages';
+    final selfAvatarUrl =
+        isPocket ? ref.watch(userProvider).value?.avatarUrl : null;
+    final effectiveThread = (isPocket &&
+            (selfAvatarUrl != null && selfAvatarUrl.isNotEmpty) &&
+            thread.avatarUrl != selfAvatarUrl)
+        ? thread.copyWith(avatarUrl: selfAvatarUrl)
+        : thread;
     return ChatAppBar(
-      thread: thread,
+      thread: effectiveThread,
       isAi: isAi,
       isPeerTyping: isPeerTyping,
       embedded: embedded,
       onCortexHistoryPressed: isAi
           ? () {
-              final sessions = ref
-                  .read(chatProvider.notifier)
-                  .getCortexSessions();
+              final chatNotifier = ref.read(chatProvider.notifier);
+              final sessions = chatNotifier.getCortexSessions();
               CortexHistorySheet.show(
                 context: context,
                 sessions: sessions,
                 onStartNewChat: () async {
-                  await ref.read(chatProvider.notifier).startNewCortexSession();
+                  await chatNotifier.startNewCortexSession();
                 },
                 onSelectSession: (sessionId) async {
-                  await ref
-                      .read(chatProvider.notifier)
-                      .resumeCortexSession(sessionId);
+                  await chatNotifier.resumeCortexSession(sessionId);
                 },
                 onDeleteSession: (sessionId) async {
-                  await ref
-                      .read(chatProvider.notifier)
-                      .deleteCortexSession(sessionId);
+                  await chatNotifier.deleteCortexSession(sessionId);
                 },
               );
             }
           : null,
       onCortexNewChatPressed: isAi
           ? () async {
-              await ref.read(chatProvider.notifier).startNewCortexSession();
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
+              final chatNotifier = ref.read(chatProvider.notifier);
+              final messenger = ScaffoldMessenger.maybeOf(context);
+              await chatNotifier.startNewCortexSession();
+              messenger?.showSnackBar(
                 const SnackBar(
                   content: Text('Started a fresh Cortex chat'),
                   duration: Duration(seconds: 2),

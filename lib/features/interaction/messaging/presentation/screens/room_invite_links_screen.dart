@@ -21,6 +21,8 @@ class RoomInviteLinksScreen extends StatefulWidget {
 class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
   final _supabase = Supabase.instance.client;
   bool _isLoading = true;
+  bool _isPublic = false;
+  bool _isUpdatingVisibility = false;
   List<Map<String, dynamic>> _links = [];
 
   @override
@@ -31,20 +33,65 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
 
   Future<void> _loadLinks() async {
     try {
-      final res = await _supabase
-          .from('chat_invite_links')
-          .select()
-          .eq('room_id', widget.roomId)
-          .order('created_at', ascending: false);
+      final results = await Future.wait<dynamic>([
+        _supabase
+            .from('chat_invite_links')
+            .select()
+            .eq('room_id', widget.roomId)
+            .order('created_at', ascending: false),
+        _supabase
+            .from('chat_rooms')
+            .select('is_public')
+            .eq('id', widget.roomId)
+            .maybeSingle(),
+      ]);
+      final res = results[0] as List;
+      final roomRow = results[1] as Map<String, dynamic>?;
       if (mounted) {
         setState(() {
           _links = List<Map<String, dynamic>>.from(res);
+          _isPublic = roomRow?['is_public'] as bool? ?? false;
           _isLoading = false;
         });
       }
     } catch (e) {
       debugPrint('[RoomInviteLinksScreen] load error: $e');
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _toggleVisibility(bool nextPublic) async {
+    if (_isUpdatingVisibility) return;
+    HapticFeedback.selectionClick();
+    final prev = _isPublic;
+    setState(() {
+      _isPublic = nextPublic;
+      _isUpdatingVisibility = true;
+    });
+    try {
+      await _supabase
+          .from('chat_rooms')
+          .update({'is_public': nextPublic})
+          .eq('id', widget.roomId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              nextPublic ? 'Room is now Public' : 'Room is now Private',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[RoomInviteLinksScreen] visibility error: $e');
+      if (mounted) {
+        setState(() => _isPublic = prev);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't update visibility.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUpdatingVisibility = false);
     }
   }
 
@@ -185,19 +232,52 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
       ),
       body: _isLoading
           ? Center(child: CircularProgressIndicator(color: colors.questBlue))
-          : _links.isEmpty
-              ? Center(
-                  child: Text(
-                    'No invite links yet',
-                    style: TextStyle(color: colors.textMuted, fontSize: 14),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 92),
-                  itemCount: _links.length,
-                  separatorBuilder: (_, _) =>
-                      const FlatHairlineDivider(indent: 16),
-                  itemBuilder: (context, i) {
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 92),
+              children: [
+                const FlatSectionHeader('Room Visibility'),
+                FlatSection(
+                  children: [
+                    SwitchListTile.adaptive(
+                      activeThumbColor: colors.questBlue,
+                      secondary: Icon(
+                        _isPublic ? LucideIcons.globe : LucideIcons.lock,
+                        color: colors.questBlue,
+                        size: 20,
+                      ),
+                      title: Text(
+                        _isPublic ? 'Public' : 'Private',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _isPublic
+                            ? 'Anyone can find and join this room.'
+                            : 'Only people with an invite link can join.',
+                        style: TextStyle(color: colors.textMuted, fontSize: 12),
+                      ),
+                      value: _isPublic,
+                      onChanged: _isUpdatingVisibility ? null : _toggleVisibility,
+                    ),
+                  ],
+                ),
+                const FlatSectionBand(),
+                const FlatSectionHeader('Invite Links'),
+                if (_links.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
+                    child: Center(
+                      child: Text(
+                        'No invite links yet',
+                        style: TextStyle(color: colors.textMuted, fontSize: 14),
+                      ),
+                    ),
+                  )
+                else
+                  ...List.generate(_links.length, (i) {
                     final row = _links[i];
                     final id = row['id'] as String;
                     final code = row['invite_code'] as String? ?? '';
@@ -208,9 +288,13 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
                     final requiresApproval =
                         row['requires_approval'] as bool? ?? false;
 
-                    return Container(
-                      color: colors.surface,
-                      padding: const EdgeInsets.symmetric(
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (i > 0) const FlatHairlineDivider(indent: 16),
+                        Container(
+                          color: colors.surface,
+                          padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 12,
                       ),
@@ -291,9 +375,12 @@ class _RoomInviteLinksScreenState extends State<RoomInviteLinksScreen> {
                           ),
                         ],
                       ),
+                    ),
+                      ],
                     );
-                  },
-                ),
+                  }),
+              ],
+            ),
     );
   }
 }

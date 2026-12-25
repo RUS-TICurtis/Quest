@@ -77,18 +77,22 @@ class _StoryGestureWrapperState extends State<StoryGestureWrapper>
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportWidth = constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTapUp: (details) {
-        if (_isLongPressing) return;
-        if (details.globalPosition.dx < screenWidth * 0.28) {
-          widget.onPrevious();
-        } else {
-          widget.onNext();
-        }
-      },
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapUp: (details) {
+            if (_isLongPressing) return;
+            if (details.localPosition.dx < viewportWidth * 0.28) {
+              widget.onPrevious();
+            } else {
+              widget.onNext();
+            }
+          },
       onLongPressStart: (_) {
         _isLongPressing = true;
         widget.onPause();
@@ -114,9 +118,13 @@ class _StoryGestureWrapperState extends State<StoryGestureWrapper>
         }
       },
       onVerticalDragUpdate: (details) {
-        widget.onPause();
+        final nextOffset =
+            (_dragOffsetY + details.delta.dy).clamp(-150.0, 300.0);
+        if (nextOffset.abs() > 14) {
+          widget.onPause();
+        }
         setState(() {
-          _dragOffsetY = (_dragOffsetY + details.delta.dy).clamp(-150.0, 300.0);
+          _dragOffsetY = nextOffset;
         });
       },
       onVerticalDragEnd: (details) {
@@ -154,6 +162,8 @@ class _StoryGestureWrapperState extends State<StoryGestureWrapper>
           ],
         ),
       ),
+    );
+      },
     );
   }
 }

@@ -52,6 +52,22 @@ while ($null -eq $targetChoice) {
     }
 }
 
+# 1b. Flavor Selection
+Write-Host "`nSelect Android build flavor:" -ForegroundColor Yellow
+Write-Host "  [0] Prod (com.quest.quest — Quest)" -ForegroundColor White
+Write-Host "  [1] Dev  (com.quest.quest.dev — Quest Dev)" -ForegroundColor White
+$flavorChoice = $null
+while ($null -eq $flavorChoice) {
+    $raw = (Read-Host "Enter choice [0-1] (press Enter for 0)").Trim()
+    if ($raw -eq "" -or $raw -eq "0") {
+        $flavorChoice = "prod"
+    } elseif ($raw -eq "1") {
+        $flavorChoice = "dev"
+    } else {
+        Write-Host "Invalid choice '$raw'. Enter 0 or 1." -ForegroundColor Red
+    }
+}
+
 $isAab = ($targetChoice -eq "3")
 $isDebug = ($targetChoice -in @("5", "6"))
 $isProfile = ($targetChoice -eq "8")
@@ -119,7 +135,7 @@ $existingArtifacts = if (Test-Path $ExportDir) {
 
 $maxNum = 0
 foreach ($file in $existingArtifacts) {
-    if ($file.Name -match "^Quest_(?:release|debug|profile)_(?:.+_)?(\d{4,})\.(?:apk|aab)$") {
+    if ($file.Name -match "^Quest_(?:(?:prod|dev)_)?(?:release|debug|profile)_(?:.+_)?(\d{4,})\.(?:apk|aab)$") {
         $num = [int]$Matches[1]
         if ($num -gt $maxNum) { $maxNum = $num }
     }
@@ -180,53 +196,54 @@ if (-not $SkipChecks) {
 
 # 7. Build Android Artifact
 $artifactKind = if ($isAab) { "App Bundle (.aab)" } else { "APK" }
-Write-Host "`n[2/4] Building Android $buildType $artifactKind..." -ForegroundColor Yellow
+Write-Host "`n[2/4] Building Android $buildType $artifactKind (flavor: $flavorChoice)..." -ForegroundColor Yellow
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $artifactPath = $null
 $flutterArgs = @("build")
 
 if ($isAab) {
-    $flutterArgs += "appbundle", "--release"
-    $artifactPath = "build\app\outputs\bundle\release\app-release.aab"
+    $flutterArgs += "appbundle", "--flavor", $flavorChoice, "--release"
+    $artifactPath = "build\app\outputs\bundle\${flavorChoice}Release\app-${flavorChoice}-release.aab"
 } else {
-    $flutterArgs += "apk"
+    $flutterArgs += "apk", "--flavor", $flavorChoice
     switch ($targetChoice) {
         "0" {
             $flutterArgs += "--release", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-release.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
         }
         "1" {
             $flutterArgs += "--release", "--target-platform", "android-arm"
-            $artifactPath = "build\app\outputs\flutter-apk\app-release.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
         }
         "2" {
             $flutterArgs += "--release", "--target-platform", "android-x64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-release.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
         }
         "4" {
             $flutterArgs += "--release", "--split-per-abi"
-            $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-release.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-${flavorChoice}-release.apk"
         }
         "5" {
             $flutterArgs += "--debug", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-debug.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-debug.apk"
         }
         "6" {
             $flutterArgs += "--debug"
-            $artifactPath = "build\app\outputs\flutter-apk\app-debug.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-debug.apk"
         }
         "7" {
             $flutterArgs += "--release"
-            $artifactPath = "build\app\outputs\flutter-apk\app-release.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
         }
         "8" {
             $flutterArgs += "--profile", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-profile.apk"
+            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-profile.apk"
         }
     }
 }
 
+$flutterArgs += "--dart-define=FLAVOR=$flavorChoice"
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet -DidClean:$Clean)
 if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"
@@ -265,16 +282,20 @@ if (-not $skipExport) {
 
     if ($targetChoice -eq "4") {
         $targetDir = Split-Path -Path $artifactPath -Parent
-        $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-release.apk" -ErrorAction SilentlyContinue
+        $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-${flavorChoice}-release.apk" -ErrorAction SilentlyContinue
+        if (-not $generatedApks) {
+            $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-${flavorChoice}-*-release.apk" -ErrorAction SilentlyContinue
+        }
         foreach ($apk in $generatedApks) {
-            $abi = ($apk.Name -replace '^app-', '') -replace '-release\.apk$', ''
-            $destApk = Join-Path $ExportDir "Quest_${buildType}_${abi}_${iterSuffix}.apk"
+            $abi = (($apk.Name -replace '^app-', '') -replace "-${flavorChoice}", '') -replace '-release\.apk$', ''
+            $abi = $abi.Trim('-')
+            $destApk = Join-Path $ExportDir "Quest_${flavorChoice}_${buildType}_${abi}_${iterSuffix}.apk"
             $apkSizeMB = [math]::Round($apk.Length / 1MB, 2)
             Copy-Item -Path $apk.FullName -Destination $destApk -Force
             Write-Host "Copied to: $destApk ($apkSizeMB MB)" -ForegroundColor Green
         }
     } else {
-        $destFile = Join-Path $ExportDir "Quest_${buildType}_${iterSuffix}.$ext"
+        $destFile = Join-Path $ExportDir "Quest_${flavorChoice}_${buildType}_${iterSuffix}.$ext"
         Copy-Item -Path $artifactPath -Destination $destFile -Force
         Write-Host "Copied to: $destFile" -ForegroundColor Green
     }
@@ -288,7 +309,10 @@ if ($shouldInstall) {
     if ($targetChoice -eq "4") {
         $deviceAbi = (adb -s $selectedDevice shell getprop ro.product.cpu.abi 2>$null).Trim()
         if (-not [string]::IsNullOrWhiteSpace($deviceAbi)) {
-            $matchedApk = Join-Path (Split-Path -Path $artifactPath -Parent) "app-$deviceAbi-release.apk"
+            $matchedApk = Join-Path (Split-Path -Path $artifactPath -Parent) "app-$deviceAbi-${flavorChoice}-release.apk"
+            if (-not (Test-Path $matchedApk)) {
+                $matchedApk = Join-Path (Split-Path -Path $artifactPath -Parent) "app-${flavorChoice}-$deviceAbi-release.apk"
+            }
             if (Test-Path $matchedApk) {
                 $installApkPath = $matchedApk
                 Write-Host "Matched device ABI '$deviceAbi' -> $installApkPath" -ForegroundColor Cyan

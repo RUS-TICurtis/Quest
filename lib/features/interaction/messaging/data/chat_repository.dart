@@ -16,6 +16,7 @@ import 'package:quest/core/media/providers/cloudinary_service.dart';
 import 'package:quest/core/network/network_info.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/storage/local_database_service.dart';
+import 'package:quest/core/storage/models/cached_member_profile.dart';
 import 'package:quest/core/storage/models/local_chat_room.dart';
 import 'package:quest/core/storage/models/local_chat_message.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
@@ -34,6 +35,7 @@ part 'repository/chat_message_actions_part.dart';
 part 'repository/chat_room_session_part.dart';
 part 'repository/chat_scheduled_cortex_part.dart';
 part 'repository/chat_send_part.dart';
+part 'repository/chat_default_rooms_part.dart';
 
 abstract class _ChatRepoBase implements ChatRepository {
   final SupabaseClient _supabase;
@@ -309,58 +311,7 @@ abstract class _ChatRepoBase implements ChatRepository {
   }
 
   List<ChatThread> _buildThreadsFromLocal(String userId) {
-    // Ensure AI Coach is seeded if missing
-    if (!_localDb.containsChatRoom('ai_coach')) {
-      final now = DateTime.now();
-      final welcomeTime = _formatMessageTime(now.toIso8601String());
-      _localDb.putChatRoom(LocalChatRoom(
-          roomId: 'ai_coach',
-          name: 'Cortex - AI Guide',
-          lastMessageText: 'I am Cortex, your personal guide and coach.',
-          lastMessageTime: welcomeTime,
-          unreadCount: 0,
-          isAiCoach: true,
-        ),
-      );
-      _localDb.putChatMessage(LocalChatMessage(
-          messageId: 'cortex_welcome',
-          roomId: 'ai_coach',
-          text: 'Greetings, Explorer. I am Cortex—your personal guide and high-performance coach within Quest. Whether you need strategy for conquering habits, designing your daily routine, analyzing challenges, or unlocking momentum, I am with you.',
-          senderId: 'cortex',
-          createdAt: now.toIso8601String(),
-          type: 'text',
-          isPending: false,
-        ),
-      );
-    }
-
-    if (!_localDb.containsChatRoom('saved_messages')) {
-      final now = DateTime.now();
-      final savedTime = _formatMessageTime(now.toIso8601String());
-      _localDb.putChatRoom(
-        LocalChatRoom(
-          roomId: 'saved_messages',
-          name: 'Saved Messages',
-          lastMessageText: 'Save notes, links, voice memos & drafts here',
-          lastMessageTime: savedTime,
-          unreadCount: 0,
-          isAiCoach: false,
-          roomType: 'saved',
-        ),
-      );
-      _localDb.putChatMessage(
-        LocalChatMessage(
-          messageId: 'saved_messages_welcome',
-          roomId: 'saved_messages',
-          text:
-              '📌 Welcome to Saved Messages! Text yourself notes, voice memos, links, or forward messages here anytime.',
-          senderId: userId,
-          createdAt: now.toIso8601String(),
-          type: 'text',
-          isPending: false,
-        ),
-      );
-    }
+    _ensureDefaultLocalRooms(userId);
 
     final threads = <ChatThread>[];
     final pinnedSet = _localStorage.getPinnedThreadIds();
@@ -483,14 +434,31 @@ abstract class _ChatRepoBase implements ChatRepository {
         final resolvedMediaUrl = (m.mediaUrl != null && m.mediaUrl!.isNotEmpty)
             ? m.mediaUrl
             : m.localMediaPath;
+        final rawSenderId = m.senderId.trim();
+        final messageIsMe = rawSenderId == userId || rawSenderId == 'me';
+        String? resolvedSenderName;
+        if (!messageIsMe && rawSenderId.isNotEmpty) {
+          final senderProfile = _localDb.getCachedProfile(rawSenderId);
+          if (senderProfile != null) {
+            final profileName = senderProfile.name.trim();
+            final profileUsername = senderProfile.username?.trim() ?? '';
+            if (profileName.isNotEmpty) {
+              resolvedSenderName = profileName;
+            } else if (profileUsername.isNotEmpty) {
+              resolvedSenderName = profileUsername;
+            }
+          }
+        }
 
         return ChatMessage(
           id: m.messageId,
           clientId: m.clientId,
           text: m.text,
-          isMe: m.senderId == userId || m.senderId == 'me',
+          isMe: messageIsMe,
           time: _formatMessageTime(m.createdAt),
           sentAt: sentAt,
+          senderId: rawSenderId.isEmpty ? null : rawSenderId,
+          senderName: resolvedSenderName,
           type: MessageType.values.firstWhere(
             (e) => e.toString().split('.').last == m.type,
             orElse: () => MessageType.text,
@@ -512,8 +480,7 @@ abstract class _ChatRepoBase implements ChatRepository {
         );
       }).toList();
 
-      final isPinned = pinnedSet.contains(localRoom.roomId) ||
-          localRoom.roomId == 'saved_messages';
+      final isPinned = pinnedSet.contains(localRoom.roomId);
       final isMuted = mutedSet.contains(localRoom.roomId);
       final isMarkedUnread = unreadSet.contains(localRoom.roomId);
 

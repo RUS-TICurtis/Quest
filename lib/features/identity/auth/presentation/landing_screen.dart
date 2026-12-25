@@ -3,6 +3,7 @@ import 'package:quest/core/theme/app_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quest/core/widgets/quest_brand_mark.dart';
 import 'package:quest/core/widgets/quest_button.dart';
 
 class LandingScreen extends StatefulWidget {
@@ -25,9 +26,10 @@ class _LandingScreenState extends State<LandingScreen>
       duration: const Duration(seconds: 4),
     )..repeat(reverse: true);
 
-    _animation = Tween<double>(begin: -10.0, end: 10.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
+    _animation = Tween<double>(
+      begin: -10.0,
+      end: 10.0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
   }
 
   @override
@@ -49,7 +51,8 @@ class _LandingScreenState extends State<LandingScreen>
               return Stack(
                 children: [
                   Positioned(
-                    top: MediaQuery.of(context).size.height * 0.1 +
+                    top:
+                        MediaQuery.of(context).size.height * 0.1 +
                         _animation.value,
                     left: -100 - (_animation.value / 2),
                     child: Container(
@@ -62,7 +65,8 @@ class _LandingScreenState extends State<LandingScreen>
                     ),
                   ),
                   Positioned(
-                    bottom: MediaQuery.of(context).size.height * 0.1 -
+                    bottom:
+                        MediaQuery.of(context).size.height * 0.1 -
                         _animation.value,
                     right: -80 + (_animation.value / 2),
                     child: Container(
@@ -88,24 +92,11 @@ class _LandingScreenState extends State<LandingScreen>
                   // Logo
                   Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.questBlue,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.questBlue.withValues(alpha: 0.4),
-                              blurRadius: 12,
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          LucideIcons.userPlus,
-                          color: AppColors.textPrimary,
-                          size: 20,
-                        ),
+                      const QuestBrandMark(
+                        size: 36,
+                        borderRadius: 10,
+                        padding: 4,
+                        glow: true,
                       ),
                       const SizedBox(width: 10),
                       const Text(

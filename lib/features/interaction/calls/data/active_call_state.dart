@@ -9,10 +9,14 @@ class ActiveCallState {
   final String? remoteParticipantId;
   final bool isConnecting;
   final bool isConnected;
+  final bool isReconnecting;
+  final bool isPeerReconnecting;
+  final ConnectionQuality connectionQuality;
   final bool isMuted;
   final bool isSpeakerOn;
   final bool isLocalVideoEnabled;
   final bool isRemoteVideoEnabled;
+  final bool isScreenSharing;
   final String? errorMessage;
   final List<String> emojiFingerprint;
   final bool isE2eVerified;
@@ -30,10 +34,14 @@ class ActiveCallState {
     this.remoteParticipantId,
     this.isConnecting = false,
     this.isConnected = false,
+    this.isReconnecting = false,
+    this.isPeerReconnecting = false,
+    this.connectionQuality = ConnectionQuality.unknown,
     this.isMuted = false,
     this.isSpeakerOn = true,
     this.isLocalVideoEnabled = false,
     this.isRemoteVideoEnabled = false,
+    this.isScreenSharing = false,
     this.errorMessage,
     this.emojiFingerprint = const [],
     this.isE2eVerified = false,
@@ -55,10 +63,14 @@ class ActiveCallState {
     bool clearRemoteParticipantId = false,
     bool? isConnecting,
     bool? isConnected,
+    bool? isReconnecting,
+    bool? isPeerReconnecting,
+    ConnectionQuality? connectionQuality,
     bool? isMuted,
     bool? isSpeakerOn,
     bool? isLocalVideoEnabled,
     bool? isRemoteVideoEnabled,
+    bool? isScreenSharing,
     String? errorMessage,
     bool clearError = false,
     List<String>? emojiFingerprint,
@@ -82,10 +94,14 @@ class ActiveCallState {
           : (remoteParticipantId ?? this.remoteParticipantId),
       isConnecting: isConnecting ?? this.isConnecting,
       isConnected: isConnected ?? this.isConnected,
+      isReconnecting: isReconnecting ?? this.isReconnecting,
+      isPeerReconnecting: isPeerReconnecting ?? this.isPeerReconnecting,
+      connectionQuality: connectionQuality ?? this.connectionQuality,
       isMuted: isMuted ?? this.isMuted,
       isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
       isLocalVideoEnabled: isLocalVideoEnabled ?? this.isLocalVideoEnabled,
       isRemoteVideoEnabled: isRemoteVideoEnabled ?? this.isRemoteVideoEnabled,
+      isScreenSharing: isScreenSharing ?? this.isScreenSharing,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       emojiFingerprint: emojiFingerprint ?? this.emojiFingerprint,
       isE2eVerified: isE2eVerified ?? this.isE2eVerified,

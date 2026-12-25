@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quest/core/media/overlays/media_overlay_item.dart';
@@ -197,16 +198,34 @@ class _DraggableMediaOverlayState extends State<DraggableMediaOverlay> {
               ),
             );
           },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            onDoubleTap: widget.onDoubleTap,
-            onScaleStart: _onScaleStart,
-            onScaleUpdate: _onScaleUpdate,
-            onScaleEnd: _onScaleEnd,
-            child: MediaOverlayContent(
-              item: item,
-              maxWidth: isClassicBar ? w : w * 0.84,
+          child: Listener(
+            onPointerSignal: (event) {
+              if (event is! PointerScrollEvent || isClassicBar) return;
+              final current = _liveItem.value;
+              final isShift = HardwareKeyboard.instance.isShiftPressed;
+              final delta = event.scrollDelta.dy;
+              final updated = isShift
+                  ? current.copyWith(
+                      rotation: current.rotation + (delta > 0 ? 0.08 : -0.08),
+                    )
+                  : current.copyWith(
+                      scale: (current.scale * (delta > 0 ? 0.92 : 1.08))
+                          .clamp(0.4, 4.0),
+                    );
+              _liveItem.value = updated;
+              widget.onChanged(updated);
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              onDoubleTap: widget.onDoubleTap,
+              onScaleStart: _onScaleStart,
+              onScaleUpdate: _onScaleUpdate,
+              onScaleEnd: _onScaleEnd,
+              child: MediaOverlayContent(
+                item: item,
+                maxWidth: isClassicBar ? w : w * 0.84,
+              ),
             ),
           ),
         );

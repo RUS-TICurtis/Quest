@@ -5,28 +5,42 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:quest/core/env/env.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/presentation/widgets/story_viewer_modal_v2.dart';
+import 'package:quest/features/society/events/data/events_provider.dart';
 import 'package:quest/features/world/radar/data/beacon_model.dart';
+import 'package:quest/features/world/radar/data/quest_place.dart';
 import 'package:quest/features/world/radar/data/radar_location_service.dart';
 import 'package:quest/features/world/radar/data/radar_map_models.dart';
 import 'package:quest/features/world/radar/data/radar_provider.dart';
 import 'package:quest/features/world/radar/data/radar_repository.dart';
 import 'package:quest/features/world/radar/presentation/widgets/drop_beacon_sheet.dart';
-import 'package:quest/features/world/radar/presentation/widgets/radar_avatar_marker.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_bottom_sheet.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_cached_tile_provider.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_floating_pill_button.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_friend_huddle_cluster.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_heatmap_layer.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_layer_filter_bar.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_map_markers_builder.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_place_preview_sheet.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_privacy_sheet.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_tile_config.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class RadarScreen extends ConsumerStatefulWidget {
-  const RadarScreen({super.key});
+  final VoidCallback? onBack;
+
+  const RadarScreen({super.key, this.onBack});
 
   @override
   ConsumerState<RadarScreen> createState() => _RadarScreenState();
@@ -36,15 +50,21 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
   final MapController _mapController = MapController();
   final RadarTileFallbackController _tileFallback =
       RadarTileFallbackController();
+  final RadarCachedTileProvider _cachedTileProvider = RadarCachedTileProvider();
   Timer? _viewportDebounce;
+  Timer? _beaconSweepTimer;
+  StreamSubscription<Position>? _positionSub;
 
   LatLng _myPosition = const LatLng(5.6037, -0.1870); // Default Accra fallback
   bool _hasGpsFix = false;
+  bool _showHeatmap = true;
+  RadarMapLayerFilter _layerFilter = RadarMapLayerFilter.all;
   List<RadarMapUser> _viewportUsers = const [];
 
   late RadarVisibilityMode _visibilityMode;
   DateTime? _ghostUntil;
   late bool _isFuzzy;
+  late int _proximityKm;
   late String _statusEmoji;
   late String _statusText;
 
@@ -62,8 +82,15 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
       _ghostUntil = null;
     }
     _isFuzzy = prefs.radarFuzzyLocation;
+    _proximityKm = prefs.radarProximityKm;
     _statusEmoji = prefs.radarStatusEmoji;
     _statusText = prefs.radarStatusText;
+
+    _beaconSweepTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!mounted) return;
+      ref.read(radarProvider.notifier).pruneExpiredBeacons();
+      setState(() {});
+    });
 
     Future.microtask(_initLocationAndViewport);
   }
@@ -71,12 +98,50 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
   @override
   void dispose() {
     _viewportDebounce?.cancel();
+    _beaconSweepTimer?.cancel();
+    _positionSub?.cancel();
     _tileFallback.dispose();
     _mapController.dispose();
     super.dispose();
   }
 
-  Future<void> _initLocationAndViewport() async {
+  void _startLivePositionStream() {
+    if (_positionSub != null) return;
+    _positionSub = ref
+        .read(radarLocationServiceProvider)
+        .watchForegroundPosition(distanceFilterMeters: 35)
+        .listen((pos) {
+      if (!mounted) return;
+      final fuzzed = RadarLocationService.fuzzCoordinates(
+        pos.latitude,
+        pos.longitude,
+        isFuzzy: _isFuzzy,
+        jitterSeed: Supabase.instance.client.auth.currentUser?.id,
+      );
+      setState(() {
+        _myPosition = fuzzed;
+        _hasGpsFix = true;
+      });
+      unawaited(
+        ref.read(radarRepositoryProvider).upsertUserLocation(
+              lat: fuzzed.latitude,
+              lng: fuzzed.longitude,
+              accuracyMeters: pos.accuracy,
+              heading: pos.heading,
+              speedMps: pos.speed,
+              visibilityMode: _visibilityMode,
+              ghostUntil: _ghostUntil,
+              isFuzzy: _isFuzzy,
+              statusEmoji: _statusEmoji,
+              statusText: _statusText,
+            ),
+      );
+    }, onError: (_) {});
+  }
+
+  Future<void> _initLocationAndViewport({
+    bool showUnavailablePrompt = false,
+  }) async {
     final pos = await ref
         .read(radarLocationServiceProvider)
         .getCurrentForegroundPosition();
@@ -85,12 +150,14 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
         pos.latitude,
         pos.longitude,
         isFuzzy: _isFuzzy,
+        jitterSeed: Supabase.instance.client.auth.currentUser?.id,
       );
       setState(() {
         _myPosition = fuzzed;
         _hasGpsFix = true;
       });
       _mapController.move(fuzzed, 14.2);
+      _startLivePositionStream();
 
       await ref.read(radarRepositoryProvider).upsertUserLocation(
             lat: fuzzed.latitude,
@@ -104,6 +171,35 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
             statusEmoji: _statusEmoji,
             statusText: _statusText,
           );
+    } else if (mounted && showUnavailablePrompt) {
+      if (DesktopPermissionHelper.isDesktop) {
+        await DesktopPermissionHelper.showPermissionDialog(
+          context,
+          type: DesktopPermissionType.location,
+          title: 'Enable Location',
+          message:
+              'Turn on system Location Services to center Radar on your area.',
+        );
+      } else {
+        final locService = ref.read(radarLocationServiceProvider);
+        final deniedForever = await locService.isLocationPermanentlyDenied();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              deniedForever
+                  ? 'Location access is off in Settings.'
+                  : 'Enable location services to locate yourself.',
+            ),
+            action: deniedForever
+                ? SnackBarAction(
+                    label: 'Settings',
+                    onPressed: locService.openLocationSettings,
+                  )
+                : null,
+          ),
+        );
+      }
     }
     _fetchCurrentViewport();
   }
@@ -138,6 +234,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
     required RadarVisibilityMode mode,
     DateTime? ghostUntil,
     required bool isFuzzy,
+    required int proximityKm,
     required String statusEmoji,
     required String statusText,
   }) async {
@@ -145,6 +242,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
     await prefs.setRadarVisibilityMode(mode.dbValue);
     await prefs.setRadarGhostUntilMs(ghostUntil?.millisecondsSinceEpoch);
     await prefs.setRadarFuzzyLocation(isFuzzy);
+    await prefs.setRadarProximityKm(proximityKm);
     await prefs.setRadarStatusEmoji(statusEmoji);
     await prefs.setRadarStatusText(statusText);
 
@@ -152,6 +250,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
       _visibilityMode = mode;
       _ghostUntil = ghostUntil;
       _isFuzzy = isFuzzy;
+      _proximityKm = proximityKm;
       _statusEmoji = statusEmoji;
       _statusText = statusText;
     });
@@ -165,6 +264,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
       notifier: ref.read(radarProvider.notifier),
       currentHub: currentHub,
       isMember: isMember,
+      currentLocation: _hasGpsFix ? _myPosition : null,
       onPromptSignIn: () => context.push('/login'),
     );
   }
@@ -178,55 +278,102 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
     final currentHub = radarState?.currentSelectedHub;
     final isCheckedIn =
         currentHub != null && (radarState?.isUserCheckedIn(currentHub.id) ?? false);
-    final beacons = radarState?.activeBeacons ?? const <BeaconModel>[];
+    final beacons = (radarState?.activeBeacons ?? const <BeaconModel>[])
+        .where((b) => !b.isExpired)
+        .toList();
+    final eventsWithCoords =
+        (ref.watch(eventsProvider).value?.events ?? const <Event>[])
+            .where((e) => e.hasCoordinates)
+            .toList();
+    final hubsWithCoords = (radarState?.hubs ?? const <HubLocation>[])
+        .where((h) => h.hasCoordinates)
+        .toList();
 
-    final markers = <Marker>[
-      // Self marker
-      Marker(
-        point: _myPosition,
-        width: 56,
-        height: 62,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(2.5),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.background,
-                border: Border.all(
-                  color: _visibilityMode == RadarVisibilityMode.ghost
-                      ? colors.textMuted
-                      : colors.questBlue,
-                  width: 2.5,
-                ),
-              ),
-              child: AppAvatar(
-                name: currentUser?.name ?? 'You',
-                avatarUrl: currentUser?.avatarUrl,
-                radius: 17,
-              ),
+    final focusTarget = ref.watch(radarFocusProvider);
+    if (focusTarget != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(radarFocusProvider.notifier).clear();
+        _mapController.move(focusTarget.point, 15.5);
+        RadarPlacePreviewSheet.show(
+          context,
+          place: focusTarget,
+          myPosition: _hasGpsFix ? _myPosition : null,
+          primaryActionLabel: focusTarget.type == QuestPlaceType.event &&
+                  focusTarget.entityId != null
+              ? 'Open Event'
+              : null,
+          onPrimaryAction: focusTarget.type == QuestPlaceType.event &&
+                  focusTarget.entityId != null
+              ? () => context.push('/events/${focusTarget.entityId}')
+              : null,
+        );
+      });
+    }
+
+    final filteredUsers = (_hasGpsFix && _proximityKm > 0)
+        ? (_viewportUsers
+            .where(
+              (u) =>
+                  RadarLocationService.distanceMeters(_myPosition, u.position) <=
+                  _proximityKm * 1000.0,
+            )
+            .toList()
+          ..sort(
+            (a, b) => RadarLocationService.distanceMeters(
+              _myPosition,
+              a.position,
+            ).compareTo(
+              RadarLocationService.distanceMeters(_myPosition, b.position),
             ),
-          ],
-        ),
-      ),
-      // Nearby explorers
-      for (final u in _viewportUsers)
-        Marker(
-          point: u.position,
-          width: 64,
-          height: 76,
-          child: RadarAvatarMarker(
-            user: u,
-            onTap: () {
-              HapticFeedback.lightImpact();
-              if (u.userId.isNotEmpty) {
-                context.push('/profile/${u.userId}');
-              }
-            },
-          ),
-        ),
+          ))
+        : _viewportUsers;
+
+    final selfUser = RadarMapUser(
+      userId: Supabase.instance.client.auth.currentUser?.id ?? 'u_me',
+      name: currentUser?.name ?? 'You',
+      avatarUrl: currentUser?.avatarUrl,
+      position: _myPosition,
+      updatedAt: DateTime.now(),
+      statusEmoji: _statusEmoji.isNotEmpty ? _statusEmoji : null,
+      statusText: _statusText.isNotEmpty ? _statusText : null,
+    );
+
+    final heatPoints = <RadarHeatPoint>[
+      if (filteredUsers.isNotEmpty)
+        for (final u in filteredUsers.take(12))
+          RadarHeatPoint(point: u.position, intensity: u.isLiveNow ? 0.85 : 0.55),
+      if (_hasGpsFix && beacons.isNotEmpty)
+        RadarHeatPoint(point: _myPosition, intensity: 0.75, label: currentHub?.name),
     ];
+
+    final markers = buildRadarMapMarkers(
+      context: context,
+      mapController: _mapController,
+      layerFilter: _layerFilter,
+      hasGpsFix: _hasGpsFix,
+      myPosition: _myPosition,
+      selfUser: selfUser,
+      visibilityMode: _visibilityMode,
+      onTapSelf: () => RadarPrivacySheet.show(
+        context,
+        initialMode: _visibilityMode,
+        initialGhostUntil: _ghostUntil,
+        initialFuzzy: _isFuzzy,
+        initialProximityKm: _proximityKm,
+        initialEmoji: _statusEmoji,
+        initialStatusText: _statusText,
+        onSave: _savePrivacy,
+      ),
+      filteredUsers: filteredUsers,
+      eventsWithCoords: eventsWithCoords,
+      hubsWithCoords: hubsWithCoords,
+      beacons: beacons,
+      radarNotifier: radarNotifier,
+    );
+
+    final tileUserAgent =
+        Env.isDev ? 'com.quest.quest.dev' : 'com.quest.quest';
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -251,7 +398,8 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                       TileLayer(
                         key: ValueKey('radar_tile_${source.name}'),
                         urlTemplate: source.urlTemplate,
-                        userAgentPackageName: 'com.quest.quest',
+                        tileProvider: _cachedTileProvider,
+                        userAgentPackageName: tileUserAgent,
                         tileBuilder: source.applyDarkMatrix
                             ? questRadarDarkTileBuilder
                             : null,
@@ -263,36 +411,58 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                         TileLayer(
                           key: ValueKey('radar_labels_${source.name}'),
                           urlTemplate: source.labelOverlayUrl!,
-                          userAgentPackageName: 'com.quest.quest',
+                          tileProvider: _cachedTileProvider,
+                          userAgentPackageName: tileUserAgent,
                         ),
                     ],
                   );
                 },
               ),
+              if (_hasGpsFix && _proximityKm > 0)
+                CircleLayer(
+                  circles: [
+                    CircleMarker(
+                      point: _myPosition,
+                      radius: _proximityKm * 1000.0,
+                      useRadiusInMeter: true,
+                      color: colors.questBlue.withValues(alpha: 0.06),
+                      borderColor: colors.questBlue.withValues(alpha: 0.32),
+                      borderStrokeWidth: 1.5,
+                    ),
+                  ],
+                ),
+              if (_showHeatmap)
+                RadarHeatmapLayer(
+                  points: heatPoints,
+                  onTapHotspot: (_) {
+                    final stories =
+                        ref.read(storiesProvider).value ?? const <StoryItem>[];
+                    if (stories.isNotEmpty) {
+                      HapticFeedback.lightImpact();
+                      StoryViewerModalV2.show(
+                        context,
+                        customStories: stories,
+                        initialIndex: 0,
+                      );
+                    }
+                  },
+                ),
               MarkerClusterLayerWidget(
                 options: MarkerClusterLayerOptions(
-                  maxClusterRadius: 48,
-                  size: const Size(44, 44),
+                  maxClusterRadius: 52,
+                  size: const Size(74, 54),
                   markers: markers,
                   builder: (context, cluster) {
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: colors.questBlue,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                        boxShadow: const [
-                          BoxShadow(blurRadius: 8, color: Colors.black54),
-                        ],
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '+${cluster.length}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
+                    final clusterPoints = cluster.map((m) => m.point).toSet();
+                    final matched = filteredUsers
+                        .where((u) => clusterPoints.contains(u.position))
+                        .take(3)
+                        .toList();
+                    return RadarFriendHuddleCluster(
+                      totalCount: cluster.length,
+                      previewUsers: matched.isNotEmpty
+                          ? matched
+                          : filteredUsers.take(3).toList(),
                     );
                   },
                 ),
@@ -301,23 +471,33 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
           ),
 
           // Floating Top Bar
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-              child: Row(
-                children: [
-                  _FloatingPillButton(
-                    icon: LucideIcons.arrowLeft,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go('/connect');
-                      }
-                    },
-                  ),
-                  const SizedBox(width: 8),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                child: Row(
+                  children: [
+                    if (widget.onBack != null ||
+                        Navigator.of(context).canPop() ||
+                        context.canPop()) ...[
+                      RadarFloatingPillButton(
+                        icon: LucideIcons.arrowLeft,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          if (widget.onBack != null) {
+                            widget.onBack!();
+                          } else if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else if (context.canPop()) {
+                            context.pop();
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                   Expanded(
                     child: GestureDetector(
                       onTap: () => RadarPrivacySheet.show(
@@ -325,6 +505,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                         initialMode: _visibilityMode,
                         initialGhostUntil: _ghostUntil,
                         initialFuzzy: _isFuzzy,
+                        initialProximityKm: _proximityKm,
                         initialEmoji: _statusEmoji,
                         initialStatusText: _statusText,
                         onSave: _savePrivacy,
@@ -375,26 +556,51 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _FloatingPillButton(
+                  RadarFloatingPillButton(
+                    icon: LucideIcons.flame,
+                    isActive: _showHeatmap,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _showHeatmap = !_showHeatmap);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  RadarFloatingPillButton(
                     icon: LucideIcons.locateFixed,
                     onTap: () {
                       HapticFeedback.lightImpact();
                       if (_hasGpsFix) {
                         _mapController.move(_myPosition, 14.5);
                       } else {
-                        _initLocationAndViewport();
+                        _initLocationAndViewport(showUnavailablePrompt: true);
                       }
                     },
                   ),
                 ],
               ),
             ),
+            ),
+          ),
+
+          // Map Layer Filter Bar
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 64,
+            left: 0,
+            right: 0,
+            child: RadarLayerFilterBar(
+              selected: _layerFilter,
+              peopleCount: filteredUsers.length,
+              eventsCount: eventsWithCoords.length,
+              sitesCount: hubsWithCoords.length,
+              beaconsCount: beacons.where((b) => b.hasCoordinates).length,
+              onSelected: (f) => setState(() => _layerFilter = f),
+            ),
           ),
 
           // Compact dynamic map attribution pill (OSM / Esri ToS)
           Positioned(
             right: 12,
-            top: MediaQuery.paddingOf(context).top + 62,
+            top: MediaQuery.paddingOf(context).top + 102,
             child: IgnorePointer(
               child: ListenableBuilder(
                 listenable: _tileFallback,
@@ -426,8 +632,9 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
             currentUserId:
                 Supabase.instance.client.auth.currentUser?.id ?? 'u_me',
             isMember: ref.watch(authProvider).accessLevel == AccessLevel.member,
-            nearbyUsers: _viewportUsers,
+            nearbyUsers: filteredUsers,
             beacons: beacons,
+            myPosition: _hasGpsFix ? _myPosition : null,
             onCheckInToggle: () {
               if (currentHub != null) {
                 radarNotifier.checkInToHub(currentHub.id);
@@ -446,30 +653,6 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
             onPromptSignIn: () => context.push('/login'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _FloatingPillButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _FloatingPillButton({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: colors.surface.withValues(alpha: 0.92),
-          shape: BoxShape.circle,
-          border: Border.all(color: colors.border),
-        ),
-        child: Icon(icon, color: colors.textPrimary, size: 19),
       ),
     );
   }

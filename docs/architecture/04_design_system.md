@@ -1,4 +1,4 @@
-_Last Modified: 2026-10-17_
+_Last Modified: 2026-12-24_
 
 # 4. Design System
 
@@ -41,11 +41,17 @@ Quest uses a centralized design system built entirely with Dart constants — no
 - Interaction (voiceNote, waveform, aiGuide, rsvp, storyRing)
 - Archetype resolver: `QuestIcons.forArchetype(String name)` returns the correct icon
 
-## Shared Widgets (`lib/shared/widgets/`)
+## Brand Assets (`assets/branding/`)
+
+- `quest_owl_transparent.webp` — primary owl mascot for splash, onboarding, and auth brand marks (wrapped by `QuestBrandMark`)
+- `google_g_logo.png` — official Google "G" mark used by `QuestGoogleButton` on sign-in/sign-up
+
+## Shared Widgets (`lib/core/widgets/`)
 
 | Widget | Description |
 |---|---|
-| `QuestButton` | Primary button with press-scale animation; supports `primary`, `secondary`, `xp`, `ghost` variants |
+| `QuestButton` | Primary button with press-scale animation; supports `primary`, `secondary`, `xp`, `ghost` variants and optional `icon` or custom `leading` widget |
+| `QuestBrandMark` | Quest owl mascot inside a brand-blue circular or rounded badge for app-owned branding surfaces |
 
 ## Design Rules
 1. Never hard-code colors — always use `AppColors.*` tokens

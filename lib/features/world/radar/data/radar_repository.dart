@@ -7,9 +7,10 @@ import 'radar_provider.dart';
 
 abstract class RadarRepository {
   Future<List<HubLocation>> getHubs();
+  Future<HubLocation> createMeetingSite(HubLocation site);
   Future<List<RadarMember>> getNearbyMembers();
   Future<List<BeaconModel>> getActiveBeacons({String? hubId});
-  Future<void> createBeacon(BeaconModel beacon);
+  Future<BeaconModel> createBeacon(BeaconModel beacon);
   Future<void> joinBeacon(String beaconId, String userId, String userAvatar);
   Future<void> upsertUserLocation({
     required double lat,
@@ -62,6 +63,28 @@ class SupabaseRadarRepository implements RadarRepository {
             'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800',
       ),
     ];
+  }
+
+  @override
+  Future<HubLocation> createMeetingSite(HubLocation site) async {
+    try {
+      final payload = Map<String, dynamic>.from(site.toJson());
+      if (site.id.startsWith('site_')) {
+        payload.remove('id');
+      }
+      payload['created_by'] = _supabase.auth.currentUser?.id;
+      final inserted = await _supabase
+          .from('radar_nodes')
+          .insert(payload)
+          .select()
+          .maybeSingle();
+      if (inserted != null) {
+        return HubLocation.fromJson(inserted);
+      }
+    } catch (e) {
+      debugPrint('[SupabaseRadarRepository] createMeetingSite notice: $e');
+    }
+    return site;
   }
 
   @override
@@ -154,17 +177,26 @@ class SupabaseRadarRepository implements RadarRepository {
   }
 
   @override
-  Future<void> createBeacon(BeaconModel beacon) async {
-    _localBeacons.insert(0, beacon);
+  Future<BeaconModel> createBeacon(BeaconModel beacon) async {
+    BeaconModel saved = beacon;
     try {
       final payload = Map<String, dynamic>.from(beacon.toJson());
       if (beacon.id.startsWith('beacon_')) {
         payload.remove('id');
       }
-      await _supabase.from('beacons').insert(payload);
-    } catch (_) {
-      // Graceful local offline fallback
+      final inserted = await _supabase
+          .from('beacons')
+          .insert(payload)
+          .select()
+          .maybeSingle();
+      if (inserted != null) {
+        saved = BeaconModel.fromJson(inserted);
+      }
+    } catch (e) {
+      debugPrint('[SupabaseRadarRepository] createBeacon offline fallback: $e');
     }
+    _localBeacons.insert(0, saved);
+    return saved;
   }
 
   @override

@@ -5,7 +5,7 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
-import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/formatted_message_text.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/expandable_message_text.dart';
 
 class TextMessageBubble extends StatelessWidget {
   final String messageId;
@@ -17,6 +17,8 @@ class TextMessageBubble extends StatelessWidget {
   final String? senderName;
   final Color? senderColor;
   final ReplyData? replyTo;
+  final Widget? quotedCard;
+  final bool isLargeEmojiReply;
   final List<BubbleReaction> reactions;
   final String? searchQuery;
   final ChatLinkPreviewData? linkPreview;
@@ -38,6 +40,8 @@ class TextMessageBubble extends StatelessWidget {
     this.senderName,
     this.senderColor,
     this.replyTo,
+    this.quotedCard,
+    this.isLargeEmojiReply = false,
     this.reactions = const [],
     this.searchQuery,
     this.linkPreview,
@@ -77,7 +81,12 @@ class TextMessageBubble extends StatelessWidget {
                   ),
                 ),
               ),
-            if (replyTo != null)
+            if (quotedCard != null)
+              Padding(
+                padding: EdgeInsets.only(bottom: text.isNotEmpty ? 6 : 2),
+                child: quotedCard!,
+              )
+            else if (replyTo != null)
               Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -114,12 +123,21 @@ class TextMessageBubble extends StatelessWidget {
                   ],
                 ),
               ),
-            _ExpandableMessageText(
-              text: text,
-              isMeSender: isMeSender,
-              searchQuery: searchQuery,
-            ),
-            if (linkPreview != null)
+            if (text.isNotEmpty)
+              isLargeEmojiReply
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Text(
+                        text,
+                        style: const TextStyle(fontSize: 34, height: 1.1),
+                      ),
+                    )
+                  : ExpandableMessageText(
+                      text: text,
+                      isMeSender: isMeSender,
+                      searchQuery: searchQuery,
+                    ),
+            if (quotedCard == null && linkPreview != null)
               Container(
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.all(8),
@@ -138,7 +156,12 @@ class TextMessageBubble extends StatelessWidget {
                     if (linkPreview!.desc != null)
                       Text(
                         linkPreview!.desc!,
-                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isMeSender
+                              ? Colors.white70
+                              : context.colors.textMuted,
+                        ),
                       ),
                   ],
                 ),
@@ -209,27 +232,54 @@ class ImageMessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Hero(
-              tag: 'media_$messageId',
-              child: CachedNetworkImage(
-                memCacheWidth: 480,
-                imageUrl: imageUrl,
-                width: 240,
-                height: 180,
-                fit: BoxFit.cover,
-                placeholder: (context, url) => Container(
-                  width: 240,
-                  height: 180,
-                  color: Colors.black12,
-                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            Stack(
+              children: [
+                Hero(
+                  tag: 'media_$messageId',
+                  child: CachedNetworkImage(
+                    memCacheWidth: 480,
+                    imageUrl: imageUrl,
+                    width: 240,
+                    height: 180,
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Container(
+                      width: 240,
+                      height: 180,
+                      color: Colors.black12,
+                      child: const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                    errorWidget: (context, url, err) => Container(
+                      width: 240,
+                      height: 180,
+                      color: Colors.black12,
+                      child: const Icon(LucideIcons.imageOff, size: 40),
+                    ),
+                  ),
                 ),
-                errorWidget: (context, url, err) => Container(
-                  width: 240,
-                  height: 180,
-                  color: Colors.black12,
-                  child: const Icon(LucideIcons.imageOff, size: 40),
-                ),
-              ),
+                if (onLongPress != null)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: GestureDetector(
+                      onTap: onLongPress,
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          LucideIcons.ellipsisVertical,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             if (caption != null && caption!.isNotEmpty)
               Padding(
@@ -272,6 +322,7 @@ class FileMessageBubble extends StatelessWidget {
   final List<BubbleReaction> reactions;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onMoreTap;
 
   const FileMessageBubble({
     super.key,
@@ -286,7 +337,38 @@ class FileMessageBubble extends StatelessWidget {
     this.reactions = const [],
     this.onTap,
     this.onLongPress,
+    this.onMoreTap,
   });
+
+  IconData _iconForFile(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif') ||
+        lower.endsWith('.heic')) {
+      return LucideIcons.image;
+    }
+    if (lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mkv')) {
+      return LucideIcons.video;
+    }
+    if (lower.endsWith('.pdf') ||
+        lower.endsWith('.doc') ||
+        lower.endsWith('.docx') ||
+        lower.endsWith('.txt')) {
+      return LucideIcons.fileText;
+    }
+    if (lower.endsWith('.zip') ||
+        lower.endsWith('.rar') ||
+        lower.endsWith('.7z')) {
+      return LucideIcons.fileArchive;
+    }
+    return LucideIcons.file;
+  }
 
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
@@ -310,10 +392,16 @@ class FileMessageBubble extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.white24,
+                color: isMeSender
+                    ? Colors.white24
+                    : context.colors.questBlue.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(LucideIcons.file, color: Colors.white),
+              child: Icon(
+                _iconForFile(fileName),
+                color: isMeSender ? Colors.white : context.colors.questBlue,
+                size: 20,
+              ),
             ),
             const SizedBox(width: 10),
             Flexible(
@@ -339,12 +427,28 @@ class FileMessageBubble extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             BubbleMetaRow(
               time: time,
               isMe: isMeSender,
               status: status,
             ),
+            if (onMoreTap != null || onLongPress != null) ...[
+              const SizedBox(width: 2),
+              GestureDetector(
+                onTap: onMoreTap ?? onLongPress,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    LucideIcons.ellipsisVertical,
+                    size: 16,
+                    color:
+                        isMeSender ? Colors.white70 : context.colors.textMuted,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -388,7 +492,11 @@ class PollMessageBubble extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(LucideIcons.barChart2, size: 18, color: Colors.white70),
+                Icon(
+                  LucideIcons.barChart2,
+                  size: 18,
+                  color: isMeSender ? Colors.white70 : context.colors.textMuted,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'Poll',
@@ -420,7 +528,11 @@ class PollMessageBubble extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white24),
+                      border: Border.all(
+                        color: isMeSender
+                            ? Colors.white24
+                            : context.colors.border,
+                      ),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Column(
@@ -441,6 +553,9 @@ class PollMessageBubble extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 11,
                                 color: isMeSender ? Colors.white70 : context.colors.textMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ],
@@ -448,7 +563,9 @@ class PollMessageBubble extends StatelessWidget {
                         const SizedBox(height: 4),
                         LinearProgressIndicator(
                           value: pct,
-                          backgroundColor: Colors.white12,
+                          backgroundColor: isMeSender
+                              ? Colors.white12
+                              : context.colors.surface,
                           valueColor: AlwaysStoppedAnimation(
                             isMeSender ? Colors.white : context.colors.questBlue,
                           ),
@@ -473,70 +590,6 @@ class PollMessageBubble extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Truncates messages exceeding 300 words with a WhatsApp-style "Read more"
-/// / "Show less" toggle.
-class _ExpandableMessageText extends StatefulWidget {
-  final String text;
-  final bool isMeSender;
-  final String? searchQuery;
-
-  const _ExpandableMessageText({
-    required this.text,
-    required this.isMeSender,
-    this.searchQuery,
-  });
-
-  @override
-  State<_ExpandableMessageText> createState() => _ExpandableMessageTextState();
-}
-
-class _ExpandableMessageTextState extends State<_ExpandableMessageText> {
-  static const int _wordLimit = 150;
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final matches = RegExp(r'\S+').allMatches(widget.text).toList();
-    if (matches.length <= _wordLimit) {
-      return FormattedMessageText(
-        text: widget.text,
-        isMeSender: widget.isMeSender,
-        searchQuery: widget.searchQuery,
-      );
-    }
-
-    final displayText = _expanded
-        ? widget.text
-        : '${widget.text.substring(0, matches[_wordLimit - 1].end)}…';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        FormattedMessageText(
-          text: displayText,
-          isMeSender: widget.isMeSender,
-          searchQuery: widget.searchQuery,
-        ),
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: () => setState(() => _expanded = !_expanded),
-          child: Text(
-            _expanded ? 'Show less' : 'Read more',
-            style: TextStyle(
-              color: widget.isMeSender
-                  ? Colors.white
-                  : context.colors.questBlue,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

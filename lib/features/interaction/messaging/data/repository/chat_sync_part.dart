@@ -38,8 +38,10 @@ mixin _ChatSyncPart on _ChatRepoBase {
     String? otherUserId;
     int? memberCount;
     final isGroup = roomData['isGroup'] == true;
-    final String resolvedRoomType = (roomData['room_type'] as String?) ??
-        (isGroup ? 'group' : 'dm');
+    // Prioritize is_group from RPC over room_type, since legacy groups may have
+    // room_type='dm' from the 2026-12-02 audit remediation migration even when
+    // isGroup=true.
+    final String resolvedRoomType = isGroup ? 'group' : (roomData['room_type'] as String?) ?? 'dm';
     final isDm = resolvedRoomType == 'dm' && !isGroup;
 
     if (isDm) {
@@ -187,12 +189,139 @@ mixin _ChatSyncPart on _ChatRepoBase {
 
   @override
   Future<void> _syncThreads(String userId, {bool flushOutbox = true}) async {
-    final isOnline = await _networkInfo.isConnected;
-    if (!isOnline) {
-      return;
-    }
+    // Attempt remote sync directly so cold-boot connectivity_plus false-negatives
+    // never leave the chats list stuck with only local rooms (My Pocket / Cortex).
+    if (userId == 'me' || userId.isEmpty) return;
 
     try {
+      // Fastest path: single-round-trip bootstrap RPC (threads + unread/pin/mute/archive + last 20 messages)
+      try {
+        final bootstrap = await _supabase.rpc(
+          'get_chat_bootstrap',
+          params: {'p_messages_per_room': 20},
+        );
+        if (bootstrap is Map) {
+          final rawThreads = bootstrap['threads'];
+          final rawMessages = bootstrap['messages'];
+
+          if (rawThreads is List) {
+            for (final raw in rawThreads.whereType<Map>()) {
+              final map = Map<String, dynamic>.from(raw);
+              final roomId = map['room_id']?.toString();
+              if (roomId == null || roomId.isEmpty) continue;
+              final existing = _localDb.getChatRoom(roomId);
+              final isGroup = map['is_group'] == true;
+              final roomType =
+                  isGroup ? 'group' : (map['room_type'] as String?) ?? 'dm';
+              final isDm = roomType == 'dm' && !isGroup;
+
+              String resolvedName = (map['room_name'] as String?) ?? 'Chat';
+              String? resolvedHandle = map['handle'] as String?;
+              String? resolvedAvatar = map['avatar_url'] as String?;
+              final otherUserId = map['other_user_id']?.toString();
+
+              if (isDm) {
+                final pName = map['other_user_name'] as String?;
+                final pUser = map['other_user_username'] as String?;
+                final pAvatar = map['other_user_avatar_url'] as String?;
+                if (pName != null && pName.trim().isNotEmpty) {
+                  resolvedName = pName.trim();
+                } else if (pUser != null && pUser.trim().isNotEmpty) {
+                  resolvedName = pUser.trim();
+                }
+                if (pUser != null && pUser.trim().isNotEmpty) {
+                  resolvedHandle = pUser.trim();
+                }
+                if (pAvatar != null && pAvatar.trim().isNotEmpty) {
+                  resolvedAvatar = pAvatar.trim();
+                }
+                final peerReadRaw = map['peer_last_read_at'] as String?;
+                if (peerReadRaw != null) {
+                  final parsed = DateTime.tryParse(peerReadRaw);
+                  if (parsed != null) _peerLastReadByRoom[roomId] = parsed;
+                }
+              }
+
+              final isArchived = map['is_archived'] == true;
+              await _localStorage.setThreadArchived(roomId, isArchived);
+              if (map.containsKey('is_muted')) {
+                await _localStorage.setThreadMuted(
+                  roomId,
+                  map['is_muted'] == true,
+                );
+              }
+              if (map.containsKey('is_pinned')) {
+                await _localStorage.setThreadPinned(
+                  roomId,
+                  map['is_pinned'] == true,
+                );
+              }
+              final rawUnread = (map['unread_count'] as num?)?.toInt() ?? 0;
+
+              await _localDb.putChatRoom(
+                LocalChatRoom(
+                  roomId: roomId,
+                  name: resolvedName,
+                  lastMessageText: (map['last_message_text'] as String?) ?? '',
+                  lastMessageTime: (map['last_message_time'] as String?) ?? '',
+                  unreadCount: roomId == _activeRoomId ? 0 : rawUnread,
+                  isAiCoach: false,
+                  roomType: roomType,
+                  avatarUrl: resolvedAvatar,
+                  userHandle: resolvedHandle,
+                  otherUserId: otherUserId,
+                  memberCount: (map['member_count'] as num?)?.toInt(),
+                  isArchived: isArchived,
+                  draftText: existing?.draftText,
+                  currentUserRole: (map['current_user_role'] as String?) ??
+                      existing?.currentUserRole,
+                ),
+              );
+            }
+          }
+
+          if (rawMessages is List) {
+            for (final raw in rawMessages.whereType<Map>()) {
+              final m = Map<String, dynamic>.from(raw);
+              final serverId = m['id']?.toString();
+              final roomId = m['room_id']?.toString();
+              if (serverId == null || roomId == null) continue;
+              final meta = m['metadata'];
+              await _localDb.putChatMessage(
+                LocalChatMessage(
+                  messageId: serverId,
+                  roomId: roomId,
+                  text: (m['text'] as String?) ?? '',
+                  senderId: m['sender_id']?.toString() ?? '',
+                  createdAt: (m['created_at'] as String?) ??
+                      DateTime.now().toIso8601String(),
+                  type: (m['type'] as String?) ?? 'text',
+                  isPending: false,
+                  isFailed: false,
+                  mediaUrl: m['media_url'] as String?,
+                  fileName: m['file_name'] as String?,
+                  fileSize: (m['file_size'] as num?)?.toInt(),
+                  linkTitle: m['link_title'] as String?,
+                  linkSubtitle: m['link_subtitle'] as String?,
+                  linkTargetRoute: m['link_target_route'] as String?,
+                  metadataJson: meta is Map
+                      ? jsonEncode(meta)
+                      : (meta is String ? meta : null),
+                ),
+              );
+            }
+          }
+
+          _notifyLocalChange(userId);
+          if (flushOutbox) {
+            await _syncOutbox(userId);
+          }
+          return;
+        }
+      } catch (e) {
+        debugPrint('[ChatRepository] get_chat_bootstrap fallback: $e');
+      }
+
       // Fast path: single-query RPC (eliminates cold-boot N+1 storm)
       try {
         final rpcRows = await _supabase.rpc('get_user_chat_threads');
@@ -201,9 +330,11 @@ mixin _ChatSyncPart on _ChatRepoBase {
             final roomId = raw['room_id']?.toString();
             if (roomId == null || roomId.isEmpty) continue;
             final existing = _localDb.getChatRoom(roomId);
+            // Prioritize is_group from RPC over room_type, since legacy groups
+            // may have room_type='dm' from the 2026-12-02 audit remediation
+            // migration even when isGroup=true.
             final isGroup = raw['is_group'] == true;
-            final roomType =
-                (raw['room_type'] as String?) ?? (isGroup ? 'group' : 'dm');
+            final roomType = isGroup ? 'group' : (raw['room_type'] as String?) ?? 'dm';
             final isDm = roomType == 'dm' && !isGroup;
 
             String resolvedName = (raw['room_name'] as String?) ?? 'Chat';
@@ -261,7 +392,13 @@ mixin _ChatSyncPart on _ChatRepoBase {
                     (raw['current_user_role'] as String?) ?? existing?.currentUserRole,
               ),
             );
-            await _syncRecentMessagesForRoom(roomId);
+            // Isolate per-room sync errors so one bad room does not abort remaining rooms
+            try {
+              await _syncRecentMessagesForRoom(roomId);
+            } catch (e) {
+              debugPrint(
+                  '[ChatRepository] _syncRecentMessagesForRoom error for $roomId: $e');
+            }
           }
           if (flushOutbox) {
             await _syncOutbox(userId);
@@ -408,6 +545,7 @@ mixin _ChatSyncPart on _ChatRepoBase {
               m.isPending &&
               m.senderId == userId &&
               m.roomId != 'ai_coach' &&
+              m.roomId != 'pocket' &&
               m.roomId != 'saved_messages',
         )
         .toList();

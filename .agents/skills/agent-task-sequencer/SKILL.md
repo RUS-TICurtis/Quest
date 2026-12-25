@@ -80,7 +80,7 @@ Use these commands to activate, inspect, pause, resume, or remove the background
 
 | Action | Command |
 | :--- | :--- |
-| **Activate (create / update, every 15 min)** | `schtasks /Create /F /SC MINUTE /MO 15 /TN "QuestAgentQueue" /TR "pwsh.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"C:\Users\Curtis\Documents\_Github\Quest\.agents\scripts\wake_ide_queue.ps1\""` |
+| **Activate (create / update, every 15 min, IDE-only & windowless)** | `schtasks /Create /F /SC MINUTE /MO 15 /TN "QuestAgentQueue" /TR "wscript.exe //B //NoLogo \"C:\Users\Curtis\Documents\_Github\Quest\.agents\scripts\run_hidden.vbs\""` |
 | **Check status / next run** | `schtasks /Query /TN "QuestAgentQueue" /FO LIST` |
 | **Pause (disable without deleting)** | `schtasks /Change /TN "QuestAgentQueue" /DISABLE` |
 | **Resume (re-enable)** | `schtasks /Change /TN "QuestAgentQueue" /ENABLE` |

@@ -8,10 +8,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/quest_media_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
-import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/domain/waveform_normalizer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/voice_note_avatar_slot.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
@@ -28,6 +28,8 @@ class VoiceNoteBubble extends ConsumerStatefulWidget {
   final String? messageId;
   final bool isPlayed;
   final VoidCallback? onVoicePlayed;
+  final VoidCallback? onCancelSend;
+  final VoidCallback? onRetrySend;
 
   const VoiceNoteBubble({
     super.key,
@@ -43,6 +45,8 @@ class VoiceNoteBubble extends ConsumerStatefulWidget {
     this.messageId,
     this.isPlayed = false,
     this.onVoicePlayed,
+    this.onCancelSend,
+    this.onRetrySend,
   });
 
   @override
@@ -80,7 +84,15 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
     super.initState();
     _duration = Duration(seconds: widget.durationSeconds);
     _isPlayedLocal = widget.isPlayed;
-    _checkLocalCache();
+    final initialUrl = widget.mediaUrl;
+    if (initialUrl != null &&
+        initialUrl.isNotEmpty &&
+        !initialUrl.startsWith('http://') &&
+        !initialUrl.startsWith('https://')) {
+      _localPath = initialUrl;
+    } else {
+      _checkLocalCache();
+    }
   }
 
   @override
@@ -90,6 +102,19 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
       _isPlayedLocal = true;
     }
     if (oldWidget.mediaUrl != widget.mediaUrl) {
+      // Preserve the sender's local copy when mediaUrl swaps from local path ->
+      // uploaded remote URL so a just-sent voice note never flashes "Downloading...".
+      final local = _localPath;
+      final hasLocalCopy = local != null &&
+          local.isNotEmpty &&
+          !local.startsWith('http://') &&
+          !local.startsWith('https://') &&
+          (kIsWeb || File(local).existsSync());
+      if (hasLocalCopy && widget.isMe) {
+        _isDownloading = false;
+        _downloadFailed = false;
+        return;
+      }
       _disposePlayer();
       _localPath = null;
       _isDownloading = false;
@@ -287,93 +312,57 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
   @override
   Widget build(BuildContext context) {
     final fg = widget.isMe ? Colors.white : context.colors.textPrimary;
-    final accent = widget.isMe ? Colors.white : context.colors.questBlue;
     final isSending = widget.isMe && widget.status == MessageStatus.pending;
+    final isSendError = widget.isMe && widget.status == MessageStatus.error;
+    final hasLocal = _localPath != null && _localPath!.isNotEmpty;
+    final isBusyOverlay = isSending || _isDownloading;
+    final isRetryOverlay = isSendError || (!hasLocal && _downloadFailed);
+    final needsDownload =
+        !widget.isMe && !hasLocal && !_isDownloading && !_downloadFailed;
 
-    if (_localPath != null && _localPath!.isNotEmpty) {
-      final maxMs = _duration.inMilliseconds > 0
-          ? _duration.inMilliseconds.toDouble()
-          : 1.0;
-      final posMs = _position.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
-      final progress = (posMs / maxMs).clamp(0.0, 1.0);
-      final bars = _bars;
-      final dotColor = context.colors.skyBlue;
-      final micBadgeColor = _isPlayedLocal
-          ? context.colors.skyBlue
-          : context.colors.textMuted;
+    final maxMs = _duration.inMilliseconds > 0
+        ? _duration.inMilliseconds.toDouble()
+        : 1.0;
+    final posMs = _position.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+    final progress = (posMs / maxMs).clamp(0.0, 1.0);
+    final bars = _bars;
+    final dotColor = context.colors.skyBlue;
+    final micBadgeColor = _isPlayedLocal
+        ? context.colors.skyBlue
+        : context.colors.textMuted;
 
-      final avatarOrSpeed = AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
-        switchInCurve: Curves.easeOutBack,
-        switchOutCurve: Curves.easeIn,
-        transitionBuilder: (child, anim) => FadeTransition(
-          opacity: anim,
-          child: ScaleTransition(scale: anim, child: child),
-        ),
-        child: _isPlaying
-            ? GestureDetector(
-                key: const ValueKey('speed_pill'),
-                onTap: _cycleSpeed,
-                child: Container(
-                  width: 44,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    '${_speeds[_speedIndex].toStringAsFixed(_speeds[_speedIndex] == 1.5 ? 1 : 0)}x',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              )
-            : SizedBox(
-                key: const ValueKey('avatar_badge'),
-                width: 44,
-                height: 44,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    AppAvatar(
-                      name: widget.senderName ?? 'User',
-                      avatarUrl: widget.senderAvatarUrl,
-                      radius: 21,
-                    ),
-                    Positioned(
-                      right: widget.isMe ? -2 : null,
-                      left: widget.isMe ? null : -2,
-                      bottom: -2,
-                      child: Container(
-                        padding: const EdgeInsets.all(2.5),
-                        decoration: BoxDecoration(
-                          color: widget.isMe
-                              ? context.colors.questBlue
-                              : context.colors.surface,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          LucideIcons.mic,
-                          size: 11,
-                          color: micBadgeColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-      );
+    final avatarOrSpeed = VoiceNoteAvatarSlot(
+      isMe: widget.isMe,
+      isSending: isBusyOverlay,
+      isSendError: isRetryOverlay,
+      needsDownload: needsDownload,
+      isPlaying: _isPlaying,
+      playbackSpeed: _speeds[_speedIndex],
+      senderName: widget.senderName,
+      senderAvatarUrl: widget.senderAvatarUrl,
+      micBadgeColor: micBadgeColor,
+      onCycleSpeed: _cycleSpeed,
+      onCancelSend: isSending ? widget.onCancelSend : _cancelDownload,
+      onRetrySend: isSendError ? widget.onRetrySend : _startDownload,
+      onStartDownload: _startDownload,
+    );
 
-      final playButton = GestureDetector(
-        onTap: _togglePlayPause,
-        child: SizedBox(
-          width: 34,
-          height: 34,
-          child: Center(
+    final playButton = GestureDetector(
+      onTap: () {
+        if (!hasLocal) {
+          if (_isDownloading) {
+            _cancelDownload();
+          } else {
+            _startDownload();
+          }
+          return;
+        }
+        _togglePlayPause();
+      },
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: Center(
             child: Icon(
               _hasPlaybackError
                   ? LucideIcons.rotateCcw
@@ -495,88 +484,5 @@ class _VoiceNoteBubbleState extends ConsumerState<VoiceNoteBubble> {
                 ],
         ),
       );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            if (_isDownloading) {
-              _cancelDownload();
-            } else {
-              _startDownload();
-            }
-          },
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent.withValues(alpha: widget.isMe ? 0.22 : 0.14),
-                  ),
-                ),
-                if (_isDownloading || isSending) ...[
-                  SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: accent,
-                    ),
-                  ),
-                  if (_isDownloading && !isSending)
-                    Icon(LucideIcons.x, size: 16, color: accent),
-                ] else if (_downloadFailed) ...[
-                  Icon(LucideIcons.rotateCcw, size: 16, color: Colors.amberAccent),
-                ] else ...[
-                  Icon(LucideIcons.play, size: 16, color: accent),
-                  Positioned(
-                    right: 2,
-                    bottom: 2,
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: widget.isMe
-                            ? context.colors.questBlue
-                            : context.colors.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: accent, width: 1),
-                      ),
-                      child: Icon(
-                        LucideIcons.arrowDown,
-                        size: 8.5,
-                        color: accent,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          isSending
-              ? 'Sending...'
-              : (_isDownloading
-                  ? 'Downloading...'
-                  : (_downloadFailed ? 'Retry' : _formatDuration(_duration))),
-          style: TextStyle(
-            color: fg,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
   }
 }

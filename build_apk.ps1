@@ -2,7 +2,8 @@
     [switch]$release = $true,
     [switch]$DebugBuild = $false,
     [switch]$Offline = $false,
-    [switch]$PruneOld = $false
+    [switch]$PruneOld = $false,
+    [string]$Flavor = "prod"
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
@@ -12,10 +13,11 @@ Stop-StaleGradleDaemons
 $isRelease = $release -and (-not $DebugBuild)
 $modeLabel = if ($isRelease) { "release" } else { "debug" }
 
-Write-Host "Building Flutter Universal APK ($modeLabel)..." -ForegroundColor Cyan
+Write-Host "Building Flutter Universal APK ($Flavor / $modeLabel)..." -ForegroundColor Cyan
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-$flutterArgs = @("build", "apk", "--$modeLabel")
+$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--dart-define=FLAVOR=$Flavor")
+Write-Host "Building with flavor: $Flavor" -ForegroundColor DarkGray
 if ($Offline -or -not (Test-NeedsPubGet)) {
     $flutterArgs += "--no-pub"
     Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
@@ -34,11 +36,11 @@ if ($LASTEXITCODE -ne 0) {
 
 $appName = "Quest"
 $targetDir = "build\app\outputs\flutter-apk"
-$originalApk = "$targetDir\app-$modeLabel.apk"
+$originalApk = "$targetDir\app-$Flavor-$modeLabel.apk"
 
 if (Test-Path $originalApk) {
     $buildNum = Get-NextBuildNumber
-    $newApkName = "$appName-$modeLabel-$buildNum.apk"
+    $newApkName = "$appName-$Flavor-$modeLabel-$buildNum.apk"
     $newApkPath = "$targetDir\$newApkName"
 
     Copy-Item -Path $originalApk -Destination $newApkPath -Force

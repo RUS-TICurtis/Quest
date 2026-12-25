@@ -72,6 +72,7 @@ class CameraTopBar extends StatelessWidget {
                           color: Colors.white,
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],

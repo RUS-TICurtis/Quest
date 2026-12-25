@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
+/// Static helper shown from [ShareExperienceScreen._showTagPeoplePicker].
 class TagPeoplePickerSheet {
   static void show({
     required BuildContext context,
@@ -53,6 +54,7 @@ class TagPeoplePickerSheet {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  // Tag chips display
                   if (taggedUsers.isNotEmpty) ...[
                     Wrap(
                       spacing: 8,
@@ -78,6 +80,45 @@ class TagPeoplePickerSheet {
                     ),
                     const SizedBox(height: 12),
                   ],
+                  // Search field for finding friends/clan/guild members
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: textController,
+                      textCapitalization: TextCapitalization.none,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      style: TextStyle(color: context.colors.textPrimary),
+                      decoration: InputDecoration(
+                        hintText: 'Enter username (e.g. jules)',
+                        hintStyle:
+                            TextStyle(color: context.colors.textMuted),
+                        prefixText: '@',
+                        prefixStyle:
+                            TextStyle(color: context.colors.questBlue),
+                        filled: true,
+                        fillColor: context.colors.card,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                      onSubmitted: (val) {
+                        final trimmed =
+                            val.trim().replaceAll('@', '').toLowerCase();
+                        if (trimmed.isNotEmpty &&
+                            !taggedUsers.contains(trimmed)) {
+                          setSheetState(() {
+                            taggedUsers.add(trimmed);
+                            textController.clear();
+                          });
+                          onChanged();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Add user field
                   Row(
                     children: [
                       Expanded(
@@ -160,7 +201,6 @@ class TagPeoplePickerSheet {
             );
           },
         );
-      },
-    ).whenComplete(textController.dispose);
+      }).whenComplete(textController.dispose);
   }
 }

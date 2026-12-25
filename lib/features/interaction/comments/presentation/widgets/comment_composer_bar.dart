@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -157,43 +158,65 @@ class CommentComposerBar extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  minLines: 1,
-                  maxLines: 4,
-                  maxLength: 2200,
-                  buildCounter: (_, {
-                    required int currentLength,
-                    required bool isFocused,
-                    int? maxLength,
-                  }) {
-                    if (currentLength < 2000) return null;
-                    return Text(
-                      '$currentLength/$maxLength',
-                      style: TextStyle(
-                        color: currentLength >= 2200
-                            ? colors.crimson
-                            : colors.textMuted,
-                        fontSize: 11,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    );
+                child: Focus(
+                  onKeyEvent: (node, event) {
+                    final isDesktopOrWeb = kIsWeb ||
+                        defaultTargetPlatform == TargetPlatform.windows ||
+                        defaultTargetPlatform == TargetPlatform.macOS ||
+                        defaultTargetPlatform == TargetPlatform.linux;
+                    if (!isDesktopOrWeb || event is! KeyDownEvent) {
+                      return KeyEventResult.ignored;
+                    }
+                    final isEnter =
+                        event.logicalKey == LogicalKeyboardKey.enter ||
+                            event.logicalKey ==
+                                LogicalKeyboardKey.numpadEnter;
+                    if (isEnter && !HardwareKeyboard.instance.isShiftPressed) {
+                      if (controller.text.trim().isNotEmpty && !isPosting) {
+                        onSubmit();
+                      }
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
                   },
-                  style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: replyTarget != null
-                        ? 'Reply to ${replyTarget!.displayHandle}…'
-                        : 'Add a comment…',
-                    hintStyle:
-                        TextStyle(color: colors.textMuted, fontSize: 14),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 2200,
+                    buildCounter: (_, {
+                      required int currentLength,
+                      required bool isFocused,
+                      int? maxLength,
+                    }) {
+                      if (currentLength < 2000) return null;
+                      return Text(
+                        '$currentLength/$maxLength',
+                        style: TextStyle(
+                          color: currentLength >= 2200
+                              ? colors.crimson
+                              : colors.textMuted,
+                          fontSize: 11,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      );
+                    },
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: replyTarget != null
+                          ? 'Reply to ${replyTarget!.displayHandle}…'
+                          : 'Add a comment…',
+                      hintStyle:
+                          TextStyle(color: colors.textMuted, fontSize: 14),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => onSubmit(),
                   ),
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => onSubmit(),
                 ),
               ),
               ValueListenableBuilder<TextEditingValue>(

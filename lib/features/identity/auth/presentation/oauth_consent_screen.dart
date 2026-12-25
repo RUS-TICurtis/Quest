@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/core/widgets/quest_brand_mark.dart';
 import 'package:quest/features/identity/auth/data/oauth_server_service.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -180,7 +181,11 @@ class _OAuthConsentScreenState extends ConsumerState<OAuthConsentScreen> {
                 color: colors.crimson.withOpacity(0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(LucideIcons.circleAlert, color: colors.crimson, size: 40),
+              child: Icon(
+                LucideIcons.circleAlert,
+                color: colors.crimson,
+                size: 40,
+              ),
             ),
             const SizedBox(height: 18),
             Text(
@@ -253,25 +258,7 @@ class _OAuthConsentScreenState extends ConsumerState<OAuthConsentScreen> {
             // Top App Branding
             Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [colors.questBlue, colors.auroraPurple],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Center(
-                    child: Icon(
-                      LucideIcons.network,
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                ),
+                const QuestBrandMark(size: 44, borderRadius: 12, padding: 5),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -369,7 +356,11 @@ class _OAuthConsentScreenState extends ConsumerState<OAuthConsentScreen> {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            Icon(LucideIcons.link, size: 13, color: colors.textMuted),
+                            Icon(
+                              LucideIcons.link,
+                              size: 13,
+                              color: colors.textMuted,
+                            ),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
@@ -443,7 +434,11 @@ class _OAuthConsentScreenState extends ConsumerState<OAuthConsentScreen> {
                       ],
                     ),
                   ),
-                  Icon(LucideIcons.circleCheck, color: colors.emerald, size: 16),
+                  Icon(
+                    LucideIcons.circleCheck,
+                    color: colors.emerald,
+                    size: 16,
+                  ),
                 ],
               ),
             ),

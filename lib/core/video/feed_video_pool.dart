@@ -140,11 +140,19 @@ class FeedVideoPool extends Notifier<int> {
       wifiOnly = ref.read(localStorageServiceProvider).wifiOnly;
     } catch (_) {}
 
+    final bool isDesktop = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux);
+
     bool isWifiOrEthernet = true;
     try {
       final results = await Connectivity().checkConnectivity();
       isWifiOrEthernet = results.contains(ConnectivityResult.wifi) ||
-          results.contains(ConnectivityResult.ethernet);
+          results.contains(ConnectivityResult.ethernet) ||
+          (isDesktop &&
+              !results.contains(ConnectivityResult.mobile) &&
+              !results.contains(ConnectivityResult.none));
     } catch (_) {}
 
     final bool isCellular = !isWifiOrEthernet;

@@ -207,8 +207,8 @@ class StoryItem {
     final rawPlaybackId = json['muxPlaybackId'] ?? json['mux_playback_id'];
     final rawAuthorName = json['authorName'] ??
         json['author_name'] ??
-        profile?['username'] ??
         profile?['name'] ??
+        profile?['username'] ??
         'Explorer';
     final rawCommunity =
         json['communityName'] ?? json['community_name'] ?? 'Community';
@@ -224,11 +224,16 @@ class StoryItem {
     try {
       currentUserId = Supabase.instance.client.auth.currentUser?.id;
     } catch (_) {}
-    final storyUserId = json['user_id']?.toString();
+    final storyUserId = (json['user_id'] ??
+            json['userId'] ??
+            json['authorId'] ??
+            json['author_id'])
+        ?.toString();
     final bool isUserOwner =
         json['isMe'] as bool? ??
         json['is_me'] as bool? ??
         (storyUserId != null &&
+            storyUserId.isNotEmpty &&
             currentUserId != null &&
             storyUserId == currentUserId);
 
@@ -275,6 +280,7 @@ class StoryItem {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'authorId': authorId,
       'authorName': authorName,
       'communityName': communityName,
       'caption': caption,
@@ -297,6 +303,7 @@ class StoryItem {
 
   Map<String, dynamic> toSupabase() {
     return {
+      if (authorId != null && authorId!.isNotEmpty) 'user_id': authorId,
       if (content != null || videoUrl != null) 'media_url': content ?? videoUrl,
       if (muxPlaybackId != null && muxPlaybackId!.isNotEmpty)
         'mux_playback_id': muxPlaybackId,

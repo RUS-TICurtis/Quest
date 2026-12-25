@@ -101,10 +101,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Image.asset(
-                      'assets/branding/quest_owl_transparent.webp',
+                      'assets/branding/quest_logo_transparent.png',
                       width: 180,
                       height: 180,
-                      cacheWidth: 360,
+                      filterQuality: FilterQuality.high,
                       fit: BoxFit.contain,
                     ),
                     const SizedBox(height: 16),

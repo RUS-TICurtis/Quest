@@ -98,7 +98,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _onScrollPagination() {
     if (!_scrollController.hasClients) return;
-    final scrolledUp = _scrollController.position.pixels > 160;
+    final pos = _scrollController.positions.lastOrNull;
+    if (pos == null) return;
+    final scrolledUp = pos.pixels > 160;
     if (scrolledUp != _isScrolledUp ||
         (!scrolledUp && _unreadWhileScrolledUp > 0)) {
       if (mounted) {
@@ -109,8 +111,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     }
     if (_isLoadingOlder || !_hasMoreOlder) return;
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 80) {
+    if (pos.pixels >= pos.maxScrollExtent - 80) {
       _loadOlderMessages();
     }
   }
@@ -265,7 +266,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         originalMessageId: _replyingMessage!.id,
         senderId: _replyingMessage!.isMe
             ? 'me'
-            : (_replyingMessage!.senderName ?? 'user'),
+            : ((_replyingMessage!.senderId?.trim().isNotEmpty ?? false)
+                ? _replyingMessage!.senderId!.trim()
+                : (_replyingMessage!.senderName ?? 'user')),
         senderName: _replyingMessage!.isMe
             ? 'You'
             : (_replyingMessage!.senderName ?? 'User'),
@@ -296,8 +299,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 150), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
+      if (!mounted || !_scrollController.hasClients) return;
+      final pos = _scrollController.positions.lastOrNull;
+      if (pos != null) {
+        pos.animateTo(
           0.0,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,

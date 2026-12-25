@@ -55,6 +55,8 @@ class LocalStorageService {
   static const String keyRadarFuzzyLocation = 'radar_fuzzy_location';
   static const String keyRadarStatusEmoji = 'radar_status_emoji';
   static const String keyRadarStatusText = 'radar_status_text';
+  static const String keyRadarProximityKm = 'radar_proximity_km';
+  static const String keyLastMaintenanceAtMs = 'last_maintenance_at_ms';
 
   // ── Appearance keys ──────────────────────────────────────────────────────
   static const String keySelectedTheme = 'selected_theme';
@@ -66,6 +68,7 @@ class LocalStorageService {
   static const String keyHiddenMessageIds = 'hidden_chat_message_ids';
   static const String keyMarkedUnreadThreadIds = 'marked_unread_chat_thread_ids';
   static const String keyArchivedThreadIds = 'archived_chat_thread_ids';
+  static const String keyArchiveBannerHidden = 'archive_banner_hidden';
   static const String keyCortexCoachingStyle = 'cortex_coaching_style';
   static const String keyDefaultReactionEmoji = 'default_reaction_emoji';
   static const String keyRecentReactionEmojis = 'recent_reaction_emojis';
@@ -127,6 +130,14 @@ class LocalStorageService {
       set.remove(threadId);
     }
     await _prefs.setStringList(keyArchivedThreadIds, set.toList());
+  }
+
+  bool isArchiveBannerHidden() {
+    return _prefs.getBool(keyArchiveBannerHidden) ?? false;
+  }
+
+  Future<void> setArchiveBannerHidden(bool hidden) async {
+    await _prefs.setBool(keyArchiveBannerHidden, hidden);
   }
 
   String getCortexCoachingStyle() {
@@ -622,4 +633,12 @@ class LocalStorageService {
   String get radarStatusText => _prefs.getString(keyRadarStatusText) ?? '';
   Future<void> setRadarStatusText(String text) =>
       _prefs.setString(keyRadarStatusText, text);
+
+  int get radarProximityKm => _prefs.getInt(keyRadarProximityKm) ?? 15;
+  Future<void> setRadarProximityKm(int km) =>
+      _prefs.setInt(keyRadarProximityKm, km);
+
+  int? get lastMaintenanceAtMs => _prefs.getInt(keyLastMaintenanceAtMs);
+  Future<void> setLastMaintenanceAtMs(int ms) =>
+      _prefs.setInt(keyLastMaintenanceAtMs, ms);
 }

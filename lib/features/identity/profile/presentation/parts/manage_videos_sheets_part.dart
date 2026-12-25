@@ -123,20 +123,27 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () async {
+              final nextTitle = titleController.text.trim();
+              final nextDesc = descController.text.trim();
               Navigator.pop(ctx);
               HapticFeedback.lightImpact();
-              await ref
+              final ok = await ref
                   .read(creatorVideosProvider.notifier)
                   .updateVideoMetadata(
                     videoId: video.id,
-                    title: titleController.text.trim(),
-                    description: descController.text.trim(),
+                    title: nextTitle,
+                    description: nextDesc,
                   );
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Video details updated'),
-                    backgroundColor: Colors.green,
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? 'Details updated'
+                          : 'Couldn\'t save changes. Please retry.',
+                    ),
+                    backgroundColor:
+                        ok ? AppColors.emerald : colors.crimson,
                   ),
                 );
               }
@@ -153,6 +160,25 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
 
   void _showVisibilitySheet(CreatorVideo video) {
     final colors = context.colors;
+    final currentVis =
+        video.visibility.isEmpty ? 'public' : video.visibility;
+
+    Future<void> setVisibility(String value, String label) async {
+      HapticFeedback.lightImpact();
+      final ok = await ref
+          .read(creatorVideosProvider.notifier)
+          .updateVideoVisibility(videoId: video.id, visibility: value);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok ? 'Visibility set to $label' : 'Couldn\'t update visibility.',
+          ),
+          backgroundColor: ok ? AppColors.emerald : colors.crimson,
+        ),
+      );
+    }
+
     showModalBottomSheet(
       context: context,
       backgroundColor: colors.surface,
@@ -180,16 +206,12 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
                     style: TextStyle(color: colors.textPrimary)),
                 subtitle: Text('Visible to anyone on Quest',
                     style: TextStyle(color: colors.textMuted, fontSize: 12)),
-                trailing: video.visibility == 'public'
+                trailing: currentVis == 'public'
                     ? const Icon(LucideIcons.check, color: AppColors.emerald)
                     : null,
-                onTap: () async {
+                onTap: () {
                   Navigator.pop(ctx);
-                  HapticFeedback.lightImpact();
-                  await ref
-                      .read(creatorVideosProvider.notifier)
-                      .updateVideoVisibility(
-                          videoId: video.id, visibility: 'public');
+                  setVisibility('public', 'Public');
                 },
               ),
               ListTile(
@@ -199,16 +221,12 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
                     style: TextStyle(color: colors.textPrimary)),
                 subtitle: Text('Only your connections can see this',
                     style: TextStyle(color: colors.textMuted, fontSize: 12)),
-                trailing: video.visibility == 'followers'
+                trailing: currentVis == 'followers'
                     ? Icon(LucideIcons.check, color: colors.questBlue)
                     : null,
-                onTap: () async {
+                onTap: () {
                   Navigator.pop(ctx);
-                  HapticFeedback.lightImpact();
-                  await ref
-                      .read(creatorVideosProvider.notifier)
-                      .updateVideoVisibility(
-                          videoId: video.id, visibility: 'followers');
+                  setVisibility('followers', 'Followers Only');
                 },
               ),
               ListTile(
@@ -218,21 +236,31 @@ mixin _ManageVideosSheetsPart on ConsumerState<ManageVideosScreen> {
                     style: TextStyle(color: colors.textPrimary)),
                 subtitle: Text('Only you can view this video',
                     style: TextStyle(color: colors.textMuted, fontSize: 12)),
-                trailing: video.visibility == 'private'
+                trailing: currentVis == 'private'
                     ? const Icon(LucideIcons.check, color: Colors.orangeAccent)
                     : null,
-                onTap: () async {
+                onTap: () {
                   Navigator.pop(ctx);
-                  HapticFeedback.lightImpact();
-                  await ref
-                      .read(creatorVideosProvider.notifier)
-                      .updateVideoVisibility(
-                          videoId: video.id, visibility: 'private');
+                  setVisibility('private', 'Private');
                 },
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _copyVideoLink(CreatorVideo video) async {
+    final url = 'https://qwst.run/experience/${video.id}';
+    await Clipboard.setData(ClipboardData(text: url));
+    HapticFeedback.selectionClick();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Link copied'),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
       ),
     );
   }

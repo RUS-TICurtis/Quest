@@ -11,6 +11,7 @@ import 'package:quest/features/society/communities/data/communities_provider.dar
 import 'package:quest/features/society/communities/data/community_posts_provider.dart';
 import 'package:quest/features/society/communities/presentation/widgets/community_post_card.dart';
 import 'package:quest/features/interaction/stage/presentation/widgets/active_stages_carousel.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CommunityDetailScreen extends ConsumerWidget {
   final String communityId;
@@ -71,6 +72,13 @@ class CommunityDetailScreen extends ConsumerWidget {
                 }
               },
             ),
+            actions: [
+              IconButton(
+                tooltip: 'Edit Community Details',
+                icon: Icon(LucideIcons.pencil, color: AppColors.textPrimary, size: 19),
+                onPressed: () => _showEditCommunityDialog(context, ref, community),
+              ),
+            ],
           ),
 
           SliverToBoxAdapter(
@@ -380,6 +388,98 @@ class CommunityDetailScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _showEditCommunityDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Community community,
+  ) async {
+    final nameCtrl = TextEditingController(text: community.name);
+    final descCtrl = TextEditingController(text: community.description);
+    final catCtrl = TextEditingController(text: community.category);
+    final colors = context.colors;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        title: Text(
+          'Edit Community Details',
+          style: TextStyle(color: colors.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Name', isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Description / Bio',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: catCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Category', isDense: true),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: TextStyle(color: colors.textMuted)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.questBlue,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    final nextName = nameCtrl.text.trim();
+    final nextDesc = descCtrl.text.trim();
+    final nextCat = catCtrl.text.trim();
+    nameCtrl.dispose();
+    descCtrl.dispose();
+    catCtrl.dispose();
+
+    if (saved != true || nextName.isEmpty) return;
+    try {
+      await Supabase.instance.client.from('communities').update({
+        'name': nextName,
+        'description': nextDesc,
+        'category': nextCat.isNotEmpty ? nextCat : community.category,
+      }).eq('id', community.id);
+      ref.invalidate(communitiesProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Community details updated')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't update community details.")),
+        );
+      }
+    }
   }
 
   Widget _statPill(IconData icon, String label, Color color) {

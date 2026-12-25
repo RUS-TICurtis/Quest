@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/media/media_purpose.dart';
 import 'package:quest/core/media/media_service_gateway.dart';
+import 'package:quest/core/media/r2_file_service.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -16,7 +18,7 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/compos
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/chat_attachment_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/create_poll_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/hybrid_attachment_sheet.dart';
-import 'package:quest/features/world/radar/data/radar_location_service.dart';
+import 'package:quest/features/world/radar/presentation/widgets/map_location_picker_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ChatMediaActions {
@@ -50,8 +52,11 @@ class ChatMediaActions {
   Future<void> captureFromCamera() async {
     final picker = ImagePicker();
     try {
+      final source = DesktopPermissionHelper.isDesktop
+          ? ImageSource.gallery
+          : ImageSource.camera;
       final file = await picker.pickImage(
-        source: ImageSource.camera,
+        source: source,
         imageQuality: 88,
       );
       if (file == null || !context.mounted) return;
@@ -139,27 +144,36 @@ class ChatMediaActions {
 
       onUploadingChanged(true);
       final file = File(path);
-      final userId = Supabase.instance.client.auth.currentUser?.id ?? 'anon';
-      final safeName = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-      final storagePath =
-          'documents/${userId}_${DateTime.now().millisecondsSinceEpoch}_$safeName';
+      final fileLength = await file.length();
 
+      // Primary: Cloudflare R2 organized by roomId (DMs, groups, channels, communities)
       String? publicUrl;
-      for (final bucket in const ['chat-media', 'gallery']) {
-        try {
-          await Supabase.instance.client.storage
-              .from(bucket)
-              .upload(storagePath, file);
-          publicUrl = Supabase.instance.client.storage
-              .from(bucket)
-              .getPublicUrl(storagePath);
-          break;
-        } catch (_) {}
+      final r2Result = await R2FileService.uploadRoomFile(
+        roomId: threadId,
+        file: file,
+        fileName: picked.name,
+      );
+      if (r2Result != null) {
+        publicUrl = r2Result.url;
+      } else {
+        // Fallback while R2 secrets are being provisioned
+        final safeName = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final storagePath =
+            'rooms/$threadId/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+        for (final bucket in const ['chat-media', 'gallery']) {
+          try {
+            await Supabase.instance.client.storage
+                .from(bucket)
+                .upload(storagePath, file);
+            publicUrl = Supabase.instance.client.storage
+                .from(bucket)
+                .getPublicUrl(storagePath);
+            break;
+          } catch (_) {}
+        }
       }
 
       if (publicUrl != null && context.mounted) {
-        final fileLength = await file.length();
-        if (!context.mounted) return;
         await ref
             .read(chatProvider.notifier)
             .sendMessage(
@@ -173,7 +187,7 @@ class ChatMediaActions {
         scrollToBottom();
       } else if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not upload document.')),
+          const SnackBar(content: Text('Could not upload file.')),
         );
       }
     } catch (error) {
@@ -183,26 +197,145 @@ class ChatMediaActions {
     }
   }
 
-  Future<void> shareCurrentLocation() async {
-    final position = await ref
-        .read(radarLocationServiceProvider)
-        .getCurrentForegroundPosition();
-    if (!context.mounted) return;
-    if (position == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enable location permissions to share a pin.'),
-        ),
-      );
-      return;
+  static const Set<String> _imageExtensions = {
+    'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'bmp',
+  };
+  static const Set<String> _videoExtensions = {
+    'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v',
+  };
+
+  /// Handles files dragged and dropped onto the desktop chat window.
+  /// When [asFile] is false, photos & videos route through media compression;
+  /// when [asFile] is true (or for non-media files), uploads full quality to R2.
+  Future<void> sendDroppedFiles({
+    required List<File> files,
+    required bool asFile,
+  }) async {
+    if (files.isEmpty) return;
+    onUploadingChanged(true);
+    var failedCount = 0;
+    try {
+      for (final file in files) {
+        if (!file.existsSync()) continue;
+        final fileName = file.uri.pathSegments.isNotEmpty
+            ? file.uri.pathSegments.last
+            : file.path.split(Platform.pathSeparator).last;
+        final ext = fileName.contains('.')
+            ? fileName.split('.').last.toLowerCase()
+            : '';
+
+        if (!asFile && _imageExtensions.contains(ext)) {
+          final url = await MediaServiceGateway.uploadImage(
+            file,
+            MediaPurpose.chat,
+          );
+          if (url != null && url.isNotEmpty && context.mounted) {
+            await ref.read(chatProvider.notifier).sendMessage(
+                  threadId: threadId,
+                  text: '',
+                  type: MessageType.image,
+                  mediaUrl: url,
+                );
+            continue;
+          }
+          failedCount++;
+          continue;
+        }
+
+        if (!asFile && _videoExtensions.contains(ext)) {
+          final result = await MediaServiceGateway.uploadVideo(
+            file,
+            MediaPurpose.chat,
+          );
+          final url = result?.url;
+          if (url != null && url.isNotEmpty && context.mounted) {
+            await ref.read(chatProvider.notifier).sendMessage(
+                  threadId: threadId,
+                  text: '',
+                  type: MessageType.video,
+                  mediaUrl: url,
+                );
+            continue;
+          }
+          failedCount++;
+          continue;
+        }
+
+        final fileLength = await file.length();
+        String? publicUrl;
+        final r2Result = await R2FileService.uploadRoomFile(
+          roomId: threadId,
+          file: file,
+          fileName: fileName,
+        );
+        if (r2Result != null) {
+          publicUrl = r2Result.url;
+        } else {
+          final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+          final storagePath =
+              'rooms/$threadId/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+          for (final bucket in const ['chat-media', 'gallery']) {
+            try {
+              await Supabase.instance.client.storage
+                  .from(bucket)
+                  .upload(storagePath, file);
+              publicUrl = Supabase.instance.client.storage
+                  .from(bucket)
+                  .getPublicUrl(storagePath);
+              break;
+            } catch (_) {}
+          }
+        }
+
+        if (publicUrl != null && context.mounted) {
+          await ref.read(chatProvider.notifier).sendMessage(
+                threadId: threadId,
+                text: fileName,
+                type: MessageType.file,
+                mediaUrl: publicUrl,
+                fileName: fileName,
+                fileSize: fileLength,
+              );
+        } else {
+          failedCount++;
+        }
+      }
+
+      if (context.mounted) {
+        scrollToBottom();
+        if (failedCount > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                failedCount == 1
+                    ? "Couldn't upload file. Tap to retry."
+                    : "Couldn't upload $failedCount files.",
+              ),
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      debugPrint('[ChatScreen] Desktop drop upload error: $error');
+    } finally {
+      if (context.mounted) onUploadingChanged(false);
     }
+  }
+
+  Future<void> shareCurrentLocation() async {
+    final picked = await MapLocationPickerSheet.show(
+      context,
+      title: 'Share Location',
+      confirmLabel: 'Send Location Pin',
+    );
+    if (picked == null || !context.mounted) return;
     await ref
         .read(chatProvider.notifier)
         .sendLocationPin(
           threadId,
-          lat: position.latitude,
-          lng: position.longitude,
-          label: 'Current Location',
+          lat: picked.lat,
+          lng: picked.lng,
+          label: picked.label,
         );
     scrollToBottom();
   }

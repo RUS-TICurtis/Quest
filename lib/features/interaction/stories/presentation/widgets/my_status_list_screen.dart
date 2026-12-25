@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ enum MyStatusUploadState { uploaded, uploading, failed }
 class MyStatusItem {
   final String id;
   final String? thumbnailUrl;
+  final String? localMediaPath;
   final String? textPreview;
   final Color? backgroundColor;
   final String postedTimeLabel;
@@ -21,6 +23,7 @@ class MyStatusItem {
   const MyStatusItem({
     required this.id,
     this.thumbnailUrl,
+    this.localMediaPath,
     this.textPreview,
     this.backgroundColor,
     required this.postedTimeLabel,
@@ -417,6 +420,8 @@ class _StatusThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final hasImage = item.thumbnailUrl != null && item.thumbnailUrl!.isNotEmpty;
+    final localPath = item.localMediaPath?.trim() ?? '';
+    final hasLocalImage = localPath.isNotEmpty && File(localPath).existsSync();
     return ClipOval(
       child: Container(
         width: 52,
@@ -434,7 +439,18 @@ class _StatusThumbnail extends StatelessWidget {
                   size: 20,
                 ),
               )
-            : Center(
+            : hasLocalImage
+                ? Image.file(
+                    File(localPath),
+                    fit: BoxFit.cover,
+                    cacheWidth: 180,
+                    errorBuilder: (_, _, _) => Icon(
+                      LucideIcons.image,
+                      color: colors.textMuted,
+                      size: 20,
+                    ),
+                  )
+                : Center(
                 child: Padding(
                   padding: const EdgeInsets.all(5),
                   child: Text(

@@ -60,57 +60,68 @@ class BubbleContainer extends StatelessWidget {
 
   BorderRadius _getBorderRadius() {
     const double radiusLarge = 18.0;
-    const double radiusSmall = 4.0;
+    const double radiusMid = 6.0;
+    const double radiusTail = 3.0;
 
     if (isMe) {
       switch (position) {
         case MessageGroupPosition.alone:
-          return BorderRadius.circular(radiusLarge);
+          return const BorderRadius.only(
+            topLeft: Radius.circular(radiusLarge),
+            topRight: Radius.circular(radiusLarge),
+            bottomLeft: Radius.circular(radiusLarge),
+            bottomRight: Radius.circular(radiusTail),
+          );
         case MessageGroupPosition.first:
           return const BorderRadius.only(
             topLeft: Radius.circular(radiusLarge),
             topRight: Radius.circular(radiusLarge),
             bottomLeft: Radius.circular(radiusLarge),
-            bottomRight: Radius.circular(radiusSmall),
+            bottomRight: Radius.circular(radiusMid),
           );
         case MessageGroupPosition.middle:
           return const BorderRadius.only(
             topLeft: Radius.circular(radiusLarge),
-            topRight: Radius.circular(radiusSmall),
+            topRight: Radius.circular(radiusMid),
             bottomLeft: Radius.circular(radiusLarge),
-            bottomRight: Radius.circular(radiusSmall),
+            bottomRight: Radius.circular(radiusMid),
           );
         case MessageGroupPosition.last:
           return const BorderRadius.only(
             topLeft: Radius.circular(radiusLarge),
-            topRight: Radius.circular(radiusSmall),
+            topRight: Radius.circular(radiusMid),
             bottomLeft: Radius.circular(radiusLarge),
-            bottomRight: Radius.circular(radiusLarge),
+            bottomRight: Radius.circular(radiusTail),
           );
       }
     } else {
       switch (position) {
         case MessageGroupPosition.alone:
-          return BorderRadius.circular(radiusLarge);
+          return const BorderRadius.only(
+            topLeft: Radius.circular(radiusLarge),
+            topRight: Radius.circular(radiusLarge),
+            bottomLeft: Radius.circular(radiusTail),
+            bottomRight: Radius.circular(radiusLarge),
+          );
         case MessageGroupPosition.first:
           return const BorderRadius.only(
             topLeft: Radius.circular(radiusLarge),
             topRight: Radius.circular(radiusLarge),
-            bottomLeft: Radius.circular(radiusSmall),
+            bottomLeft: Radius.circular(radiusMid),
             bottomRight: Radius.circular(radiusLarge),
           );
         case MessageGroupPosition.middle:
           return const BorderRadius.only(
-            topLeft: Radius.circular(radiusSmall),
+            topLeft: Radius.circular(radiusMid),
             topRight: Radius.circular(radiusLarge),
-            bottomLeft: Radius.circular(radiusSmall),
+            bottomLeft: Radius.circular(radiusMid),
             bottomRight: Radius.circular(radiusLarge),
           );
         case MessageGroupPosition.last:
           return const BorderRadius.only(
-            topLeft: Radius.circular(radiusSmall),
+            topLeft: Radius.circular(radiusMid),
             topRight: Radius.circular(radiusLarge),
-            bottomLeft: Radius.circular(radiusLarge),
+            bottomLeft: Radius.circular(radiusTail),
             bottomRight: Radius.circular(radiusLarge),
           );
       }

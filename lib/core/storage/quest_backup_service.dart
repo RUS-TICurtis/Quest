@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:quest/core/storage/database/quest_database.dart';
 import 'package:quest/core/storage/database/quest_database_connection.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
@@ -77,6 +78,16 @@ class QuestBackupService {
   })  : _dirs = directories,
         _db = database;
 
+  Future<({Directory dbDir, Directory settingsDir})> _resolvePrivateDirs() async {
+    final privateSupport = await getApplicationSupportDirectory();
+    final dbDir = Directory(p.join(privateSupport.path, 'Backups', 'db'));
+    final settingsDir =
+        Directory(p.join(privateSupport.path, 'Backups', 'settings'));
+    await dbDir.create(recursive: true);
+    await settingsDir.create(recursive: true);
+    return (dbDir: dbDir, settingsDir: settingsDir);
+  }
+
   /// Creates a local backup. Skips if [force] is false and a backup already ran
   /// within the last 24 hours.
   Future<BackupResult> createBackup({bool force = false}) async {
@@ -95,11 +106,17 @@ class QuestBackupService {
 
     try {
       await _dirs.ensureInitialized();
+      // Keep unencrypted backups inside app-private storage rather than
+      // shared external media folders until AES-256 BackupCodec is active.
+      final privateDirs = await _resolvePrivateDirs();
+      final privateDbDir = privateDirs.dbDir;
+      final privateSettingsDir = privateDirs.settingsDir;
+
       final ext = codec.dbFileExtension;
-      final latestDbPath = p.join(_dirs.databasesDir.path, 'queststore$ext');
+      final latestDbPath = p.join(privateDbDir.path, 'queststore$ext');
       final dateStamp = DateFormat('yyyy-MM-dd').format(now);
       final datedDbPath =
-          p.join(_dirs.databasesDir.path, 'queststore-$dateStamp$ext');
+          p.join(privateDbDir.path, 'queststore-$dateStamp$ext');
 
       final copied = await _db.checkpointAndCopyTo(latestDbPath);
       if (copied && await File(latestDbPath).exists()) {
@@ -109,11 +126,11 @@ class QuestBackupService {
         await File(datedDbPath).writeAsBytes(encoded, flush: true);
       }
 
-      await _pruneOldRollingBackups(ext);
+      await _pruneOldRollingBackups(privateDbDir, ext);
 
       // Settings snapshot
       final settingsPath = p.join(
-        _dirs.backupsDir.path,
+        privateSettingsDir.path,
         'settings_backup${codec.settingsFileExtension}',
       );
       final jsonBytes = Uint8List.fromList(
@@ -146,14 +163,23 @@ class QuestBackupService {
     bool restoredAny = false;
     try {
       await _dirs.ensureInitialized();
+      final privateDirs = await _resolvePrivateDirs();
 
-      // 1. Restore settings
-      final settingsFile = File(
+      // 1. Restore settings (private storage first, legacy fallback)
+      final privateSettings = File(
+        p.join(
+          privateDirs.settingsDir.path,
+          'settings_backup${codec.settingsFileExtension}',
+        ),
+      );
+      final legacySettings = File(
         p.join(
           _dirs.backupsDir.path,
           'settings_backup${codec.settingsFileExtension}',
         ),
       );
+      final settingsFile =
+          await privateSettings.exists() ? privateSettings : legacySettings;
       if (await settingsFile.exists()) {
         final decoded = await codec.decode(await settingsFile.readAsBytes());
         final map = jsonDecode(utf8.decode(decoded));
@@ -163,10 +189,14 @@ class QuestBackupService {
         }
       }
 
-      // 2. Restore SQLite database file (requires app restart to reopen cleanly if active)
-      final dbBackupFile = File(
+      // 2. Restore SQLite database file (private storage first, legacy fallback)
+      final privateDb = File(
+        p.join(privateDirs.dbDir.path, 'queststore${codec.dbFileExtension}'),
+      );
+      final legacyDb = File(
         p.join(_dirs.databasesDir.path, 'queststore${codec.dbFileExtension}'),
       );
+      final dbBackupFile = await privateDb.exists() ? privateDb : legacyDb;
       final liveDbFile = await resolveQuestDatabaseFile();
       if (await dbBackupFile.exists() && liveDbFile != null) {
         final decodedDb = await codec.decode(await dbBackupFile.readAsBytes());
@@ -180,10 +210,10 @@ class QuestBackupService {
     return restoredAny;
   }
 
-  Future<void> _pruneOldRollingBackups(String ext) async {
+  Future<void> _pruneOldRollingBackups(Directory dbDir, String ext) async {
     try {
       final datedFiles = <File>[];
-      await for (final entity in _dirs.databasesDir.list(followLinks: false)) {
+      await for (final entity in dbDir.list(followLinks: false)) {
         if (entity is File) {
           final name = p.basename(entity.path);
           if (name.startsWith('queststore-') && name.endsWith(ext)) {

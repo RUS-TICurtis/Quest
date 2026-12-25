@@ -166,6 +166,7 @@ class StoryItem {
 class StoryView extends StatefulWidget {
   final List<StoryItem> storyItems;
   final StoryController controller;
+  final int initialIndex;
   final void Function(StoryItem item, int index)? onStoryShow;
   final void Function(StoryItem item, int index)? onStorySeenThreshold;
   final VoidCallback? onComplete;
@@ -182,6 +183,7 @@ class StoryView extends StatefulWidget {
     super.key,
     required this.storyItems,
     required this.controller,
+    this.initialIndex = 0,
     this.onStoryShow,
     this.onStorySeenThreshold,
     this.onComplete,
@@ -267,7 +269,7 @@ class _StoryViewState extends State<StoryView>
       _updateProgress(value);
     });
 
-    _startSlide(0);
+    _startSlide(widget.initialIndex);
   }
 
   void _maybeResumeInternalClock() {

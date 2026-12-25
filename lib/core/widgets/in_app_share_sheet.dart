@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/data/models/chat_message_metadata.dart';
 import 'package:quest/core/storage/local_database_service.dart';
 
 class InAppShareSheet extends ConsumerStatefulWidget {
@@ -285,17 +286,32 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
                               final title = widget.title;
                               final subtitle = widget.subtitle;
                               final onShared = widget.onShared;
+                              final authorName = widget.authorName;
                               selectedIds.clear();
                               Navigator.pop(context);
 
                               String targetRoute = shareUrl;
+                              String? experienceId;
                               final expMatch = RegExp(
                                 r'qwst\.run/experience/([a-zA-Z0-9_-]+)',
                               ).firstMatch(shareUrl);
                               if (expMatch != null) {
+                                experienceId = expMatch.group(1);
                                 targetRoute =
-                                    '/feed?experience=${expMatch.group(1)}';
+                                    '/feed?experience=$experienceId';
                               }
+
+                              final feedMeta = ChatMessageMetadata(
+                                quotedType: 'feed',
+                                quotedItemId: experienceId,
+                                quotedAuthorName: (authorName != null &&
+                                        authorName.trim().isNotEmpty)
+                                    ? authorName.trim()
+                                    : 'Quest',
+                                quotedMediaType: 'video',
+                                quotedText: title,
+                                microThumbnail: thumbnailUrl,
+                              );
 
                               for (final target in targets) {
                                 await chatNotifier.sendMessage(
@@ -308,6 +324,7 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
                                       ? subtitle
                                       : 'Tap to watch in Quest',
                                   linkTargetRoute: targetRoute,
+                                  metadata: feedMeta,
                                 );
                               }
                               onShared?.call();

@@ -15,6 +15,9 @@ class HubLocation {
   final bool isVerified;
   final int xpBonus;
   final String imageUrl;
+  final double? lat;
+  final double? lng;
+  final String siteType;
 
   HubLocation({
     required this.id,
@@ -26,19 +29,35 @@ class HubLocation {
     this.isVerified = true,
     this.xpBonus = 150,
     required this.imageUrl,
+    this.lat,
+    this.lng,
+    this.siteType = 'hub',
   });
+
+  bool get hasCoordinates => lat != null && lng != null;
 
   factory HubLocation.fromJson(Map<String, dynamic> json) {
     return HubLocation(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      address: json['address'] as String,
-      category: json['category'] as String,
-      activeMembersCount: json['activeMembersCount'] as int? ?? 0,
-      distanceMiles: (json['distanceMiles'] as num?)?.toDouble() ?? 0.0,
-      isVerified: json['isVerified'] as bool? ?? true,
-      xpBonus: json['xpBonus'] as int? ?? 150,
-      imageUrl: json['imageUrl'] as String,
+      id: json['id']?.toString() ?? '',
+      name: json['name'] as String? ?? 'Meeting Site',
+      address: json['address'] as String? ?? '',
+      category: json['category'] as String? ?? 'Community',
+      activeMembersCount:
+          (json['activeMembersCount'] ?? json['active_members_count'] as num?)
+                  ?.toInt() ??
+              0,
+      distanceMiles:
+          (json['distanceMiles'] ?? json['distance_miles'] as num?)
+                  ?.toDouble() ??
+              0.0,
+      isVerified:
+          (json['isVerified'] ?? json['is_verified']) as bool? ?? true,
+      xpBonus: (json['xpBonus'] ?? json['xp_bonus'] as num?)?.toInt() ?? 150,
+      imageUrl: (json['imageUrl'] ?? json['image_url']) as String? ??
+          'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800',
+      lat: (json['lat'] ?? json['latitude'] as num?)?.toDouble(),
+      lng: (json['lng'] ?? json['longitude'] as num?)?.toDouble(),
+      siteType: (json['site_type'] ?? json['siteType']) as String? ?? 'hub',
     );
   }
 
@@ -53,6 +72,9 @@ class HubLocation {
       'isVerified': isVerified,
       'xpBonus': xpBonus,
       'imageUrl': imageUrl,
+      if (lat != null) 'lat': lat,
+      if (lng != null) 'lng': lng,
+      'site_type': siteType,
     };
   }
 }
@@ -173,7 +195,6 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
   Future<RadarState> build() async {
     _repository = ref.watch(radarRepositoryProvider);
     final hubs = await _repository.getHubs();
-    final members = await _repository.getNearbyMembers();
     final beacons = await _repository.getActiveBeacons();
 
     return RadarState(
@@ -181,7 +202,7 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
       checkedInHubId: null,
       isScanning: false,
       hubs: hubs,
-      nearbyMembers: members,
+      nearbyMembers: const [],
       activeBeacons: beacons,
     );
   }
@@ -214,11 +235,58 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
     }
   }
 
+  void pruneExpiredBeacons() {
+    final current = state.value;
+    if (current == null) return;
+    final active = current.activeBeacons.where((b) => !b.isExpired).toList();
+    if (active.length != current.activeBeacons.length) {
+      state = AsyncData(current.copyWith(activeBeacons: active));
+    }
+  }
+
+  Future<bool> createMeetingSite({
+    required String name,
+    required String address,
+    required String category,
+    required double lat,
+    required double lng,
+    String siteType = 'hub',
+  }) async {
+    final authState = ref.read(authProvider);
+    if (authState.accessLevel != AccessLevel.member || authState.user == null) {
+      return false;
+    }
+    final draft = HubLocation(
+      id: 'site_${DateTime.now().millisecondsSinceEpoch}',
+      name: name,
+      address: address,
+      category: category,
+      activeMembersCount: 1,
+      distanceMiles: 0,
+      isVerified: true,
+      xpBonus: 150,
+      imageUrl:
+          'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800',
+      lat: lat,
+      lng: lng,
+      siteType: siteType,
+    );
+    final saved = await _repository.createMeetingSite(draft);
+    if (state.value != null) {
+      state = AsyncData(
+        state.value!.copyWith(hubs: [saved, ...state.value!.hubs]),
+      );
+    }
+    return true;
+  }
+
   Future<bool> dropBeacon({
     required String title,
     required String description,
     required String hubId,
     int durationMinutes = 120,
+    double? lat,
+    double? lng,
   }) async {
     final authState = ref.read(authProvider);
     if (authState.accessLevel != AccessLevel.member || authState.user == null) {
@@ -252,12 +320,14 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
       xpReward: 50,
       angleRatio: 0.15 + ((DateTime.now().millisecond % 70) / 100.0),
       radiusRatio: 0.35 + ((DateTime.now().microsecond % 40) / 100.0),
+      lat: lat,
+      lng: lng,
     );
 
-    await _repository.createBeacon(newBeacon);
+    final persisted = await _repository.createBeacon(newBeacon);
     final awarded = await ref
         .read(userRepositoryProvider)
-        .awardXp(newBeacon.id, 'beacon_create');
+        .awardXp(persisted.id, 'beacon_create');
     if (awarded > 0) {
       await ref.read(userProvider.notifier).applyServerAwardLocally(awarded);
     }
@@ -265,7 +335,7 @@ class RadarNotifier extends AsyncNotifier<RadarState> {
     if (state.value != null) {
       state = AsyncData(
         state.value!.copyWith(
-          activeBeacons: [newBeacon, ...state.value!.activeBeacons],
+          activeBeacons: [persisted, ...state.value!.activeBeacons],
         ),
       );
     }

@@ -4,7 +4,8 @@
     [switch]$Offline = $false,
     [switch]$PruneOld = $false,
     [switch]$Install = $false,
-    [switch]$NoInstall = $false
+    [switch]$NoInstall = $false,
+    [string]$Flavor = "prod"
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
@@ -74,10 +75,11 @@ if (-not $NoInstall) {
     }
 }
 
-Write-Host "`nBuilding Flutter ARM64 APK ($modeLabel)..." -ForegroundColor Cyan
+Write-Host "`nBuilding Flutter ARM64 APK ($Flavor / $modeLabel)..." -ForegroundColor Cyan
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-$flutterArgs = @("build", "apk", "--$modeLabel", "--target-platform", "android-arm64", "--split-per-abi")
+$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--split-per-abi", "--dart-define=FLAVOR=$Flavor")
+Write-Host "Building with flavor: $Flavor" -ForegroundColor DarkGray
 if ($Offline -or -not (Test-NeedsPubGet)) {
     $flutterArgs += "--no-pub"
     Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
@@ -97,7 +99,11 @@ if ($LASTEXITCODE -ne 0) {
 $appName = Split-Path -Path (Get-Location).Path -Leaf
 if ([string]::IsNullOrWhiteSpace($appName)) { $appName = "Quest" }
 $targetDir = "build\app\outputs\flutter-apk"
-$expectedApk = Join-Path $targetDir "app-arm64-v8a-$modeLabel.apk"
+$expectedApk = Join-Path $targetDir "app-arm64-v8a-$Flavor-$modeLabel.apk"
+if (-not (Test-Path $expectedApk)) {
+    $altApk = Join-Path $targetDir "app-$Flavor-arm64-v8a-$modeLabel.apk"
+    if (Test-Path $altApk) { $expectedApk = $altApk }
+}
 
 if (-not (Test-Path $expectedApk)) {
     Write-Host "Could not find $expectedApk. Make sure the build succeeded." -ForegroundColor Red
@@ -105,7 +111,7 @@ if (-not (Test-Path $expectedApk)) {
 }
 
 $buildNum = Get-NextBuildNumber -AppName $appName
-$newName = "$appName-arm64-v8a-$modeLabel-$buildNum.apk"
+$newName = "$appName-$Flavor-arm64-v8a-$modeLabel-$buildNum.apk"
 $newApkPath = Join-Path $targetDir $newName
 
 Copy-Item -Path $expectedApk -Destination $newApkPath -Force

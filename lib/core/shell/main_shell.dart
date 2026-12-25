@@ -8,7 +8,11 @@ import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/services/notification_stack_store.dart';
 import 'package:quest/core/services/push_device_service.dart';
 import 'package:quest/core/services/push_payload.dart';
+import 'package:quest/core/storage/local_storage_service.dart';
+import 'package:quest/core/storage/quest_backup_service.dart';
+import 'package:quest/core/storage/quest_garbage_collector.dart';
 import 'package:quest/core/shell/widgets/singularity_nav_bar.dart';
+import 'package:quest/core/widgets/quest_brand_mark.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/network/network_info.dart';
@@ -25,10 +29,12 @@ class MainShell extends ConsumerStatefulWidget {
   ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends ConsumerState<MainShell> {
+class _MainShellState extends ConsumerState<MainShell>
+    with WidgetsBindingObserver {
   StreamSubscription<String>? _localTapSub;
   StreamSubscription<String>? _fcmTapSub;
   StreamSubscription<NotificationReply>? _replySub;
+  ProviderSubscription<PushDeviceService>? _pushServiceSub;
 
   void _sendNotificationReply(NotificationReply reply) {
     unawaited(
@@ -46,15 +52,19 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _localTapSub =
         AppNotificationService().notificationTapStream.listen(_handleDeepLink);
     _replySub =
         AppNotificationService().replyStream.listen(_sendNotificationReply);
     try {
       _bindFcmTapStream(ref.read(pushDeviceServiceProvider));
-      ref.listenManual<PushDeviceService>(pushDeviceServiceProvider, (_, next) {
-        if (mounted) _bindFcmTapStream(next);
-      });
+      _pushServiceSub = ref.listenManual<PushDeviceService>(
+        pushDeviceServiceProvider,
+        (_, next) {
+          if (mounted) _bindFcmTapStream(next);
+        },
+      );
     } catch (_) {
       // Safe fallback in tests without LocalStorageService override.
     }
@@ -88,10 +98,35 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused) return;
+    unawaited(_runThrottledMaintenance());
+  }
+
+  Future<void> _runThrottledMaintenance() async {
+    try {
+      final prefs = ref.read(localStorageServiceProvider);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final lastMs = prefs.lastMaintenanceAtMs;
+      if (lastMs != null &&
+          nowMs - lastMs < const Duration(hours: 12).inMilliseconds) {
+        return;
+      }
+      await prefs.setLastMaintenanceAtMs(nowMs);
+      await ref.read(questGarbageCollectorProvider).runMaintenance();
+      await ref.read(questBackupServiceProvider).createBackup();
+    } catch (_) {
+      // Optional in minimal widget tests without storage overrides.
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _localTapSub?.cancel();
     _replySub?.cancel();
     _fcmTapSub?.cancel();
+    _pushServiceSub?.close();
     super.dispose();
   }
 
@@ -297,31 +332,13 @@ class _MainShellState extends ConsumerState<MainShell> {
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Column(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: context.colors.questBlue,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: context.colors.questBlue.withValues(
-                                alpha: 0.4,
-                              ),
-                              blurRadius: 12,
-                            ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Icon(LucideIcons.zap, color: Colors.white, size: 22),
-                        ),
-                      ),
+                      const QuestBrandMark(size: 36, glow: true),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                         'Quest',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: context.colors.textPrimary,
                           fontSize: 13,
                         ),
                       ),
@@ -330,7 +347,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                 ),
                 destinations: [
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.clipboard),
+                    icon: Icon(LucideIcons.house),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
@@ -342,7 +359,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                     label: Text('Create'),
                   ),
                   NavigationRailDestination(
-                    icon: _buildConnectIcon(unreadCount),
+                    icon: _buildConnectIcon(context, unreadCount),
                     label: const Text('Connect'),
                   ),
                   const NavigationRailDestination(
@@ -376,29 +393,29 @@ class _MainShellState extends ConsumerState<MainShell> {
               onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
-                  icon: Icons.home,
-                  activeIcon: Icons.home_rounded,
+                  icon: LucideIcons.house,
+                  activeIcon: LucideIcons.house,
                   label: 'Home',
                 ),
                 const SingularityNavItem(
-                  icon: Icons.explore_outlined,
-                  activeIcon: Icons.explore_rounded,
+                  icon: LucideIcons.compass,
+                  activeIcon: LucideIcons.compass,
                   label: 'Explore',
                 ),
                 const SingularityNavItem(
-                  icon: Icons.camera_alt_outlined,
-                  activeIcon: Icons.camera_alt_rounded,
+                  icon: LucideIcons.camera,
+                  activeIcon: LucideIcons.camera,
                   label: 'Create',
                 ),
                 SingularityNavItem(
-                  icon: Icons.groups_outlined,
-                  activeIcon: Icons.groups_rounded,
+                  icon: LucideIcons.messageCircle,
+                  activeIcon: LucideIcons.messageCircle,
                   label: 'Connect',
                   badgeCount: unreadCount,
                 ),
                 const SingularityNavItem(
-                  icon: Icons.person_outline_rounded,
-                  activeIcon: Icons.person_rounded,
+                  icon: LucideIcons.user,
+                  activeIcon: LucideIcons.user,
                   label: 'You',
                 ),
               ],
@@ -406,28 +423,30 @@ class _MainShellState extends ConsumerState<MainShell> {
     );
   }
 
-  Widget _buildConnectIcon(int unreadCount) {
+  Widget _buildConnectIcon(BuildContext context, int unreadCount) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        const Icon(LucideIcons.users),
+        const Icon(LucideIcons.messageCircle),
         if (unreadCount > 0)
           Positioned(
-            right: -2,
-            top: -2,
+            right: -4,
+            top: -4,
             child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                color: Colors.red,
-                shape: BoxShape.circle,
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                color: context.colors.questBlue,
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                unreadCount > 9 ? '9+' : unreadCount.toString(),
+                unreadCount > 99 ? '99+' : unreadCount.toString(),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
                   height: 1,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
                 textAlign: TextAlign.center,
               ),

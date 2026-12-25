@@ -7,6 +7,8 @@ import 'package:quest/features/interaction/messaging/data/models/scheduled_messa
 import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
 import 'package:quest/features/interaction/messaging/data/chat_repository.dart';
 
+part 'parts/chat_provider_actions_part.dart';
+
 enum MessageType {
   text,
   voice,
@@ -46,6 +48,7 @@ class ChatMessage {
   final int? fileSize;
   final PollData? pollData;
   final bool isPinned;
+  final String? senderId;
   final String? senderName;
   final ChatMessageMetadata metadata;
 
@@ -71,6 +74,7 @@ class ChatMessage {
     this.fileSize,
     this.pollData,
     this.isPinned = false,
+    this.senderId,
     this.senderName,
     this.metadata = ChatMessageMetadata.empty,
   });
@@ -101,6 +105,7 @@ class ChatMessage {
     int? fileSize,
     PollData? pollData,
     bool? isPinned,
+    String? senderId,
     String? senderName,
     ChatMessageMetadata? metadata,
   }) {
@@ -126,6 +131,7 @@ class ChatMessage {
       fileSize: fileSize ?? this.fileSize,
       pollData: pollData ?? this.pollData,
       isPinned: isPinned ?? this.isPinned,
+      senderId: senderId ?? this.senderId,
       senderName: senderName ?? this.senderName,
       metadata: metadata ?? this.metadata,
     );
@@ -153,6 +159,7 @@ class ChatMessage {
       fileName: json['fileName'] as String?,
       fileSize: json['fileSize'] as int?,
       isPinned: json['isPinned'] as bool? ?? false,
+      senderId: json['senderId'] as String?,
       senderName: json['senderName'] as String?,
     );
   }
@@ -174,6 +181,7 @@ class ChatMessage {
       'fileName': fileName,
       'fileSize': fileSize,
       'isPinned': isPinned,
+      'senderId': senderId,
       'senderName': senderName,
     };
   }
@@ -384,6 +392,9 @@ class ChatState {
 class ChatNotifier extends StreamNotifier<ChatState> {
   late final ChatRepository _repository;
 
+  void _invalidateScheduled(String threadId) =>
+      ref.invalidate(scheduledMessagesProvider(threadId));
+
   @override
   Stream<ChatState> build() {
     _repository = ref.watch(chatRepositoryProvider);
@@ -567,8 +578,11 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     await _repository.retryMessage(threadId: threadId, messageId: messageId);
   }
 
-  Future<void> deleteThread(String threadId) async {
-    await _repository.deleteThread(threadId);
+  Future<void> deleteThread(
+    String threadId, {
+    bool deleteForBoth = false,
+  }) async {
+    await _repository.deleteThread(threadId, deleteForBoth: deleteForBoth);
   }
 
   Future<void> clearHistory(String threadId) async {
@@ -599,89 +613,6 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     );
   }
 
-  Future<void> votePoll({
-    required String threadId,
-    required String messageId,
-    required String optionId,
-  }) async {
-    await _repository.votePoll(
-      threadId: threadId,
-      messageId: messageId,
-      optionId: optionId,
-    );
-  }
-
-  Future<void> pinMessage({
-    required String threadId,
-    required String messageId,
-  }) async {
-    await _repository.pinMessage(threadId: threadId, messageId: messageId);
-  }
-
-  Future<void> deleteMessage({
-    required String threadId,
-    required String messageId,
-    bool forEveryone = false,
-  }) async {
-    await _repository.deleteMessage(
-      threadId: threadId,
-      messageId: messageId,
-      forEveryone: forEveryone,
-    );
-  }
-
-  Future<void> openRoom(String roomId) async {
-    await _repository.openRoom(roomId);
-  }
-
-  Future<void> closeRoom(String roomId) async {
-    await _repository.closeRoom(roomId);
-  }
-
-  Future<bool> loadOlderMessages(String roomId) async {
-    return await _repository.loadOlderMessages(roomId);
-  }
-
-  Future<void> setTyping(String roomId, bool isTyping) async {
-    await _repository.setTyping(roomId, isTyping);
-  }
-
-  Future<ScheduledMessage> scheduleMessage({
-    required String threadId,
-    required String text,
-    required DateTime scheduledAt,
-    ReplyData? replyTo,
-  }) async {
-    final res = await _repository.scheduleMessage(
-      threadId: threadId,
-      text: text,
-      scheduledAt: scheduledAt,
-      replyTo: replyTo,
-    );
-    ref.invalidate(scheduledMessagesProvider(threadId));
-    return res;
-  }
-
-  Future<void> cancelScheduledMessage(String threadId, String scheduledId) async {
-    await _repository.cancelScheduledMessage(scheduledId);
-    ref.invalidate(scheduledMessagesProvider(threadId));
-  }
-
-  Future<void> sendScheduledNow(String threadId, String scheduledId) async {
-    await _repository.sendScheduledNow(scheduledId);
-    ref.invalidate(scheduledMessagesProvider(threadId));
-  }
-
-  List<CortexSessionSummary> getCortexSessions() =>
-      _repository.getCortexSessions();
-
-  Future<void> startNewCortexSession() => _repository.startNewCortexSession();
-
-  Future<void> resumeCortexSession(String sessionId) =>
-      _repository.resumeCortexSession(sessionId);
-
-  Future<void> deleteCortexSession(String sessionId) =>
-      _repository.deleteCortexSession(sessionId);
 }
 
 final chatProvider = StreamNotifierProvider<ChatNotifier, ChatState>(() {

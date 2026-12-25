@@ -27,14 +27,18 @@ class ChatScrollSync {
     double heightDelta,
   ) {
     if (!controller.hasClients || heightDelta == 0) return;
-    final currentOffset = controller.offset;
+    final pos = controller.positions.lastOrNull;
+    if (pos == null) return;
+    final currentOffset = pos.pixels;
     if (currentOffset <= 120.0) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!controller.hasClients) return;
-      final maxExtent = controller.position.maxScrollExtent;
+      final latestPos = controller.positions.lastOrNull;
+      if (latestPos == null) return;
+      final maxExtent = latestPos.maxScrollExtent;
       final target = (currentOffset + heightDelta).clamp(0.0, maxExtent);
-      controller.jumpTo(target);
+      latestPos.jumpTo(target);
     });
   }
 

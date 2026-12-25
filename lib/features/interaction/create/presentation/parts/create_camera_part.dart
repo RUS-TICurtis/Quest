@@ -47,11 +47,35 @@ extension _CreateCameraPart on _CreateScreenState {
       if (!granted) {
         _updateState(() {
           _isCameraInitialized = false;
+          _cameraPermissionDenied = true;
           _cameraErrorMessage =
-              'Camera access was not allowed on desktop. Click Try Again to grant access, or pick a photo/video from your computer.';
+              'Allow camera access to take photos and videos, or pick from your files.';
         });
         return;
       }
+    } else if (!kIsWeb) {
+      var camStatus = await Permission.camera.status;
+      if (!camStatus.isGranted) {
+        final requested = await Permission.camera.request();
+        camStatus = requested;
+
+        if (!mounted) return;
+        if (!camStatus.isGranted) {
+          final isPermanent =
+              camStatus.isPermanentlyDenied || camStatus.isRestricted;
+          _updateState(() {
+            _isCameraInitialized = false;
+            _cameraPermissionDenied = true;
+            _cameraPermissionPermanentlyDenied = isPermanent;
+            _cameraErrorMessage = isPermanent
+                ? 'Camera access is turned off in system settings.'
+                : 'Allow camera access to take photos and videos.';
+          });
+          return;
+        }
+      }
+      _cameraPermissionDenied = false;
+      _cameraPermissionPermanentlyDenied = false;
     }
 
     if (!mounted) return;
@@ -59,6 +83,15 @@ extension _CreateCameraPart on _CreateScreenState {
       _cameraErrorMessage = null;
     });
     try {
+      bool enableAudio = !kIsWeb;
+      if (!kIsWeb && !DesktopPermissionHelper.isDesktop) {
+        var micStatus = await Permission.microphone.status;
+        if (!micStatus.isGranted) {
+          micStatus = await Permission.microphone.request();
+        }
+        enableAudio = micStatus.isGranted;
+      }
+
       _cameras = await availableCameras();
       if (_cameras == null || _cameras!.isEmpty) {
         if (!mounted) return;
@@ -89,10 +122,20 @@ extension _CreateCameraPart on _CreateScreenState {
         controller = CameraController(
           _cameras![_selectedCameraIndex],
           ResolutionPreset.high,
-          enableAudio: !kIsWeb,
+          enableAudio: enableAudio,
         );
         await controller.initialize();
       } catch (firstErr) {
+        // Never retry camera init on permission denials — that causes an OS loop.
+        if (firstErr is CameraException &&
+            (firstErr.code == 'CameraAccessDenied' ||
+                firstErr.code == 'CameraAccessDeniedWithoutPrompt' ||
+                firstErr.code == 'CameraAccessRestricted')) {
+          try {
+            await controller?.dispose();
+          } catch (_) {}
+          rethrow;
+        }
         debugPrint(
           '[CreateScreen] Primary camera init notice ($firstErr), attempting medium preset fallback…',
         );
@@ -122,8 +165,18 @@ extension _CreateCameraPart on _CreateScreenState {
         _minZoom = await controller.getMinZoomLevel();
         _maxZoom = await controller.getMaxZoomLevel();
         if (_maxZoom > 8.0) _maxZoom = 8.0;
-        _currentZoom = _minZoom;
+        _currentZoom = 1.0.clamp(_minZoom, _maxZoom);
       } catch (_) {}
+
+      try {
+        _minExposureOffset = await controller.getMinExposureOffset();
+        _maxExposureOffset = await controller.getMaxExposureOffset();
+        _currentExposureOffset = 0.0;
+      } catch (_) {
+        _minExposureOffset = -2.0;
+        _maxExposureOffset = 2.0;
+        _currentExposureOffset = 0.0;
+      }
 
       _updateState(() {
         _isCameraInitialized = true;
@@ -137,11 +190,16 @@ extension _CreateCameraPart on _CreateScreenState {
         if (e.code == 'CameraAccessDenied' ||
             e.code == 'CameraAccessDeniedWithoutPrompt' ||
             e.code == 'CameraAccessRestricted') {
-          _cameraErrorMessage =
-              'Camera access was denied. Please enable camera permissions in settings.';
+          _cameraPermissionDenied = true;
+          _cameraPermissionPermanentlyDenied =
+              e.code == 'CameraAccessRestricted' ||
+                  e.code == 'CameraAccessDeniedWithoutPrompt';
+          _cameraErrorMessage = _cameraPermissionPermanentlyDenied
+              ? 'Camera access is turned off in Settings. Open Settings to enable it.'
+              : 'Allow camera access to take photos and videos.';
         } else if (e.code == 'AudioAccessDenied') {
           _cameraErrorMessage =
-              'Microphone access was denied. Please enable microphone permissions in settings.';
+              'Allow microphone access to record videos with sound.';
         } else {
           _cameraErrorMessage = 'Camera error: ${e.description ?? e.code}';
         }
@@ -169,6 +227,9 @@ extension _CreateCameraPart on _CreateScreenState {
   Future<void> _switchCamera() async {
     if (_cameras == null || _cameras!.length < 2) return;
     HapticFeedback.lightImpact();
+    _focusTimer?.cancel();
+    _showFocusReticle = false;
+    _currentExposureOffset = 0.0;
     final nextIndex = (_selectedCameraIndex + 1) % _cameras!.length;
     if (_isRecording && _cameraController != null) {
       try {
@@ -224,74 +285,6 @@ extension _CreateCameraPart on _CreateScreenState {
       });
     } catch (e) {
       debugPrint('Error changing flash mode: $e');
-    }
-  }
-
-  void _cycleZoomPreset() async {
-    if (!_isCameraInitialized || _cameraController == null) return;
-    HapticFeedback.selectionClick();
-
-    double nextZoom;
-    if (_currentZoom < 1.0) {
-      nextZoom = 1.0;
-    } else if (_currentZoom >= 1.0 && _currentZoom < 2.0 && _maxZoom >= 2.0) {
-      nextZoom = 2.0;
-    } else if (_minZoom <= 0.6 && _currentZoom >= 2.0) {
-      nextZoom = 0.5;
-    } else {
-      nextZoom = 1.0;
-    }
-
-    final target = nextZoom.clamp(_minZoom, _maxZoom);
-    _updateState(() {
-      _currentZoom = target;
-      _showZoomBadge = true;
-    });
-
-    try {
-      await _cameraController!.setZoomLevel(target);
-    } catch (_) {}
-
-    _zoomBadgeTimer?.cancel();
-    _zoomBadgeTimer = Timer(const Duration(milliseconds: 1200), () {
-      if (mounted) _updateState(() => _showZoomBadge = false);
-    });
-  }
-
-  void _onViewfinderTap(TapDownDetails details, BoxConstraints constraints) {
-    if (_cameraController == null || !_isCameraInitialized) return;
-    final offset = details.localPosition;
-    final point = Offset(
-      (offset.dx / constraints.maxWidth).clamp(0.0, 1.0),
-      (offset.dy / constraints.maxHeight).clamp(0.0, 1.0),
-    );
-    _cameraController?.setFocusPoint(point);
-    _cameraController?.setExposurePoint(point);
-    _updateState(() {
-      _focusPoint = offset;
-      _showFocusReticle = true;
-    });
-    _focusTimer?.cancel();
-    _focusTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) _updateState(() => _showFocusReticle = false);
-    });
-  }
-
-  void _onScaleStart(ScaleStartDetails details) {
-    _baseScale = _currentZoom;
-  }
-
-  void _onScaleUpdate(ScaleUpdateDetails details) {
-    if (_cameraController == null || !_isCameraInitialized) return;
-    final newZoom = (_baseScale * details.scale).clamp(_minZoom, _maxZoom);
-    if (newZoom != _currentZoom) {
-      _currentZoom = newZoom;
-      _cameraController?.setZoomLevel(newZoom);
-      _updateState(() => _showZoomBadge = true);
-      _zoomBadgeTimer?.cancel();
-      _zoomBadgeTimer = Timer(const Duration(seconds: 1), () {
-        if (mounted) _updateState(() => _showZoomBadge = false);
-      });
     }
   }
 

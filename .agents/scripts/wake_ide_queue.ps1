@@ -1,7 +1,15 @@
 param(
     [string]$WorkspacePath = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path,
-    [switch]$DryRun = $false
+    [switch]$DryRun = $false,
+    [switch]$AllowClosedIde = $false
 )
+
+if (-not $AllowClosedIde) {
+    $runningIde = Get-Process -Name "Antigravity", "Code", "Code - Insiders" -ErrorAction SilentlyContinue
+    if (-not $runningIde) {
+        exit 0
+    }
+}
 
 $queuePath = Join-Path $WorkspacePath ".agents\queue.json"
 if (-not (Test-Path $queuePath)) {

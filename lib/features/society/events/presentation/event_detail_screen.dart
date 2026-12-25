@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/society/events/data/events_provider.dart';
+import 'package:quest/features/world/radar/data/quest_place.dart';
 
 class EventDetailScreen extends ConsumerWidget {
   final String eventId;
@@ -139,6 +140,9 @@ class EventDetailScreen extends ConsumerWidget {
                         child: GestureDetector(
                           onTap: () {
                             HapticFeedback.lightImpact();
+                            if (event.hasCoordinates) {
+                              ref.read(radarFocusProvider.notifier).focusPlace(QuestPlace(id: 'event_${event.id}', title: event.title, subtitle: event.description, address: event.location, lat: event.latitude!, lng: event.longitude!, type: QuestPlaceType.event, entityId: event.id, scheduleLabel: '${event.date} • ${event.time}', attendeeCount: attendeeCount));
+                            }
                             context.push('/radar');
                           },
                           child: _infoCard(

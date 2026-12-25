@@ -163,9 +163,12 @@ class _StoryCreatorScreenState extends ConsumerState<StoryCreatorScreen> {
             ),
             SizedBox(height: 10),
 
-            AspectRatio(
-              aspectRatio: 9 / 12,
-              child: Container(
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: AspectRatio(
+                  aspectRatio: 9 / 12,
+                  child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
                   gradient: LinearGradient(
@@ -384,6 +387,8 @@ class _StoryCreatorScreenState extends ConsumerState<StoryCreatorScreen> {
                     ),
                   ],
                 ),
+              ),
+            ),
               ),
             ),
             SizedBox(height: 24),

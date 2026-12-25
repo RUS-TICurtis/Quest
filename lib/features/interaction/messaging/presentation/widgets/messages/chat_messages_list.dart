@@ -111,10 +111,26 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
     final onShowContextMenu = widget.onShowContextMenu;
     final onOpenImage = widget.onOpenImage;
     final onOpenVideo = widget.onOpenVideo;
-    final messages = thread.messages;
+    // Deduplicate by message ID so streaming/session transitions never mount
+    // two widgets sharing the same GlobalKey.
+    final seenIds = <String>{};
+    final uniqueMessages = <ChatMessage>[];
+    for (final m in thread.messages) {
+      if (seenIds.add(m.id)) {
+        uniqueMessages.add(m);
+      }
+    }
+    final messages = uniqueMessages;
     final groupingInfos = messages.map((message) {
+      final senderKey = message.isMe
+          ? 'me'
+          : ((message.senderId?.trim().isNotEmpty ?? false)
+              ? message.senderId!.trim()
+              : (message.senderName?.trim().isNotEmpty ?? false)
+                  ? message.senderName!.trim()
+                  : 'peer');
       return MessageGroupingInfo(
-        senderId: message.isMe ? 'me' : (message.senderName ?? 'peer'),
+        senderId: senderKey,
         sentAt: message.sentAt ?? DateTime.now(),
       );
     }).toList();
@@ -139,6 +155,7 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
       return FirstTimeChatWelcome(
         peerName: thread.name,
         isAiGuide: thread.isAiGuide,
+        isSelfPocket: threadId == 'pocket' || threadId == 'saved_messages',
         onSendGreeting: onSendGreeting,
       );
     }
@@ -149,6 +166,7 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
           onNotification: _onScrollNotification,
           child: ListView.builder(
             controller: scrollController,
+            primary: false,
             reverse: true,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
             itemCount: messages.length + (isPeerTyping ? 1 : 0),
