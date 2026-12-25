@@ -106,10 +106,10 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                           duration: const Duration(milliseconds: 200),
                           curve: Curves.easeOutCubic,
                           width: 64,
-                          height: 32,
+                          height: 36,
                           decoration: BoxDecoration(
                             color: isSelected ? pillColor : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(18),
                           ),
                           child: Stack(
                             clipBehavior: Clip.none,
@@ -120,7 +120,7 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                                 child: Icon(
                                   isSelected ? item.activeIcon : item.icon,
                                   key: ValueKey(isSelected),
-                                  size: 24,
+                                  size: 27,
                                   color: isSelected
                                       ? activeColor
                                       : inactiveColor,

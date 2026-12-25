@@ -66,13 +66,14 @@ class ChatMessagesList extends ConsumerStatefulWidget {
 }
 
 class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
-  bool _showDatePill = false;
-  String _floatingDateLabel = 'Today';
+  final ValueNotifier<({bool show, String label})> _datePillNotifier =
+      ValueNotifier((show: false, label: 'Today'));
   Timer? _dateHideTimer;
 
   @override
   void dispose() {
     _dateHideTimer?.cancel();
+    _datePillNotifier.dispose();
     super.dispose();
   }
 
@@ -80,15 +81,16 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
     if (notification is ScrollUpdateNotification &&
         widget.thread.messages.isNotEmpty) {
       final latest = widget.thread.messages.last.sentAt;
-      if (!_showDatePill) {
-        setState(() {
-          _showDatePill = true;
-          _floatingDateLabel = _dateLabel(latest);
-        });
+      final label = _dateLabel(latest);
+      final cur = _datePillNotifier.value;
+      if (!cur.show || cur.label != label) {
+        _datePillNotifier.value = (show: true, label: label);
       }
       _dateHideTimer?.cancel();
       _dateHideTimer = Timer(const Duration(milliseconds: 1200), () {
-        if (mounted) setState(() => _showDatePill = false);
+        if (mounted) {
+          _datePillNotifier.value = (show: false, label: _datePillNotifier.value.label);
+        }
       });
     }
     return false;
@@ -217,13 +219,9 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
                           previousDate.day != currentDate.day));
               final isHighlighted =
                   widget.highlightedMessageId == message.id;
-              final itemKey = widget.itemKeys?.putIfAbsent(
-                message.id,
-                () => GlobalKey(),
-              );
 
               return AnimatedContainer(
-                key: itemKey ?? ValueKey(message.clientId ?? message.id),
+                key: ValueKey(message.clientId ?? message.id),
                 duration: const Duration(milliseconds: 280),
                 color: isHighlighted
                     ? context.colors.questBlue.withValues(alpha: 0.16)
@@ -308,10 +306,13 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
           right: 0,
           child: IgnorePointer(
             child: Center(
-              child: AnimatedOpacity(
-                opacity: _showDatePill ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 220),
-                child: DateSeparatorChip(text: _floatingDateLabel),
+              child: ValueListenableBuilder<({bool show, String label})>(
+                valueListenable: _datePillNotifier,
+                builder: (_, pill, _) => AnimatedOpacity(
+                  opacity: pill.show ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 220),
+                  child: DateSeparatorChip(text: pill.label),
+                ),
               ),
             ),
           ),
