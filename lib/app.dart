@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quest/core/services/share/inbound_share_controller.dart';
+import 'package:quest/core/services/share/inbound_share_router.dart';
+import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/active_call_banner.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/incoming_call_overlay.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -23,11 +27,49 @@ class QuestApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     AppLauncherService.instance.initialize(router);
     AppNotificationService().bindRouter(router);
+    unawaited(ref.read(inboundShareProvider.notifier).initialize());
+
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      final prevLevel = prev?.accessLevel;
+      final nextLevel = next.accessLevel;
+      if (prevLevel != AccessLevel.member && nextLevel == AccessLevel.member) {
+        ref.read(inboundShareProvider.notifier).resumeDeferredAfterLogin();
+      } else if (prevLevel == AccessLevel.member &&
+          nextLevel != AccessLevel.member) {
+        unawaited(ref.read(inboundShareProvider.notifier).handleLogout());
+      }
+    });
+
+    ref.listen<InboundShareState>(inboundShareProvider, (_, next) {
+      final payload = next.activePayload;
+      if (payload == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final navContext = router.routerDelegate.navigatorKey.currentContext;
+        if (navContext == null || !navContext.mounted) return;
+        unawaited(
+          dispatchInboundShare(
+            context: navContext,
+            ref: ref,
+            router: router,
+            payload: payload,
+            messengerKey: rootScaffoldMessengerKey,
+          ),
+        );
+      });
+    });
+
     ref.listen(chatProvider, (_, next) {
       final threads = next.asData?.value.threads;
       if (threads == null) return;
       final totalUnread = threads.fold<int>(0, (sum, t) => sum + t.unread);
       AppLauncherService.instance.syncUnreadCount(totalUnread);
+
+      final recent = threads
+          .where((t) => !t.isAiCoach)
+          .take(6)
+          .map((t) => (id: t.id, name: t.name))
+          .toList();
+      ref.read(inboundShareProvider.notifier).syncDirectShareContacts(recent);
     });
     return MaterialApp.router(
       title: 'Quest',

@@ -1000,3 +1000,57 @@
     - `CommunityPostCard` (author header)
     - `UserSearchScreen` (search results)
     - `InAppShareSheet` (chat recipient avatars)
+
+## 2026-12-28 — Bi-Directional Android Share Sheet Integration (Inbound + Outbound + Direct Share)
+- **Android Manifest & XML Resources**:
+  - Updated `android/app/src/main/AndroidManifest.xml`: replaced the wildcard `ACTION_SEND`/`ACTION_SEND_VERIFIED` (`*/*`) filter on `.MainActivity` with three `<activity-alias>` targets (`.ShareToChatAlias`, `.ShareToStoryAlias`, `.ShareToPostAlias`) supporting `ACTION_SEND` and `ACTION_SEND_MULTIPLE`, plus `androidx.core.content.FileProvider`.
+  - Added `android/app/src/main/res/xml/file_paths.xml` and `android/app/src/main/res/xml/shortcuts.xml`.
+- **Native Kotlin Bridge**:
+  - Created `android/app/src/main/kotlin/com/quest/quest/ShareBridgeHandler.kt` and wired it into `MainActivity.kt` (`onCreate`, `onNewIntent`, `configureFlutterEngine`, `onDestroy`) for cold/warm inbound `content://` copying (50 MB/file, 10-file cap, background executor), cache cleanup, `FileProvider` outbound sharing with `ClipData` previews, and `ShortcutManagerCompat` Direct Share shortcuts.
+- **Flutter / Dart Layer**:
+  - Created `lib/core/services/share/app_share_bridge.dart`, `lib/core/services/share/inbound_share_controller.dart`, `lib/core/services/share/inbound_share_router.dart`, and `lib/core/widgets/inbound_send_to_sheet.dart`.
+  - Updated `lib/core/widgets/in_app_share_sheet.dart` with a **More** action invoking `AppShareBridge.shareOutbound`.
+  - Updated `lib/app.dart` to initialize inbound share listening, defer/resume shares across guest/login transitions, purge cache & Direct Share shortcuts on logout, and sync top recent non-AI chats to Android Direct Share.
+- **Tests**:
+  - Added `test/core/services/share/inbound_share_test.dart`.
+
+## 2026-12-28 — iOS Native Outbound Share Sheet & Desktop/Web Clipboard Fallback
+- Updated `ios/Runner/AppDelegate.swift` to register `com.quest.quest/share_methods` and present `UIActivityViewController` (with iPad popover anchor) for `shareOutbound`.
+- Updated `lib/core/services/share/app_share_bridge.dart` to enable `shareOutbound` on both Android and iOS (`isOutboundSupported`).
+- Updated `lib/core/widgets/in_app_share_sheet.dart` so **More** falls back cleanly to copying the link with a snackbar on Desktop/Web.
+
+## 2026-12-28 — Autonomous 3D Icon & Emoji Asset Factory Skill + Scripts
+- Created `.agents/skills/3d-asset-factory/SKILL.md` governing headless Blender EEVEE 3D rendering, 8GB RAM safety, MIT/CC0/Apache-2.0/CC-BY-4.0 licensing, and strict visual QA.
+- Added `tools/asset_factory/render_3d_blender.py` (with `use_fake_user = True` material retention, post-scale normalized bevels/extrusion, and `--preserve-colors` multi-layer emoji mode) and `tools/asset_factory/pack_atlas.py` (strict 1px border QA gate + WebP sprite sheet & JSON atlas output).
+- Added `tools/asset_factory/renders/` to `.gitignore`.
+
+## 2026-12-28 — Real Quest Account Deletion Pipeline (Edge Function + Settings UI)
+- Rewrote `supabase/functions/delete-account/index.ts` for Quest's schema (replacing leftover FinishD table/email references): clears non-cascading FK references (`videos.reviewed_by`, `creator_videos.reviewed_by`, `stories.user_id`, `push_devices.user_id`), purges user-owned media in the `gallery` Storage bucket, and calls `auth.admin.deleteUser(userId)` to trigger `ON DELETE CASCADE` across Quest tables.
+- Added `AuthNotifier.deleteAccount()` in `lib/features/identity/auth/data/auth_provider.dart`.
+- Created `lib/features/identity/settings/presentation/dialogs/delete_account_dialog.dart` (typed `DELETE` confirmation) and wired **Delete Account** into `lib/features/identity/settings/presentation/screens/settings_screen.dart` under **Account & Security**.
+
+## 2026-12-28 — Static HTML/CSS/JS Website Template (`site/template/`)
+- Created a self-contained, zero-Stitch static HTML/CSS/JS revamp prototype under `site/template/` modeled on the consumer mobile-app rhythm from Figma (`Mobile App Landing Page (Community)`) and Quest's Dark Satin Glass palette (`#030712`, `#111827`, `#2563EB`, `#374151`).
+- Added `site/template/assets/style.css`, `site/template/assets/site.js` (mobile drawer + copy buttons), `site/template/assets/quest_logo_transparent.png`, and all 8 pages (`index.html`, `downloads.html`, `support.html`, `open.html`, `privacy.html`, `terms.html`, `guidelines.html`, `delete-account.html`) with verified relative links and zero double-padded phone frames.
+
+## 2026-12-28 — `site/template/` Redesign Upgrade (Dark/Light Mode + Tabbed `features.html`)
+- Upgraded `site/template/assets/style.css` and `site/template/assets/site.js` with full **Dark & Light Mode** support (`localStorage` + `prefers-color-scheme`), high-contrast Quest Blue accent band, sharper typography, polished single-bezel phone mockups, and interactive tab switching.
+- Created dedicated `site/template/features.html` with 4 interactive tabs (**Quests & Radar**, **Communities & Events**, **Chats & Stories**, **Live Stages**).
+- Removed all `qwst.run` tags and pills from the frontend across all 9 pages in `site/template/` and pointed all navigation/footer `Features` links to `./features.html`.
+
+## 2026-12-28 — `site/template/` Downloads Readability, Mobile Flex & Tabular Footer
+- Rebuilt `site/template/downloads.html` with semantic `<h1>`, live release status pill, structured `.download-card` layout (`.platform-tag`, 3-column `.spec-list` for Version/Format/Arch), high-contrast SHA256 verification card, and numbered `.step-list` iOS sideload guide.
+- Updated `site/template/assets/style.css` for full-width mobile CTAs (`min-height: 44px`), safe `.code-row` wrapping, and a responsive **tabular footer grid** (4 columns on desktop → brand row + 3 columns on tablet → brand row + 2-column grid on mobile).
+
+## 2026-12-28 — `site/template/` Button Contrast, How-It-Works Overlap Carousel & De-Carding
+- Fixed unreadable Android **Download ARM64 APK** button text in `site/template/assets/style.css` (changed `.card a` → `.card a:not(.btn)` so `.btn-primary` keeps `#ffffff` text).
+- Upgraded **How It Works** in `site/template/index.html` to `.step-card` cards with styled description boxes overlapping the **bottom half** of each phone screen (3-column row on desktop, horizontal scroll-snap carousel on tablet/mobile).
+- De-carded **Communities & Events**, **Messaging & Live Stages**, **Google Sign-In Transparency**, and the **Pre-footer CTA** into open full-width bands with richer copy and a borderless blue CTA band.
+- Converted the mobile/tablet legal sidebar (`.legal-sidebar`) into a sticky single-row horizontal scrollable tab bar with auto-scroll for the active tab in `site/template/assets/site.js`.
+
+## 2026-12-28 — `site/template/faq.html` (Q&A / FAQ Page)
+- Added `site/template/faq.html` with borderless native `<details>/<summary>` accordions grouped into **Getting Started**, **Downloads & Installation**, and **Privacy, Safety & Accounts** (real Quest details for Google Sign-In, Radar visibility, sideloading, checksums, and account deletion).
+- Added `.faq-*` styles in `site/template/assets/style.css`, linked `./faq.html` from `site/template/support.html`, and added `FAQ` under **Support** in the footer across all 10 pages.
+
+## 2026-12-28 — Hardened Multi-Platform Release CI/CD (`release-builds.yml`)
+- Updated `.github/workflows/release-builds.yml`: defaulted `build_ios` and `build_linux` to `true`, added workflow `concurrency` guard, added per-job `timeout-minutes` (`40m` Android/Windows/Linux, `45m` iOS), and added optional Android release keystore decoding from GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).

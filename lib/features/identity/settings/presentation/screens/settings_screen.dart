@@ -9,6 +9,7 @@ import 'package:quest/core/video/feed_video_pool.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/settings/presentation/dialogs/change_password_dialog.dart';
+import 'package:quest/features/identity/settings/presentation/dialogs/delete_account_dialog.dart';
 import 'package:quest/features/identity/settings/presentation/dialogs/sign_out_dialog.dart';
 import 'package:quest/features/identity/settings/presentation/dialogs/theme_palette_sheet.dart';
 import 'package:quest/features/identity/settings/presentation/widgets/settings_profile_card.dart';
@@ -178,6 +179,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 onChanged: (v) {
                   setState(() => _readReceipts = v);
                   prefs.setBool(LocalStorageService.keyReadReceipts, v);
+                },
+              ),
+              const SettingsDivider(),
+              ListTile(
+                leading: Icon(LucideIcons.trash2, color: colors.crimson),
+                title: Text('Delete Account',
+                    style: TextStyle(
+                        color: colors.crimson, fontWeight: FontWeight.w600)),
+                subtitle: Text('Permanently delete your account and data',
+                    style: TextStyle(color: colors.textMuted, fontSize: 12)),
+                trailing: Icon(LucideIcons.chevronRight, color: colors.textMuted),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  DeleteAccountDialog.show(context);
                 },
               ),
             ],

@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-12_
+_Last Modified: 2026-12-28_
 
 ## 6. State Management Architecture (Riverpod 3.x)
 

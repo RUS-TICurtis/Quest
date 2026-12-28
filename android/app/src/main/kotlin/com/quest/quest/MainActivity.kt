@@ -1,11 +1,13 @@
 package com.quest.quest
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -25,9 +27,28 @@ class MainActivity : FlutterActivity() {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var sideKeyMode: String = "none" // "none" | "ringing" | "active"
     private var sideKeySink: EventChannel.EventSink? = null
+    private lateinit var shareBridge: ShareBridgeHandler
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        shareBridge = ShareBridgeHandler(this)
+        shareBridge.handleInitialIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::shareBridge.isInitialized) {
+            shareBridge.handleNewIntent(intent)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!::shareBridge.isInitialized) {
+            shareBridge = ShareBridgeHandler(this)
+        }
+        shareBridge.attachToEngine(flutterEngine)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -227,6 +248,9 @@ class MainActivity : FlutterActivity() {
         }
         sideKeyMode = "none"
         sideKeySink = null
+        if (::shareBridge.isInitialized) {
+            shareBridge.dispose()
+        }
         super.onDestroy()
     }
 }

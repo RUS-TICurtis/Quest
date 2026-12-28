@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quest/core/services/share/app_share_bridge.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
@@ -418,6 +419,37 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
                     HapticFeedback.lightImpact();
                     onShared?.call();
                     router.push('/guilds');
+                  },
+                ),
+                _buildOption(
+                  context,
+                  icon: LucideIcons.share2,
+                  label: 'More',
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final emerald = context.colors.emerald;
+                    final shareUrl = widget.shareUrl;
+                    final title = widget.title;
+                    final onShared = widget.onShared;
+                    Navigator.pop(context);
+                    HapticFeedback.lightImpact();
+                    final ok = await AppShareBridge.shareOutbound(
+                      text: shareUrl,
+                      title: title,
+                    );
+                    if (ok) {
+                      onShared?.call();
+                    } else {
+                      await Clipboard.setData(ClipboardData(text: shareUrl));
+                      onShared?.call();
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: const Text('Link copied to clipboard'),
+                          backgroundColor: emerald,
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    }
                   },
                 ),
               ],

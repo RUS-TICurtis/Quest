@@ -211,6 +211,48 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  /// Permanently deletes the current member account via the `delete-account`
+  /// Supabase Edge Function, then wipes local session state and signs out.
+  Future<void> deleteAccount() async {
+    if (state.accessLevel != AccessLevel.member) {
+      throw StateError('Only signed-in members can delete an account.');
+    }
+
+    _signingOut = true;
+    state = state.copyWith(isLoading: true);
+    try {
+      try {
+        await ref
+            .read(pushDeviceServiceProvider)
+            .unregisterCurrentDevice()
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {}
+
+      final response = await Supabase.instance.client.functions
+          .invoke('delete-account')
+          .timeout(const Duration(seconds: 20));
+      if (response.status >= 400) {
+        final data = response.data;
+        final msg = data is Map && data['error'] != null
+            ? data['error'].toString()
+            : 'Failed to delete account (HTTP ${response.status})';
+        throw Exception(msg);
+      }
+
+      try {
+        await _repository.signOut();
+      } catch (_) {}
+      await _wipeSessionState();
+      _lastKnownUserId = null;
+      state = state.copyWith(clearUser: true, isLoading: false);
+    } catch (e) {
+      state = state.copyWith(isLoading: false);
+      rethrow;
+    } finally {
+      _signingOut = false;
+    }
+  }
+
   Future<void> signInWithEmail(String email, String password) async {
     state = state.copyWith(isLoading: true);
     try {

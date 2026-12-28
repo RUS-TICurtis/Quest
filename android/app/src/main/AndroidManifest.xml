@@ -42,16 +42,13 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <!-- Allows this app to receive shared content and appear in the Android share sheet -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND"/>
-                <action android:name="android.intent.action.SEND_VERIFIED"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="*/*"/>
             </intent-filter>
             <!-- Deep link filter for Supabase Auth redirect (flavor-scoped) -->
             <intent-filter>
@@ -76,6 +73,64 @@
                 <data android:scheme="https" android:host="questrun-one.vercel.app" />
             </intent-filter>
         </activity>
+        <!-- Inbound Share Target 1: Chats (text, single & multiple media/files + Direct Share) -->
+        <activity-alias
+            android:name=".ShareToChatAlias"
+            android:targetActivity=".MainActivity"
+            android:label="${appName} Chats"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/*"/>
+            </intent-filter>
+        </activity-alias>
+        <!-- Inbound Share Target 2: Status / Story (single image or video) -->
+        <activity-alias
+            android:name=".ShareToStoryAlias"
+            android:targetActivity=".MainActivity"
+            android:label="${appName} Status"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+        </activity-alias>
+        <!-- Inbound Share Target 3: New Post / Experience (text, links, images, videos) -->
+        <activity-alias
+            android:name=".ShareToPostAlias"
+            android:targetActivity=".MainActivity"
+            android:label="${appName} Post"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+        </activity-alias>
+        <!-- Outbound FileProvider for rich native Android Share Sheet previews -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"/>
+        </provider>
         <receiver
             android:name=".QuestQuickLauncherWidget"
             android:exported="true">

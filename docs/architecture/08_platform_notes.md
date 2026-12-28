@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-25_
+_Last Modified: 2026-12-28_
 
 # 8. Platform Notes
 
@@ -16,6 +16,7 @@ _Last Modified: 2026-12-25_
 - `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` in `android/app/src/main/AndroidManifest.xml` ensure release APK builds have full network connectivity for Supabase and Google Auth.
 - Flavor-parameterized deep links (`${authScheme}://login-callback` and `${launchScheme}://launch`) prevent side-by-side OAuth and Home Widget collisions between `Quest` (`prod`) and `Quest Dev` (`dev`).
 - `<queries>` declares `https`, `mailto`, `tel`, and `PROCESS_TEXT` for Android 11+ `url_launcher` package visibility.
+- **Bi-Directional Android Share Sheet**: `AndroidManifest.xml` declares three `<activity-alias>` targets (`.ShareToChatAlias`, `.ShareToStoryAlias`, `.ShareToPostAlias`) plus `androidx.core.content.FileProvider` (`res/xml/file_paths.xml`) and Direct Share shortcuts (`res/xml/shortcuts.xml`), bridged via `ShareBridgeHandler.kt` (`com.quest.quest/share_methods`, `com.quest.quest/share_inbound_stream`) with 50 MB/file and 10-file inbound caps and `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` replay protection.
 - `android/app/proguard-rules.pro` keeps LiveKit/WebRTC JNI classes (`org.webrtc.**`, `io.livekit.**`, `com.cloudwebrtc.webrtc.**`) for Release R8 builds.
 - `Env.flavor` / `Env.isDev` loads `.env.dev` (falling back to `.env`) when built with `--dart-define=FLAVOR=dev`.
 - Google Sign-In Android OAuth Client IDs are registered in Google Cloud Console (`quest-845a8`) for both flavors:

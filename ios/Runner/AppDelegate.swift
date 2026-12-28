@@ -75,5 +75,70 @@ import UIKit
         result(FlutterMethodNotImplemented)
       }
     }
+
+    let shareChannel = FlutterMethodChannel(
+      name: "com.quest.quest/share_methods",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    shareChannel.setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any]
+      switch call.method {
+      case "shareOutbound":
+        let text = args?["text"] as? String
+        let title = args?["title"] as? String
+        let filePaths = (args?["filePaths"] as? [String]) ?? []
+        DispatchQueue.main.async {
+          var items: [Any] = []
+          for path in filePaths {
+            let url = URL(fileURLWithPath: path)
+            if FileManager.default.fileExists(atPath: url.path) {
+              items.append(url)
+            }
+          }
+          if let text = text, !text.isEmpty {
+            items.append(text)
+          }
+          guard !items.isEmpty,
+                let rootVC = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene })
+                  .flatMap({ $0.windows })
+                  .first(where: { $0.isKeyWindow })?.rootViewController else {
+            result(false)
+            return
+          }
+          var topVC = rootVC
+          while let presented = topVC.presentedViewController {
+            topVC = presented
+          }
+          let activityVC = UIActivityViewController(
+            activityItems: items,
+            applicationActivities: nil
+          )
+          if let title = title, !title.isEmpty {
+            activityVC.setValue(title, forKey: "subject")
+          }
+          if let popover = activityVC.popoverPresentationController {
+            popover.sourceView = topVC.view
+            popover.sourceRect = CGRect(
+              x: topVC.view.bounds.midX,
+              y: topVC.view.bounds.midY,
+              width: 0,
+              height: 0
+            )
+            popover.permittedArrowDirections = []
+          }
+          topVC.present(activityVC, animated: true)
+          result(true)
+        }
+      case "getInitialShare":
+        result(nil)
+      case "clearInboundCache",
+           "pushDirectShareContact",
+           "clearDirectShareContacts":
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open in Quest</title>
+  <meta name="description" content="Open this link directly in the Quest app." />
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./index.html">
+        <img src="./assets/quest_logo_transparent.png" alt="Quest logo" />
+        <span>Quest</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="./index.html">Home</a>
+        <a href="./features.html">Features</a>
+        <a href="./downloads.html">Downloads</a>
+        <a href="./guidelines.html">Guidelines</a>
+        <a href="./support.html">Support</a>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">☀</button>
+        <a class="btn btn-primary btn-sm" href="./downloads.html">Get App</a>
+        <button id="menu-toggle" class="icon-btn menu-btn" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      </div>
+    </div>
+    <nav id="mobile-drawer" class="mobile-drawer" aria-label="Mobile Navigation">
+      <a href="./index.html">Home</a>
+      <a href="./features.html">Features</a>
+      <a href="./downloads.html">Downloads</a>
+      <a href="./guidelines.html">Guidelines</a>
+      <a href="./support.html">Support</a>
+    </nav>
+  </header>
+
+  <main class="wrap center-page">
+    <div class="open-card">
+      <img src="./assets/quest_logo_transparent.png" alt="Quest logo" />
+      <h1 id="link-title">Open in Quest</h1>
+      <p id="link-desc">Tap below to open this content directly inside the Quest app.</p>
+      <div class="open-actions">
+        <a class="btn btn-primary" id="open-app-btn" href="quest://launch/home">Open Quest App</a>
+        <a class="btn btn-secondary" href="./downloads.html">Get Quest</a>
+        <button id="copy-code-btn" class="btn btn-secondary" type="button" style="display:none;">Copy Invite Code</button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-col">
+        <a class="brand" href="./index.html">
+          <img src="./assets/quest_logo_transparent.png" alt="Quest logo" />
+          <span>Quest</span>
+        </a>
+        <p class="footer-brand-note">Run your world.</p>
+        <p class="footer-copy">&copy; 2026 Quest. All rights reserved.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Product</h4>
+        <ul>
+          <li><a href="./downloads.html">Downloads</a></li>
+          <li><a href="./features.html">Features</a></li>
+          <li><a href="./open.html">Open in App</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Safety &amp; Legal</h4>
+        <ul>
+          <li><a href="./guidelines.html">Community Guidelines</a></li>
+          <li><a href="./privacy.html">Privacy Policy</a></li>
+          <li><a href="./terms.html">Terms of Service</a></li>
+          <li><a href="./delete-account.html">Delete Account</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Support</h4>
+        <ul>
+          <li><a href="./support.html">Support Center</a></li>
+          <li><a href="./faq.html">FAQ</a></li>
+          <li><a href="mailto:curtispapaankomahpoku@gmail.com">Contact Us</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./assets/site.js"></script>
+  <script>
+    (function () {
+      var raw = window.location.pathname.replace(/^\/+|\/+$/g, "");
+      var parts = raw.split("/");
+      var section = parts[0] || "";
+      var id = parts[1] || "";
+      var labels = {
+        experience: "Open Experience in Quest",
+        stage: "Join Live Stage in Quest",
+        story: "View Story in Quest",
+        communities: "Open Community in Quest",
+        invite: "Join Quest via Invite"
+      };
+      if (labels[section]) {
+        document.getElementById("link-title").textContent = labels[section];
+        document.title = labels[section] + " — Quest";
+      }
+      if (section) {
+        document.getElementById("open-app-btn").href =
+          "quest://launch/" + encodeURIComponent(section) + (id ? "/" + encodeURIComponent(id) : "");
+      }
+      if (section === "invite" && id) {
+        var copyBtn = document.getElementById("copy-code-btn");
+        copyBtn.style.display = "inline-flex";
+        copyBtn.setAttribute("data-copy", id);
+        copyBtn.textContent = "Copy Invite Code: " + id;
+      }
+    })();
+  </script>
+</body>
+</html>
