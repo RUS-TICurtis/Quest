@@ -11,7 +11,13 @@
 
 # Changelog
 
-_Last Modified: 2026-12-25_
+_Last Modified: 2026-12-28_
+
+## 2026-12-28 — Google Search Console Meta Tag (`site/index.html`)
+- Added `<meta name="google-site-verification" ... />` to `<head>` in [index.html](file:///c:/Users/Curtis/Documents/_Github/Quest/site/index.html) for Google Search Console HTML-tag ownership verification.
+
+## 2026-12-26 — OAuth Verification Landing Page Update (`site/index.html`)
+- Added an explicit application purpose, core features, and Google Sign-In scope/API usage disclosure section to [index.html](file:///c:/Users/Curtis/Documents/_Github/Quest/site/index.html) to satisfy Google Cloud OAuth branding verification requirements.
 
 ## 2026-12-25 — App-Wide Map Places, Gatherings, Event Sites & Meeting Sites
 - Added shared `QuestPlace`, `radarFocusProvider`, reusable `MapLocationPickerSheet`, `RadarLayerFilterBar` (`All`/`People`/`Events`/`Sites`/`Beacons`), and `RadarPlacePreviewSheet` with native Maps Directions handoff.

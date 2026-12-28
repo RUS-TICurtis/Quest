@@ -131,3 +131,8 @@ files_to_revert.txt
 
 # Images/screenshots (root only; allow assets in subdirectories)
 /flutter*.png
+.vercel
+.env*
+
+# Temporary headless Blender 3D asset factory renders
+tools/asset_factory/renders/

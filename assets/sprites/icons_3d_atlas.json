@@ -1,0 +1,14 @@
+{
+  "assetPath": "assets/sprites/icons_3d_atlas.webp",
+  "columns": 16,
+  "cellSize": 72,
+  "totalCount": 6,
+  "indexByName": {
+    "doctor": 0,
+    "fire": 1,
+    "heart": 2,
+    "quest_bolt": 3,
+    "quest_star": 4,
+    "smile": 5
+  }
+}
