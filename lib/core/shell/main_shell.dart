@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -361,18 +362,18 @@ class _MainShellState extends ConsumerState<MainShell>
                 ),
                 destinations: [
                   const NavigationRailDestination(
-                    icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home_rounded),
+                    icon: Icon(CupertinoIcons.house),
+                    selectedIcon: Icon(CupertinoIcons.house_fill),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(Icons.explore_outlined),
-                    selectedIcon: Icon(Icons.explore_rounded),
+                    icon: Icon(CupertinoIcons.compass),
+                    selectedIcon: Icon(CupertinoIcons.compass_fill),
                     label: Text('Explore'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(Icons.photo_camera_outlined, size: 26),
-                    selectedIcon: Icon(Icons.photo_camera_rounded, size: 26),
+                    icon: Icon(CupertinoIcons.camera, size: 26),
+                    selectedIcon: Icon(CupertinoIcons.camera_fill, size: 26),
                     label: Text('Create'),
                   ),
                   NavigationRailDestination(
@@ -382,8 +383,8 @@ class _MainShellState extends ConsumerState<MainShell>
                     label: const Text('Connect'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(Icons.person_outline_rounded),
-                    selectedIcon: Icon(Icons.person_rounded),
+                    icon: Icon(CupertinoIcons.person),
+                    selectedIcon: Icon(CupertinoIcons.person_fill),
                     label: Text('You'),
                   ),
                 ],
@@ -413,29 +414,29 @@ class _MainShellState extends ConsumerState<MainShell>
               onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
-                  icon: Icons.home_outlined,
-                  activeIcon: Icons.home_rounded,
+                  icon: CupertinoIcons.house,
+                  activeIcon: CupertinoIcons.house_fill,
                   label: 'Home',
                 ),
                 const SingularityNavItem(
-                  icon: Icons.explore_outlined,
-                  activeIcon: Icons.explore_rounded,
+                  icon: CupertinoIcons.compass,
+                  activeIcon: CupertinoIcons.compass_fill,
                   label: 'Explore',
                 ),
                 const SingularityNavItem(
-                  icon: Icons.photo_camera_outlined,
-                  activeIcon: Icons.photo_camera_rounded,
+                  icon: CupertinoIcons.camera,
+                  activeIcon: CupertinoIcons.camera_fill,
                   label: 'Create',
                 ),
                 SingularityNavItem(
-                  icon: Icons.groups_outlined,
-                  activeIcon: Icons.groups_rounded,
+                  icon: CupertinoIcons.person_2,
+                  activeIcon: CupertinoIcons.person_2_fill,
                   label: 'Connect',
                   badgeCount: unreadCount,
                 ),
                 const SingularityNavItem(
-                  icon: Icons.person_outline_rounded,
-                  activeIcon: Icons.person_rounded,
+                  icon: CupertinoIcons.person,
+                  activeIcon: CupertinoIcons.person_fill,
                   label: 'You',
                 ),
               ],
@@ -451,7 +452,7 @@ class _MainShellState extends ConsumerState<MainShell>
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Icon(filled ? Icons.groups_rounded : Icons.groups_outlined),
+        Icon(filled ? CupertinoIcons.person_2_fill : CupertinoIcons.person_2),
         if (unreadCount > 0)
           Positioned(
             right: -4,
