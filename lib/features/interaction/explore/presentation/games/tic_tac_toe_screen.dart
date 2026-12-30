@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +9,7 @@ import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart'
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_history_store.dart';
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_state_store.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_ai.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_app_bar.dart';
 import 'package:quest/features/interaction/explore/presentation/games/game_realtime.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_history_sheet.dart';
@@ -45,6 +45,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   final List<String?> _board = List.filled(9, null);
   bool _isXTurn = true;
   bool _vsAi = true;
+  TicTacToeDifficulty _aiDifficulty = TicTacToeDifficulty.smart;
   late String _localMark;
   String? _winner;
   List<int> _winLine = const [];
@@ -173,13 +174,23 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       if (!mounted) return;
       setState(() {
         _isSendingOnlineEvent = false;
-        if (sent) _localMark = nextMark;
+        if (sent) {
+          _localMark = nextMark;
+          final tmp = _xWins;
+          _xWins = _oWins;
+          _oWins = tmp;
+        }
       });
       return;
     }
 
     setState(() {
       _localMark = _localMark == 'X' ? 'O' : 'X';
+      if (_vsAi) {
+        final tmp = _xWins;
+        _xWins = _oWins;
+        _oWins = tmp;
+      }
     });
     _persistSavedState();
     if (_vsAi && _localMark == 'O' && _isXTurn) {
@@ -249,6 +260,8 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
             final senderMark = payload['senderMark'] as String?;
             final round = (payload['round'] as num?)?.toInt();
             if (!mounted ||
+                _board.any((c) => c != null) ||
+                _winner != null ||
                 (senderMark != 'X' && senderMark != 'O') ||
                 senderMark != _localMark ||
                 round != _roundNumber) {
@@ -259,6 +272,9 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
               _joinAnnouncementTimer?.cancel();
               _joinAnnouncementTimer = null;
               _localMark = _localMark == 'X' ? 'O' : 'X';
+              final tmp = _xWins;
+              _xWins = _oWins;
+              _oWins = tmp;
             });
           },
         )
@@ -365,17 +381,6 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
     super.dispose();
   }
 
-  static const _winPatterns = [
-    [0, 1, 2],
-    [3, 4, 5],
-    [6, 7, 8],
-    [0, 3, 6],
-    [1, 4, 7],
-    [2, 5, 8],
-    [0, 4, 8],
-    [2, 4, 6],
-  ];
-
   Future<void> _tapCell(int index) async {
     if (_board[index] != null || _winner != null || _isSendingOnlineEvent) {
       return;
@@ -437,43 +442,15 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
     });
   }
 
-  int _findBestAiMove() {
-    // 1. Win if possible
-    for (final p in _winPatterns) {
-      final idx = _findLineTarget(p, _aiMark);
-      if (idx != -1) return idx;
-    }
-    // 2. Block player
-    for (final p in _winPatterns) {
-      final idx = _findLineTarget(p, _localMark);
-      if (idx != -1) return idx;
-    }
-    // 3. Center
-    if (_board[4] == null) return 4;
-    // 4. Random available
-    final open = <int>[];
-    for (int i = 0; i < 9; i++) {
-      if (_board[i] == null) open.add(i);
-    }
-    if (open.isEmpty) return -1;
-    return open[Random().nextInt(open.length)];
-  }
-
-  int _findLineTarget(List<int> pattern, String mark) {
-    int count = 0;
-    int empty = -1;
-    for (final idx in pattern) {
-      if (_board[idx] == mark) {
-        count++;
-      } else if (_board[idx] == null) {
-        empty = idx;
-      }
-    }
-    return count == 2 && empty != -1 ? empty : -1;
-  }
+  int _findBestAiMove() => computeTicTacToeAiMove(
+    board: _board,
+    aiMark: _aiMark,
+    humanMark: _localMark,
+    difficulty: _aiDifficulty,
+  );
 
   void _evaluateBoard() {
-    for (final p in _winPatterns) {
+    for (final p in ticTacToeWinPatterns) {
       final a = _board[p[0]];
       if (a != null && a == _board[p[1]] && a == _board[p[2]]) {
         _winner = a;
@@ -546,6 +523,9 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         if (!sent) return;
         _roundNumber = nextRound;
         _localMark = _localMark == 'X' ? 'O' : 'X';
+        final tmp = _xWins;
+        _xWins = _oWins;
+        _oWins = tmp;
         _board.fillRange(0, 9, null);
         _isXTurn = true;
         _winner = null;
@@ -630,7 +610,30 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            if (_vsAi && !widget.isOnlineMatch) ...[
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Easy AI'),
+                    selected: _aiDifficulty == TicTacToeDifficulty.easy,
+                    onSelected: (_) => setState(
+                      () => _aiDifficulty = TicTacToeDifficulty.easy,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Smart AI'),
+                    selected: _aiDifficulty == TicTacToeDifficulty.smart,
+                    onSelected: (_) => setState(
+                      () => _aiDifficulty = TicTacToeDifficulty.smart,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 16),
             Text(
               ticTacToeTurnLabel(
                 winner: _winner,

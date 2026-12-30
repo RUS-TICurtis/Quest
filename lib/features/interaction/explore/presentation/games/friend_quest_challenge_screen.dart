@@ -21,6 +21,17 @@ class _FriendQuestChallengeScreenState
     'Ask someone a question you have been holding back.',
     'Step outside for a 5-minute walk with no phone.',
     'Message a friend you have not spoken to in a month.',
+    'Invite a friend to grab coffee or lunch in person this week.',
+    'Do a 25-minute deep-focus sprint with zero notifications.',
+    'Share a song that puts you in a great mood in a group chat.',
+    'Drink a full glass of water and stretch for 3 minutes.',
+    'Write down 3 things you are grateful for today.',
+    'Introduce two friends who should know each other.',
+    'Join a live Quest Stage and ask one question.',
+    'Take a sunset or sky photo and post it to Stories.',
+    'Clean up your desk or workspace in 5 minutes flat.',
+    'Celebrate someone else’s win publicly today.',
+    'Try a new study spot, cafe, or park near campus.',
   ];
 
   final TextEditingController _customController = TextEditingController();
@@ -75,14 +86,7 @@ class _FriendQuestChallengeScreenState
   Widget build(BuildContext context) {
     final colors = context.colors;
     final threads = (ref.watch(chatProvider).value?.threads ?? [])
-        .where(
-          (thread) =>
-              !thread.isAiCoach &&
-              !thread.isChannel &&
-              !thread.isGroup &&
-              thread.otherUserId != null &&
-              thread.otherUserId!.isNotEmpty,
-        )
+        .where((thread) => !thread.isAiCoach && !thread.isChannel)
         .toList();
 
     final query = _searchController.text.trim().toLowerCase();

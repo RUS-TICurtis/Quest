@@ -13,6 +13,7 @@ import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
 import 'package:quest/features/interaction/explore/presentation/games/online_game_invite_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/game_realtime.dart';
+import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_prompts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum _PromptKind { truth, dare }
@@ -39,24 +40,12 @@ class TruthOrDareScreen extends ConsumerStatefulWidget {
 }
 
 class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
-  static const _truths = [
-    'What is one goal you have been putting off this week, and why?',
-    'Who in your circle inspires you the most right now?',
-    'What is the most spontaneous adventure you have ever said yes to?',
-    'What habit has improved your daily routine the most this year?',
-    'If you could master any skill overnight, what would it be?',
-  ];
-
-  static const _dares = [
-    'Send a voice note hyping up a friend you have not talked to this week.',
-    'Post a 7-second Story showing what is right in front of you.',
-    'Do 15 jumping jacks or a 30-second plank right now.',
-    'Share your current favorite song in a group chat.',
-    'Step outside for 2 minutes of fresh air and take a photo of the sky.',
-  ];
+  TruthOrDareTier _tier = TruthOrDareTier.chill;
+  List<String> get _truths => truthPromptPacks[_tier]!;
+  List<String> get _dares => darePromptPacks[_tier]!;
 
   _PromptKind _kind = _PromptKind.truth;
-  String _currentPrompt = _truths.first;
+  String _currentPrompt = truthPromptPacks[TruthOrDareTier.chill]!.first;
   final Random _rng = Random();
   final TextEditingController _customController = TextEditingController();
   RealtimeChannel? _channel;
@@ -374,6 +363,34 @@ class _TruthOrDareScreenState extends ConsumerState<TruthOrDareScreen> {
             padding: const EdgeInsets.all(20),
             child: Column(
           children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: TruthOrDareTier.values.map((tier) {
+                final selected = _tier == tier;
+                final label = switch (tier) {
+                  TruthOrDareTier.chill => 'Chill',
+                  TruthOrDareTier.deep => 'Deep',
+                  TruthOrDareTier.bold => 'Bold',
+                };
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Text(label),
+                    selected: selected,
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _tier = tier;
+                        final list =
+                            _kind == _PromptKind.truth ? _truths : _dares;
+                        _currentPrompt = list.first;
+                      });
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
             if (widget.isOnlineMatch)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

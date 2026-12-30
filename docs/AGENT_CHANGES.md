@@ -1079,3 +1079,11 @@
 - Added `supabase/migrations/20261230010000_quest_ngl_web_reply_token.sql` (`reply_token` unique index on `anonymous_inbox_notes`).
 - Extended `supabase/functions/send-public-ngl/index.ts` to return a 192-bit hex `reply_token` on `POST` and serve anonymous opened/reply status on `GET ?t=<token>` without exposing `recipient_id` or `sender_id`.
 - Upgraded `site/ngl.html` with a live **Reply Status** card (`Sent • Unopened` → `Opened` → `Replied`), one-tap **Copy Secret "Check for Reply" Link**, and auto-saved browser history (`localStorage`).
+
+## 2026-12-30 — Mini-Games Phase A (Fixes & Polish) + Phase B (6 New View-All Games)
+- **Phase A (Existing Games)**:
+  - **Tic-Tac-Toe**: Extracted Easy + Minimax AI into `tic_tac_toe_ai.dart`; fixed mid-game `swap` broadcast lock and prevented `_xWins` / `_oWins` from swapping to the wrong player when switching marks or rematching.
+  - **Truth or Dare**: Extracted 36 tiered prompts (`Chill`, `Deep`, `Bold`) into `truth_or_dare_prompts.dart`.
+  - **Quests Hub**: Expanded to 16 prompts and enabled sending quests to group chats as well as DMs.
+- **Phase B (6 New Games in `MiniGamesScreen` / View All only)**:
+  - Added `connect_four_screen.dart`, `would_you_rather_screen.dart`, `word_duel_screen.dart`, `quick_draw_screen.dart`, `rock_paper_scissors_screen.dart`, and `mini_crossword_screen.dart`, wired exclusively into `mini_games_screen.dart` (keeping `explore_games_section.dart` clean).

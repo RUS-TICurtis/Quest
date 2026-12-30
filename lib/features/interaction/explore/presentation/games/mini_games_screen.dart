@@ -6,9 +6,15 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/flat_section.dart';
 import 'package:quest/core/widgets/in_app_badge.dart';
 import 'package:quest/features/interaction/explore/presentation/games/anonymous_message_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/connect_four_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/mini_crossword_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/quick_draw_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/rock_paper_scissors_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/word_duel_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/would_you_rather_screen.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 /// Full-screen Mini-games hub launched from "View all" on the Explore tab.
@@ -54,6 +60,54 @@ class MiniGamesScreen extends ConsumerWidget {
         accent: colors.crimson,
         badgeCount: 0,
         builder: (_) => const TruthOrDareScreen(),
+      ),
+      (
+        title: 'Connect 4',
+        subtitle: 'Drop four in a row vs AI or 2P',
+        icon: LucideIcons.circleDot,
+        accent: colors.questBlue,
+        badgeCount: 0,
+        builder: (_) => const ConnectFourScreen(),
+      ),
+      (
+        title: 'Would You Rather',
+        subtitle: 'Vote on social dilemmas',
+        icon: LucideIcons.scale,
+        accent: const Color(0xFFEC4899),
+        badgeCount: 0,
+        builder: (_) => const WouldYouRatherScreen(),
+      ),
+      (
+        title: 'Word Duel',
+        subtitle: 'Guess the 5-letter word in 6 tries',
+        icon: LucideIcons.type,
+        accent: colors.emerald,
+        badgeCount: 0,
+        builder: (_) => const WordDuelScreen(),
+      ),
+      (
+        title: 'Quick Draw',
+        subtitle: 'Sketch prompts on a live canvas',
+        icon: LucideIcons.paintbrush,
+        accent: colors.amber,
+        badgeCount: 0,
+        builder: (_) => const QuickDrawScreen(),
+      ),
+      (
+        title: 'Rock Paper Scissors',
+        subtitle: 'Fast Best-of-5 duel',
+        icon: LucideIcons.hand,
+        accent: colors.coral,
+        badgeCount: 0,
+        builder: (_) => const RockPaperScissorsScreen(),
+      ),
+      (
+        title: 'Mini Crossword',
+        subtitle: 'Solve a 5x5 crossword puzzle',
+        icon: LucideIcons.grid2x2,
+        accent: colors.questBlue,
+        badgeCount: 0,
+        builder: (_) => const MiniCrosswordScreen(),
       ),
     ];
 
