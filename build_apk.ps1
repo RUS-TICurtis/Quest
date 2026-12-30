@@ -16,6 +16,9 @@ Write-Host "Building Flutter Universal APK ($Flavor / $modeLabel)..." -Foregroun
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--dart-define=FLAVOR=$Flavor")
+if ($modeLabel -eq "release") {
+    $flutterArgs += "--no-tree-shake-icons"
+}
 Write-Host "Building with flavor: $Flavor" -ForegroundColor DarkGray
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet)
 if (-not $needsPubGet) {

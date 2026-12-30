@@ -243,6 +243,9 @@ if ($isAab) {
 }
 
 $flutterArgs += "--dart-define=FLAVOR=$flavorChoice"
+if ($flutterArgs -contains "--release") {
+    $flutterArgs += "--no-tree-shake-icons"
+}
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet -DidClean:$Clean)
 if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"

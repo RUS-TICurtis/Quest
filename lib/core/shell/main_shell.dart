@@ -361,18 +361,18 @@ class _MainShellState extends ConsumerState<MainShell>
                 ),
                 destinations: [
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.house),
-                    selectedIcon: Icon(LucideIcons.house),
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home_rounded),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.compass),
-                    selectedIcon: Icon(LucideIcons.compass),
+                    icon: Icon(Icons.explore_outlined),
+                    selectedIcon: Icon(Icons.explore_rounded),
                     label: Text('Explore'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.camera, size: 26),
-                    selectedIcon: Icon(LucideIcons.camera, size: 26),
+                    icon: Icon(Icons.photo_camera_outlined, size: 26),
+                    selectedIcon: Icon(Icons.photo_camera_rounded, size: 26),
                     label: Text('Create'),
                   ),
                   NavigationRailDestination(
@@ -382,8 +382,8 @@ class _MainShellState extends ConsumerState<MainShell>
                     label: const Text('Connect'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(LucideIcons.user),
-                    selectedIcon: Icon(LucideIcons.user),
+                    icon: Icon(Icons.person_outline_rounded),
+                    selectedIcon: Icon(Icons.person_rounded),
                     label: Text('You'),
                   ),
                 ],
@@ -413,29 +413,29 @@ class _MainShellState extends ConsumerState<MainShell>
               onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
-                  icon: LucideIcons.house,
-                  activeIcon: LucideIcons.house,
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home_rounded,
                   label: 'Home',
                 ),
                 const SingularityNavItem(
-                  icon: LucideIcons.compass,
-                  activeIcon: LucideIcons.compass,
+                  icon: Icons.explore_outlined,
+                  activeIcon: Icons.explore_rounded,
                   label: 'Explore',
                 ),
                 const SingularityNavItem(
-                  icon: LucideIcons.camera,
-                  activeIcon: LucideIcons.camera,
+                  icon: Icons.photo_camera_outlined,
+                  activeIcon: Icons.photo_camera_rounded,
                   label: 'Create',
                 ),
                 SingularityNavItem(
-                  icon: LucideIcons.users,
-                  activeIcon: LucideIcons.users,
+                  icon: Icons.groups_outlined,
+                  activeIcon: Icons.groups_rounded,
                   label: 'Connect',
                   badgeCount: unreadCount,
                 ),
                 const SingularityNavItem(
-                  icon: LucideIcons.user,
-                  activeIcon: LucideIcons.user,
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
                   label: 'You',
                 ),
               ],
@@ -451,7 +451,7 @@ class _MainShellState extends ConsumerState<MainShell>
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        const Icon(LucideIcons.users),
+        Icon(filled ? Icons.groups_rounded : Icons.groups_outlined),
         if (unreadCount > 0)
           Positioned(
             right: -4,
