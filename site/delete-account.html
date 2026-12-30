@@ -4,52 +4,112 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Delete Account — Quest</title>
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-  <link rel="icon" type="image/png" href="/assets/quest_logo_transparent.png" />
-  <link rel="apple-touch-icon" href="/assets/quest_logo_transparent.png" />
   <link rel="stylesheet" href="/assets/style.css" />
 </head>
 <body>
-  <div class="container">
-    <header class="nav">
+  <header class="site-header">
+    <div class="wrap header-inner">
       <a class="brand" href="/">
         <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
         <span>Quest</span>
       </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/">Home</a>
+        <a href="/features">Features</a>
+        <a href="/downloads">Downloads</a>
+        <a href="/guidelines">Guidelines</a>
+        <a href="/support">Support</a>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">☀</button>
+        <a class="btn btn-primary btn-sm" href="/downloads">Get App</a>
+        <button id="menu-toggle" class="icon-btn menu-btn" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      </div>
+    </div>
+    <nav id="mobile-drawer" class="mobile-drawer" aria-label="Mobile Navigation">
       <a href="/">Home</a>
-    </header>
+      <a href="/features">Features</a>
+      <a href="/downloads">Downloads</a>
+      <a href="/guidelines">Guidelines</a>
+      <a href="/support">Support</a>
+    </nav>
+  </header>
 
-    <main class="card">
+  <main class="wrap legal-layout">
+    <aside class="legal-sidebar" aria-label="Legal &amp; Policies">
+      <div class="legal-sidebar-title">Legal &amp; Policies</div>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/guidelines">Community Guidelines</a>
+      <a href="/delete-account" class="active">Delete Account</a>
+    </aside>
+
+    <article class="card">
       <h1>Delete Your Quest Account</h1>
       <p class="meta">Permanent account &amp; personal data removal</p>
 
       <h2>In-App Removal</h2>
-      <ol style="padding-left: 20px; color: var(--text-secondary);">
-        <li style="margin-bottom: 8px;">Open the Quest app and sign in.</li>
-        <li style="margin-bottom: 8px;">Go to <strong>Profile &rarr; Settings &rarr; Account</strong>.</li>
-        <li style="margin-bottom: 8px;">Select <strong>Delete Account</strong> and confirm.</li>
+      <ol>
+        <li>Open the Quest app and sign in.</li>
+        <li>Go to <strong>Profile &rarr; Settings &rarr; Account &amp; Security</strong>.</li>
+        <li>Select <strong>Delete Account</strong>, type <strong>DELETE</strong>, and confirm.</li>
       </ol>
 
       <h2>Email Request (Without the App)</h2>
-      <p>If you cannot access the app, email <a href="mailto:curtispapaankomahpoku@gmail.com?subject=Account%20Deletion%20Request">curtispapaankomahpoku@gmail.com</a> from the email address linked to your account with the subject <strong>"Account Deletion Request"</strong>.</p>
+      <p>If you cannot access the app, email us from the email address linked to your account with the subject <strong>"Account Deletion Request"</strong>.</p>
+      <div class="code-row">
+        <span>curtispapaankomahpoku@gmail.com</span>
+        <button class="btn btn-secondary btn-sm" type="button" data-copy="curtispapaankomahpoku@gmail.com">Copy</button>
+      </div>
+      <p><a href="mailto:curtispapaankomahpoku@gmail.com?subject=Account%20Deletion%20Request">Open Email Client &rarr;</a></p>
 
       <h2>What Gets Deleted</h2>
       <ul>
-        <li>Your profile, credentials, and linked device tokens.</li>
-        <li>Your local/cloud personal settings, RSVPs, and saved media metadata.</li>
+        <li>Your authentication account, profile, credentials, and linked device push tokens.</li>
+        <li>Your stories, beacons, RSVPs, comments, saved media objects, and local/cloud preferences.</li>
         <li>Certain shared logs or abuse-prevention records may be retained briefly only where required by law.</li>
       </ul>
-    </main>
-  </div>
+    </article>
+  </main>
 
-  <footer>
-    <nav>
-      <a href="/privacy">Privacy Policy</a>
-      <a href="/terms">Terms of Service</a>
-      <a href="/delete-account">Delete Account</a>
-      <a href="/support">Support</a>
-    </nav>
-    <p>&copy; 2026 Quest.</p>
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-col">
+        <a class="brand" href="/">
+          <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
+          <span>Quest</span>
+        </a>
+        <p class="footer-brand-note">Run your world.</p>
+        <p class="footer-copy">&copy; 2026 Quest. All rights reserved.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Product</h4>
+        <ul>
+          <li><a href="/downloads">Downloads</a></li>
+          <li><a href="/features">Features</a></li>
+          <li><a href="/open">Open in App</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Safety &amp; Legal</h4>
+        <ul>
+          <li><a href="/guidelines">Community Guidelines</a></li>
+          <li><a href="/privacy">Privacy Policy</a></li>
+          <li><a href="/terms">Terms of Service</a></li>
+          <li><a href="/delete-account">Delete Account</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Support</h4>
+        <ul>
+          <li><a href="/support">Support Center</a></li>
+          <li><a href="/faq">FAQ</a></li>
+          <li><a href="mailto:curtispapaankomahpoku@gmail.com">Contact Us</a></li>
+        </ul>
+      </div>
+    </div>
   </footer>
+
+  <script src="/assets/site.js"></script>
 </body>
 </html>

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quest NGL — Send messages anonymously</title>
+  <meta name="description" content="Send an anonymous Quest NGL message directly from your browser." />
+  <link rel="stylesheet" href="/assets/style.css" />
+  <style>
+    .ngl-wrap {
+      max-width: 520px;
+      margin: 44px auto 64px;
+      padding: 0 16px;
+      width: 100%;
+    }
+    .ngl-card {
+      border-radius: 26px;
+      padding: 24px 20px;
+      background: linear-gradient(135deg, #ec4899 0%, #ff6b35 100%);
+      color: #ffffff;
+      box-shadow: var(--shadow-lg);
+    }
+    .ngl-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .ngl-header img {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 4px;
+    }
+    .ngl-handle {
+      font-weight: 800;
+      font-size: 1.05rem;
+      line-height: 1.2;
+    }
+    .ngl-sub {
+      font-size: 0.84rem;
+      opacity: 0.9;
+    }
+    .ngl-input-box {
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 18px;
+      padding: 14px;
+      position: relative;
+    }
+    .ngl-input-box textarea {
+      width: 100%;
+      min-height: 112px;
+      border: 0;
+      outline: 0;
+      resize: vertical;
+      background: transparent;
+      color: #0f172a;
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .ngl-input-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+      color: #64748b;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .ngl-dice {
+      border: 0;
+      background: #f1f5f9;
+      color: #0f172a;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-weight: 700;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .ngl-actions {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ngl-status {
+      margin-top: 12px;
+      text-align: center;
+      font-size: 0.9rem;
+      font-weight: 600;
+      min-height: 22px;
+    }
+    .ngl-hp {
+      position: absolute;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">
+        <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
+        <span>Quest</span>
+      </a>
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">☀</button>
+        <a class="btn btn-primary btn-sm" href="/downloads">Get Quest</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="ngl-wrap">
+    <form id="ngl-form" class="ngl-card" novalidate>
+      <div class="ngl-header">
+        <img src="/assets/quest_logo_transparent.png" alt="Quest NGL" />
+        <div>
+          <div id="ngl-handle" class="ngl-handle">@quest</div>
+          <div class="ngl-sub">Send me anonymous messages!</div>
+        </div>
+      </div>
+
+      <div class="ngl-input-box">
+        <textarea
+          id="ngl-message"
+          maxlength="500"
+          placeholder="Send an anonymous message..."
+          required
+        ></textarea>
+        <input
+          id="ngl-website"
+          name="website"
+          class="ngl-hp"
+          type="text"
+          tabindex="-1"
+          autocomplete="off"
+        />
+        <div class="ngl-input-footer">
+          <button id="ngl-dice" class="ngl-dice" type="button">🎲 Shuffle prompt</button>
+          <span id="ngl-count">0 / 500</span>
+        </div>
+      </div>
+
+      <div class="ngl-actions">
+        <button id="ngl-submit" class="btn btn-white" type="submit">Send Anonymously</button>
+        <a class="btn btn-secondary" style="background: rgba(0,0,0,0.22); color: #fff; border-color: rgba(255,255,255,0.28);" href="/downloads">Get your own Quest NGLs</a>
+      </div>
+
+      <div id="ngl-status" class="ngl-status" role="status" aria-live="polite"></div>
+    </form>
+  </main>
+
+  <script src="/assets/site.js"></script>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var pathParts = window.location.pathname.replace(/^\/+|\/+$/g, "").split("/");
+      var handle = params.get("u") || (pathParts[0] === "ngl" && pathParts[1] ? decodeURIComponent(pathParts[1]) : "quest");
+      document.getElementById("ngl-handle").textContent = "@" + handle.replace(/^@/, "");
+
+      var prompts = [
+        "What's your honest first impression of me?",
+        "Tell me something you've been meaning to say!",
+        "What's a Quest we should do together this weekend?",
+        "Drop an unpopular opinion you stand by.",
+        "What song have you had on repeat lately?"
+      ];
+
+      var textarea = document.getElementById("ngl-message");
+      var countEl = document.getElementById("ngl-count");
+      var statusEl = document.getElementById("ngl-status");
+      var submitBtn = document.getElementById("ngl-submit");
+
+      textarea.addEventListener("input", function () {
+        countEl.textContent = textarea.value.length + " / 500";
+      });
+
+      document.getElementById("ngl-dice").addEventListener("click", function () {
+        var next = prompts[Math.floor(Math.random() * prompts.length)];
+        textarea.value = next;
+        countEl.textContent = textarea.value.length + " / 500";
+        textarea.focus();
+      });
+
+      document.getElementById("ngl-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var body = textarea.value.trim();
+        if (!body) {
+          statusEl.textContent = "Write a message first.";
+          return;
+        }
+        var endpoint = window.QUEST_NGL_ENDPOINT || "/api/send-public-ngl";
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Sending...";
+        statusEl.textContent = "";
+
+        fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            handle: handle,
+            body: body,
+            website: document.getElementById("ngl-website").value
+          })
+        })
+          .then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+              if (!res.ok) throw new Error(data.error || "Could not send message.");
+              textarea.value = "";
+              countEl.textContent = "0 / 500";
+              statusEl.textContent = "Sent anonymously!";
+            });
+          })
+          .catch(function (err) {
+            statusEl.textContent = err.message || "Could not send message.";
+          })
+          .finally(function () {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Send Anonymously";
+          });
+      });
+    })();
+  </script>
+</body>
+</html>
