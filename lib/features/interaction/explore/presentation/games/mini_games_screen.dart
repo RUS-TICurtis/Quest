@@ -32,10 +32,10 @@ class MiniGamesScreen extends ConsumerWidget {
         builder: (_) => const FriendQuestChallengeScreen(),
       ),
       (
-        title: 'Anonymous',
-        subtitle: 'Send an anonymous note',
+        title: 'Quest NGL',
+        subtitle: 'Send messages anonymously',
         icon: LucideIcons.venetianMask,
-        accent: colors.amber,
+        accent: const Color(0xFFEC4899),
         badgeCount: 0,
         builder: (_) => const AnonymousMessageScreen(),
       ),

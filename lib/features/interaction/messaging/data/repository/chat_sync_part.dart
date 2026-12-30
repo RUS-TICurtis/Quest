@@ -567,6 +567,24 @@ mixin _ChatSyncPart on _ChatRepoBase {
             } catch (_) {}
           }
 
+          String? resolvedMediaUrl = pendingMsg.mediaUrl;
+          if ((pendingMsg.type == MessageType.image.name ||
+                  pendingMsg.type == MessageType.video.name) &&
+              (resolvedMediaUrl == null || resolvedMediaUrl.isEmpty) &&
+              pendingMsg.localMediaPath != null &&
+              pendingMsg.localMediaPath!.isNotEmpty) {
+            resolvedMediaUrl = await _uploadLocalChatMedia(
+              localPath: pendingMsg.localMediaPath!,
+              typeStr: pendingMsg.type,
+            );
+            if (_cancelledUploadIds.remove(pendingMsg.messageId)) {
+              continue;
+            }
+            if (resolvedMediaUrl == null || resolvedMediaUrl.isEmpty) {
+              continue;
+            }
+          }
+
           await _sendPayloadToRemote(
             roomId: pendingMsg.roomId,
             senderId: pendingMsg.senderId,
@@ -574,7 +592,8 @@ mixin _ChatSyncPart on _ChatRepoBase {
             timeIso: pendingMsg.createdAt,
             typeStr: pendingMsg.type,
             clientId: pendingMsg.messageId,
-            mediaUrl: pendingMsg.mediaUrl,
+            mediaUrl: resolvedMediaUrl,
+            localMediaPath: pendingMsg.localMediaPath,
             fileName: pendingMsg.fileName,
             fileSize: pendingMsg.fileSize,
             linkTitle: pendingMsg.linkTitle,

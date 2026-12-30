@@ -88,10 +88,10 @@ class ExploreGamesSection extends ConsumerWidget {
               ),
               const SizedBox(width: 6),
               _GameCard(
-                title: 'Anonymous',
-                subtitle: 'Send a note',
+                title: 'Quest NGL',
+                subtitle: 'Send messages anonymously',
                 icon: LucideIcons.venetianMask,
-                accent: colors.amber,
+                accent: const Color(0xFFEC4899),
                 onTap: () {
                   HapticFeedback.selectionClick();
                   Navigator.of(context).push(

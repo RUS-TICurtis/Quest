@@ -300,14 +300,17 @@ class ChatMessageBubble extends ConsumerWidget {
     }
 
     // 1. Image
-    if (msg.type == MessageType.image && msg.mediaUrl != null) {
-      if (msg.metadata.isViewOnce) {
+    if (msg.type == MessageType.image &&
+        ((msg.mediaUrl != null && msg.mediaUrl!.isNotEmpty) ||
+            (msg.localMediaPath != null && msg.localMediaPath!.isNotEmpty))) {
+      final resolvedUrl = msg.mediaUrl ?? '';
+      if (msg.metadata.isViewOnce && resolvedUrl.isNotEmpty) {
         return ViewOnceMediaPill(
           isVideo: false,
           isMe: isMe,
           time: displayTime,
           onOpenOnce: () =>
-              onOpenImage(msg.mediaUrl!, QuestMediaCategory.images),
+              onOpenImage(resolvedUrl, QuestMediaCategory.images),
         );
       }
       Widget bubble = ImageMessageBubble(
@@ -316,13 +319,21 @@ class ChatMessageBubble extends ConsumerWidget {
         time: displayTime,
         status: status,
         groupPosition: groupPos,
-        imageUrl: msg.mediaUrl!,
+        imageUrl: resolvedUrl,
+        localMediaPath: msg.localMediaPath,
         caption: msg.text.isNotEmpty ? msg.text : null,
         reactions: msg.reactions,
-        onTap: () =>
-            tapOr(() => onOpenImage(msg.mediaUrl!, QuestMediaCategory.images)),
+        onTap: resolvedUrl.isNotEmpty
+            ? () => tapOr(() => onOpenImage(resolvedUrl, QuestMediaCategory.images))
+            : null,
         onLongPress: onEnterSelection,
         onReactionTap: (emoji) => _toggleReaction(ref, emoji),
+        onCancelUpload: () => ref
+            .read(chatProvider.notifier)
+            .cancelPendingUpload(threadId: threadId, messageId: msg.id),
+        onRetryUpload: () => ref
+            .read(chatProvider.notifier)
+            .retryMessage(threadId: threadId, messageId: msg.id),
       );
       if (msg.metadata.isSpoiler) {
         bubble = SpoilerParticleOverlay(enabled: true, child: bubble);
@@ -507,8 +518,11 @@ class ChatMessageBubble extends ConsumerWidget {
     }
 
     // 5. Video
-    if (msg.type == MessageType.video && msg.mediaUrl != null) {
-      if (msg.metadata.isViewOnce) {
+    if (msg.type == MessageType.video &&
+        ((msg.mediaUrl != null && msg.mediaUrl!.isNotEmpty) ||
+            (msg.localMediaPath != null && msg.localMediaPath!.isNotEmpty))) {
+      final resolvedUrl = msg.mediaUrl ?? '';
+      if (msg.metadata.isViewOnce && resolvedUrl.isNotEmpty) {
         return ViewOnceMediaPill(
           isVideo: true,
           isMe: isMe,
@@ -522,12 +536,19 @@ class ChatMessageBubble extends ConsumerWidget {
         time: displayTime,
         status: status,
         groupPosition: groupPos,
-        videoUrl: msg.mediaUrl!,
+        videoUrl: resolvedUrl,
+        localMediaPath: msg.localMediaPath,
         caption: msg.text.isNotEmpty ? msg.text : null,
         reactions: msg.reactions,
-        onTap: () => tapOr(onOpenVideo),
+        onTap: resolvedUrl.isNotEmpty ? () => tapOr(onOpenVideo) : null,
         onLongPress: onEnterSelection,
         onReactionTap: (emoji) => _toggleReaction(ref, emoji),
+        onCancelUpload: () => ref
+            .read(chatProvider.notifier)
+            .cancelPendingUpload(threadId: threadId, messageId: msg.id),
+        onRetryUpload: () => ref
+            .read(chatProvider.notifier)
+            .retryMessage(threadId: threadId, messageId: msg.id),
       );
       if (msg.metadata.isSpoiler) {
         videoBubble = SpoilerParticleOverlay(enabled: true, child: videoBubble);

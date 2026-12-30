@@ -11,7 +11,12 @@
 
 # Changelog
 
-_Last Modified: 2026-12-28_
+_Last Modified: 2026-12-30_
+
+## 2026-12-30 — Static Site Favicon & Vercel Production Redeploy (`site/`)
+- Generated [favicon.ico](file:///c:/Users/Curtis/Documents/_Github/Quest/site/favicon.ico) from [quest_logo_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/site/assets/quest_logo_transparent.png).
+- Added `<link rel="icon">`, PNG icon, and `<link rel="apple-touch-icon">` tags across all root static pages in `site/` (`index.html`, `privacy.html`, `terms.html`, `support.html`, `downloads.html`, `delete-account.html`, `guidelines.html`, `open.html`), leaving `site/template/` untouched.
+- Redeployed `site/` to Vercel production (`https://questrun-one.vercel.app`) to restore live HTTP 200 responses for Google OAuth verification.
 
 ## 2026-12-28 — Google Search Console Meta Tag (`site/index.html`)
 - Added `<meta name="google-site-verification" ... />` to `<head>` in [index.html](file:///c:/Users/Curtis/Documents/_Github/Quest/site/index.html) for Google Search Console HTML-tag ownership verification.

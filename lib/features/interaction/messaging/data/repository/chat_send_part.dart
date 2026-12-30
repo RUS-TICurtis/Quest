@@ -157,37 +157,104 @@ mixin _ChatSendPart on _ChatRepoBase {
     // 3. Online transmission if authenticated (attempt directly so desktop
     //    connectivity_plus false-negatives never block message sending)
     if (userId != 'me') {
+      final typeStr = type.toString().split('.').last;
+      final needsMediaUpload =
+          (type == MessageType.image || type == MessageType.video) &&
+          (mediaUrl == null || mediaUrl.isEmpty) &&
+          localMediaPath != null &&
+          localMediaPath.isNotEmpty;
+
+      // Notify UI immediately so optimistic bubble renders before upload.
+      if (needsMediaUpload) {
+        _notifyLocalChange(userId);
+      }
+
       try {
-          final serverId = await _sendPayloadToRemote(
-            roomId: threadId,
-            senderId: userId,
-            text: text,
-            timeIso: now.toIso8601String(),
-            typeStr: type.toString().split('.').last,
-            clientId: tempId,
-            mediaUrl: mediaUrl,
-            localMediaPath: localMediaPath,
-            fileName: fileName,
-            fileSize: fileSize,
-            linkTitle: linkTitle,
-            linkSubtitle: linkSubtitle,
-            linkTargetRoute: linkTargetRoute,
-            metadata: mergedMetadata,
+        String? resolvedMediaUrl = mediaUrl;
+        if (needsMediaUpload) {
+          final isOnline = await _networkInfo.isConnected;
+          if (!isOnline) {
+            // Stay pending in Drift outbox; flushPending uploads on reconnect.
+            return;
+          }
+          resolvedMediaUrl = await _uploadLocalChatMedia(
+            localPath: localMediaPath,
+            typeStr: typeStr,
           );
+          if (_cancelledUploadIds.remove(tempId)) {
+            return;
+          }
+          if (resolvedMediaUrl == null || resolvedMediaUrl.isEmpty) {
+            throw Exception('Media upload failed');
+          }
+        }
 
-          final resolvedId = serverId ?? tempId;
+        if (_cancelledUploadIds.remove(tempId)) {
+          return;
+        }
 
-          // Atomically replace tempId with confirmed serverId (preserving clientId)
-          // so ValueKey stays identical and only a single stream update fires.
-          final confirmedMsg = LocalChatMessage(
-            messageId: resolvedId,
+        final serverId = await _sendPayloadToRemote(
+          roomId: threadId,
+          senderId: userId,
+          text: text,
+          timeIso: now.toIso8601String(),
+          typeStr: typeStr,
+          clientId: tempId,
+          mediaUrl: resolvedMediaUrl,
+          localMediaPath: localMediaPath,
+          fileName: fileName,
+          fileSize: fileSize,
+          linkTitle: linkTitle,
+          linkSubtitle: linkSubtitle,
+          linkTargetRoute: linkTargetRoute,
+          metadata: mergedMetadata,
+        );
+
+        final resolvedId = serverId ?? tempId;
+
+        // Atomically replace tempId with confirmed serverId (preserving clientId)
+        // so ValueKey stays identical and only a single stream update fires.
+        final confirmedMsg = LocalChatMessage(
+          messageId: resolvedId,
+          clientId: tempId,
+          roomId: threadId,
+          text: text,
+          senderId: userId,
+          createdAt: now.toIso8601String(),
+          type: typeStr,
+          isPending: false,
+          mediaUrl: resolvedMediaUrl,
+          localMediaPath: localMediaPath,
+          fileName: fileName,
+          fileSize: fileSize,
+          linkTitle: linkTitle,
+          linkSubtitle: linkSubtitle,
+          linkTargetRoute: linkTargetRoute,
+          metadataJson: metadataStr,
+        );
+        if (serverId != null && serverId != tempId) {
+          await _localDb.replaceChatMessage(
+            oldMessageId: tempId,
+            newMessage: confirmedMsg,
+          );
+        } else {
+          await _localDb.putChatMessage(confirmedMsg);
+        }
+        _notifyLocalChange(userId);
+      } catch (e) {
+        debugPrint('[ChatRepository] online send failed: $e');
+        if (_cancelledUploadIds.remove(tempId)) return;
+        await _localDb.putChatMessage(
+          LocalChatMessage(
+            messageId: tempId,
             clientId: tempId,
             roomId: threadId,
             text: text,
             senderId: userId,
             createdAt: now.toIso8601String(),
-            type: type.toString().split('.').last,
+            type: typeStr,
             isPending: false,
+            isFailed: true,
             mediaUrl: mediaUrl,
             localMediaPath: localMediaPath,
             fileName: fileName,
@@ -196,37 +263,10 @@ mixin _ChatSendPart on _ChatRepoBase {
             linkSubtitle: linkSubtitle,
             linkTargetRoute: linkTargetRoute,
             metadataJson: metadataStr,
-          );
-          if (serverId != null && serverId != tempId) {
-            await _localDb.replaceChatMessage(
-              oldMessageId: tempId,
-              newMessage: confirmedMsg,
-            );
-          } else {
-            await _localDb.putChatMessage(confirmedMsg);
-          }
-        } catch (e) {
-          debugPrint('[ChatRepository] online send failed: $e');
-          await _localDb.putChatMessage(LocalChatMessage(
-              messageId: tempId,
-              roomId: threadId,
-              text: text,
-              senderId: userId,
-              createdAt: now.toIso8601String(),
-              type: type.toString().split('.').last,
-              isPending: false,
-              isFailed: true,
-              mediaUrl: mediaUrl,
-              fileName: fileName,
-              fileSize: fileSize,
-              linkTitle: linkTitle,
-              linkSubtitle: linkSubtitle,
-              linkTargetRoute: linkTargetRoute,
-              metadataJson: metadataStr,
-            ),
-          );
-          _notifyLocalChange(userId);
-        }
+          ),
+        );
+        _notifyLocalChange(userId);
+      }
     }
   }
 

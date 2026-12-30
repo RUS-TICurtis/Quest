@@ -76,61 +76,31 @@ class ChatMediaActions {
 
   Future<void> sendMediaBatch(HybridMediaSelectionPayload payload) async {
     if (payload.items.isEmpty) return;
-    onUploadingChanged(true);
-    var sentCount = 0;
 
-    try {
-      for (var index = 0; index < payload.items.length; index++) {
-        final item = payload.items[index];
-        String? uploadedUrl;
-        if (!item.isVideo) {
-          uploadedUrl = await MediaServiceGateway.uploadImage(
-            File(item.path),
-            MediaPurpose.chat,
-          );
-        } else {
-          final result = await MediaServiceGateway.uploadVideo(
-            File(item.path),
-            MediaPurpose.chat,
-          );
-          uploadedUrl = result?.url;
-        }
-        if (uploadedUrl == null || uploadedUrl.isEmpty) continue;
+    // Optimistic WhatsApp/Telegram flow: insert immediately into chat bubbles
+    // with localMediaPath (no blocking spinner in the composer text field).
+    final notifier = ref.read(chatProvider.notifier);
+    for (var index = 0; index < payload.items.length; index++) {
+      final item = payload.items[index];
+      final caption =
+          index == 0 && payload.caption.isNotEmpty ? payload.caption : '';
+      // Fire-and-forget each item so bubbles appear immediately and upload
+      // independently with in-bubble progress/cancel/retry.
+      notifier.sendMessage(
+        threadId: threadId,
+        text: caption,
+        type: item.isVideo ? MessageType.video : MessageType.image,
+        localMediaPath: item.path,
+        metadata: ChatMessageMetadata(
+          isHd: payload.isHd,
+          isSpoiler: payload.isSpoiler,
+          isViewOnce: payload.isViewOnce && payload.items.length == 1,
+        ),
+      );
+    }
 
-        final caption = index == 0 && payload.caption.isNotEmpty
-            ? payload.caption
-            : '';
-        await ref
-            .read(chatProvider.notifier)
-            .sendMessage(
-              threadId: threadId,
-              text: caption,
-              type: item.isVideo ? MessageType.video : MessageType.image,
-              mediaUrl: uploadedUrl,
-              metadata: ChatMessageMetadata(
-                isHd: payload.isHd,
-                isSpoiler: payload.isSpoiler,
-                isViewOnce: payload.isViewOnce && payload.items.length == 1,
-              ),
-            );
-        sentCount++;
-      }
-
-      if (context.mounted) {
-        onUploadingChanged(false);
-        if (sentCount > 0) {
-          scrollToBottom();
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Media upload failed. Please try again.'),
-            ),
-          );
-        }
-      }
-    } catch (error) {
-      debugPrint('[ChatScreen] Batch media upload error: $error');
-      if (context.mounted) onUploadingChanged(false);
+    if (context.mounted) {
+      scrollToBottom();
     }
   }
 

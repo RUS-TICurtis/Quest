@@ -5,6 +5,7 @@ import 'package:quest/core/widgets/pausable_animated_media.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/media_upload_status_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/inline_chat_video_surface.dart';
 
 /// Transparent-background sticker bubble (matches WhatsApp/Telegram/Finishd style).
@@ -281,11 +282,14 @@ class VideoMessageBubble extends StatelessWidget {
   final MessageStatus status;
   final MessageGroupPosition groupPosition;
   final String videoUrl;
+  final String? localMediaPath;
   final String? caption;
   final List<BubbleReaction> reactions;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final void Function(String emoji)? onReactionTap;
+  final VoidCallback? onCancelUpload;
+  final VoidCallback? onRetryUpload;
 
   const VideoMessageBubble({
     super.key,
@@ -295,11 +299,14 @@ class VideoMessageBubble extends StatelessWidget {
     required this.status,
     required this.groupPosition,
     required this.videoUrl,
+    this.localMediaPath,
     this.caption,
     this.reactions = const [],
     this.onTap,
     this.onLongPress,
     this.onReactionTap,
+    this.onCancelUpload,
+    this.onRetryUpload,
   });
 
   String? _deriveThumbnailUrl(String url) {
@@ -335,12 +342,39 @@ class VideoMessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InlineChatVideoSurface(
-              videoUrl: videoUrl,
-              thumbnailUrl: thumbUrl,
-              onFullscreen: onTap,
-              width: 240,
-              height: 175,
+            Stack(
+              children: [
+                if (videoUrl.isEmpty &&
+                    localMediaPath != null &&
+                    localMediaPath!.isNotEmpty)
+                  Container(
+                    width: 240,
+                    height: 175,
+                    color: Colors.black87,
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      LucideIcons.video,
+                      size: 42,
+                      color: Colors.white54,
+                    ),
+                  )
+                else
+                  InlineChatVideoSurface(
+                    videoUrl: videoUrl,
+                    thumbnailUrl: thumbUrl,
+                    onFullscreen: onTap,
+                    width: 240,
+                    height: 175,
+                  ),
+                if (isMeSender &&
+                    (status == MessageStatus.pending ||
+                        status == MessageStatus.error))
+                  MediaUploadStatusOverlay(
+                    status: status,
+                    onCancelUpload: onCancelUpload,
+                    onRetryUpload: onRetryUpload,
+                  ),
+              ],
             ),
             if (caption != null && caption!.isNotEmpty)
               Padding(

@@ -135,10 +135,45 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
   }
 
   @override
+  Future<void> cancelPendingUpload({
+    required String threadId,
+    required String messageId,
+  }) async {
+    _cancelledUploadIds.add(messageId);
+    final existing = _localDb.getChatMessage(messageId);
+    if (existing == null) return;
+    final userId = _supabase.auth.currentUser?.id ?? 'me';
+
+    await _localDb.putChatMessage(
+      LocalChatMessage(
+        messageId: existing.messageId,
+        clientId: existing.clientId,
+        roomId: existing.roomId,
+        text: existing.text,
+        senderId: existing.senderId,
+        createdAt: existing.createdAt,
+        type: existing.type,
+        isPending: false,
+        isFailed: true,
+        mediaUrl: existing.mediaUrl,
+        localMediaPath: existing.localMediaPath,
+        fileName: existing.fileName,
+        fileSize: existing.fileSize,
+        linkTitle: existing.linkTitle,
+        linkSubtitle: existing.linkSubtitle,
+        linkTargetRoute: existing.linkTargetRoute,
+        metadataJson: existing.metadataJson,
+      ),
+    );
+    _notifyLocalChange(userId);
+  }
+
+  @override
   Future<void> retryMessage({
     required String threadId,
     required String messageId,
   }) async {
+    _cancelledUploadIds.remove(messageId);
     final existing = _localDb.getChatMessage(messageId);
     if (existing == null) return;
     final userId = _supabase.auth.currentUser?.id ?? 'me';
@@ -146,6 +181,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
 
     await _localDb.putChatMessage(LocalChatMessage(
         messageId: existing.messageId,
+        clientId: existing.clientId,
         roomId: existing.roomId,
         text: existing.text,
         senderId: existing.senderId,
@@ -154,6 +190,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
         isPending: true,
         isFailed: false,
         mediaUrl: existing.mediaUrl,
+        localMediaPath: existing.localMediaPath,
         fileName: existing.fileName,
         fileSize: existing.fileSize,
         linkTitle: existing.linkTitle,
@@ -176,6 +213,24 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
     }
 
     try {
+      String? resolvedMediaUrl = existing.mediaUrl;
+      if ((existing.type == MessageType.image.name ||
+              existing.type == MessageType.video.name) &&
+          (resolvedMediaUrl == null || resolvedMediaUrl.isEmpty) &&
+          existing.localMediaPath != null &&
+          existing.localMediaPath!.isNotEmpty) {
+        resolvedMediaUrl = await _uploadLocalChatMedia(
+          localPath: existing.localMediaPath!,
+          typeStr: existing.type,
+        );
+        if (_cancelledUploadIds.remove(messageId)) return;
+        if (resolvedMediaUrl == null || resolvedMediaUrl.isEmpty) {
+          throw Exception('Media upload failed');
+        }
+      }
+
+      if (_cancelledUploadIds.remove(messageId)) return;
+
       final serverId = await _sendPayloadToRemote(
         roomId: existing.roomId,
         senderId: userId,
@@ -183,7 +238,8 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
         timeIso: existing.createdAt,
         typeStr: existing.type,
         clientId: existing.messageId,
-        mediaUrl: existing.mediaUrl,
+        mediaUrl: resolvedMediaUrl,
+        localMediaPath: existing.localMediaPath,
         fileName: existing.fileName,
         fileSize: existing.fileSize,
         linkTitle: existing.linkTitle,
@@ -198,6 +254,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
       }
       await _localDb.putChatMessage(LocalChatMessage(
           messageId: resolvedId,
+          clientId: existing.clientId,
           roomId: existing.roomId,
           text: existing.text,
           senderId: userId,
@@ -205,7 +262,8 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
           type: existing.type,
           isPending: false,
           isFailed: false,
-          mediaUrl: existing.mediaUrl,
+          mediaUrl: resolvedMediaUrl,
+          localMediaPath: existing.localMediaPath,
           fileName: existing.fileName,
           fileSize: existing.fileSize,
           linkTitle: existing.linkTitle,
@@ -219,6 +277,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
       debugPrint('[ChatRepository] retryMessage failed: $e');
       await _localDb.putChatMessage(LocalChatMessage(
           messageId: existing.messageId,
+          clientId: existing.clientId,
           roomId: existing.roomId,
           text: existing.text,
           senderId: existing.senderId,
@@ -227,6 +286,7 @@ mixin _ChatThreadActionsPart on _ChatRepoBase {
           isPending: false,
           isFailed: true,
           mediaUrl: existing.mediaUrl,
+          localMediaPath: existing.localMediaPath,
           fileName: existing.fileName,
           fileSize: existing.fileSize,
           linkTitle: existing.linkTitle,

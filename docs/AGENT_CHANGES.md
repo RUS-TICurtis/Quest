@@ -1054,3 +1054,23 @@
 
 ## 2026-12-28 — Hardened Multi-Platform Release CI/CD (`release-builds.yml`)
 - Updated `.github/workflows/release-builds.yml`: defaulted `build_ios` and `build_linux` to `true`, added workflow `concurrency` guard, added per-job `timeout-minutes` (`40m` Android/Windows/Linux, `45m` iOS), and added optional Android release keystore decoding from GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+
+## 2026-12-30 — Phase 1: WhatsApp/Telegram Optimistic Chat Media Upload & Offline-First Retry
+- Added `MediaUploadStatusOverlay` (`lib/features/interaction/messaging/presentation/widgets/bubbles/media_upload_status_overlay.dart`) rendering a centered circular progress ring with an `X` button (pauses/marks failed with Retry icon) on pending media bubbles and a tap-to-retry button on failed media bubbles.
+- Updated `chat_repository.dart`, `chat_send_part.dart`, `chat_thread_actions_part.dart`, `chat_sync_part.dart`, `chat_repository_interface.dart`, and `chat_provider.dart` to persist image/video messages locally (`localMediaPath`, `isPending: true`) immediately on Send, upload in the background, queue offline media for automatic reconnect retry in `flushPending`, and support `cancelPendingUpload` + `retryMessage` preserving `localMediaPath`.
+- Updated `ImageMessageBubble`, `VideoMessageBubble`, and `ChatMessageBubble` to render local files immediately while pending and display `MediaUploadStatusOverlay`.
+- Updated `ChatMediaActions.sendMediaBatch` to dispatch optimistic local media messages immediately without blocking the composer text field with a spinner.
+
+## 2026-12-30 — Phase 1 Audit Fixes & Phase 2: Quest NGL (Rebrand, Shareable PNG Cards, Read Receipts & Reply-Backs)
+- **Phase 1 Audit Fixes**: Fixed `MessageStatus.error` (was `MessageStatus.failed`) in `media_upload_status_overlay.dart`, `bubble_types.dart`, and `media_chat_bubbles.dart`; added `localMediaPath` to `ChatMessage` and `chat_repository.dart`; fixed `retryMessage()` in `chat_thread_actions_part.dart` to save `resolvedMediaUrl` and preserve `localMediaPath`.
+- **Phase 2 (Quest NGL)**:
+  - Rebranded **Anonymous** → **Quest NGL** (`Send messages anonymously`) in `explore_games_section.dart`, `mini_games_screen.dart`, and `anonymous_message_screen.dart`, plus one-tap `https://qwst.run/ngl/<handle>` link copy.
+  - Created `lib/features/interaction/explore/presentation/games/widgets/quest_ngl_share_card.dart` (`QuestNglShareCardSheet`) with `RepaintBoundary` PNG export via `AppShareBridge.shareOutbound` and inline reply-back.
+  - Added `supabase/migrations/20261230000000_quest_ngl_replies_and_receipts.sql` with server-only `sender_id`, `read_at`, `reply_text`, `replied_at`, and `mark_anonymous_note_read` / `reply_anonymous_note` RPCs that notify anonymous in-app senders without exposing their identity.
+  - Added `markRead` and `replyToNote` to `anonymous_inbox_repository.dart`.
+
+## 2026-12-30 — Phase 2 Audit Fix & Phase 3: External Web Quest NGL (`site/template/ngl.html` + `send-public-ngl`)
+- **Phase 2 Audit Fix**: Updated `supabase/migrations/20261230000000_quest_ngl_replies_and_receipts.sql` to update `send_anonymous_inbox_note` so in-app sends record server-only `sender_id` and insert a `'quest_ngl_new'` notification for the recipient.
+- **Phase 3 (External Web NGL)**:
+  - Created `supabase/functions/send-public-ngl/index.ts` with IP+handle rate limiting (5 per 10 min), honeypot bot filtering, length validation (1–500 chars), handle/UUID lookup, and recipient `'quest_ngl_new'` notification.
+  - Created `site/template/ngl.html` with gradient Quest NGL prompt card, dice prompt shuffler, 500-char counter, hidden honeypot field, and `"Get your own Quest NGLs"` download CTA.

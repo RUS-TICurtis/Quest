@@ -1,7 +1,10 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/media_upload_status_overlay.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/custom_chat_bubbles.dart';
@@ -194,10 +197,13 @@ class ImageMessageBubble extends StatelessWidget {
   final List<BubbleReaction> reactions;
   final String? caption;
   final String imageUrl;
+  final String? localMediaPath;
 
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final void Function(String emoji)? onReactionTap;
+  final VoidCallback? onCancelUpload;
+  final VoidCallback? onRetryUpload;
 
   const ImageMessageBubble({
     super.key,
@@ -207,6 +213,7 @@ class ImageMessageBubble extends StatelessWidget {
     required this.status,
     required this.groupPosition,
     required this.imageUrl,
+    this.localMediaPath,
     this.senderName,
     this.senderColor,
     this.replyTo,
@@ -215,6 +222,8 @@ class ImageMessageBubble extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.onReactionTap,
+    this.onCancelUpload,
+    this.onRetryUpload,
   });
 
   @override
@@ -236,28 +245,52 @@ class ImageMessageBubble extends StatelessWidget {
               children: [
                 Hero(
                   tag: 'media_$messageId',
-                  child: CachedNetworkImage(
-                    memCacheWidth: 480,
-                    imageUrl: imageUrl,
-                    width: 240,
-                    height: 180,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Container(
-                      width: 240,
-                      height: 180,
-                      color: Colors.black12,
-                      child: const Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                    errorWidget: (context, url, err) => Container(
-                      width: 240,
-                      height: 180,
-                      color: Colors.black12,
-                      child: const Icon(LucideIcons.imageOff, size: 40),
-                    ),
-                  ),
+                  child: (!kIsWeb &&
+                          imageUrl.isEmpty &&
+                          localMediaPath != null &&
+                          localMediaPath!.isNotEmpty)
+                      ? Image.file(
+                          File(localMediaPath!),
+                          width: 240,
+                          height: 180,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            width: 240,
+                            height: 180,
+                            color: Colors.black12,
+                            child: const Icon(LucideIcons.imageOff, size: 40),
+                          ),
+                        )
+                      : CachedNetworkImage(
+                          memCacheWidth: 480,
+                          imageUrl: imageUrl,
+                          width: 240,
+                          height: 180,
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) => Container(
+                            width: 240,
+                            height: 180,
+                            color: Colors.black12,
+                            child: const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                          errorWidget: (context, url, err) => Container(
+                            width: 240,
+                            height: 180,
+                            color: Colors.black12,
+                            child: const Icon(LucideIcons.imageOff, size: 40),
+                          ),
+                        ),
                 ),
+                if (isMeSender &&
+                    (status == MessageStatus.pending ||
+                        status == MessageStatus.error))
+                  MediaUploadStatusOverlay(
+                    status: status,
+                    onCancelUpload: onCancelUpload,
+                    onRetryUpload: onRetryUpload,
+                  ),
                 if (onLongPress != null)
                   Positioned(
                     top: 6,

@@ -12,6 +12,8 @@ import 'package:quest/features/interaction/messaging/data/models/room_participan
 import 'package:quest/features/interaction/messaging/data/models/scheduled_message.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_link_config.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_permissions.dart';
+import 'package:quest/core/media/media_purpose.dart';
+import 'package:quest/core/media/media_service_gateway.dart';
 import 'package:quest/core/media/providers/cloudinary_service.dart';
 import 'package:quest/core/network/network_info.dart';
 import 'package:quest/core/services/app_notification_service.dart';
@@ -62,7 +64,25 @@ abstract class _ChatRepoBase implements ChatRepository {
   bool _globalPresenceSynced = false;
   final Map<String, String> _presenceStatusByUser = {};
   final Map<String, DateTime> _presenceUpdatedAtByUser = {};
+  final Set<String> _cancelledUploadIds = {};
   String? _activeRoomId;
+
+  Future<String?> _uploadLocalChatMedia({
+    required String localPath,
+    required String typeStr,
+  }) async {
+    if (kIsWeb || localPath.isEmpty) return null;
+    final file = File(localPath);
+    if (!await file.exists()) return null;
+    if (typeStr == MessageType.video.name) {
+      final result = await MediaServiceGateway.uploadVideo(
+        file,
+        MediaPurpose.chat,
+      );
+      return result?.url;
+    }
+    return MediaServiceGateway.uploadImage(file, MediaPurpose.chat);
+  }
   StreamController<List<ChatThread>>? _activeController;
   final StreamController<Map<String, bool>> _typingController =
       StreamController<Map<String, bool>>.broadcast();
@@ -433,7 +453,7 @@ abstract class _ChatRepoBase implements ChatRepository {
         }
         final resolvedMediaUrl = (m.mediaUrl != null && m.mediaUrl!.isNotEmpty)
             ? m.mediaUrl
-            : m.localMediaPath;
+            : null;
         final rawSenderId = m.senderId.trim();
         final messageIsMe = rawSenderId == userId || rawSenderId == 'me';
         String? resolvedSenderName;
@@ -466,6 +486,7 @@ abstract class _ChatRepoBase implements ChatRepository {
           status: computedStatus,
           voiceDurationSeconds: parsedVoiceSec,
           mediaUrl: resolvedMediaUrl,
+          localMediaPath: m.localMediaPath,
           fileName: m.fileName,
           fileSize: m.fileSize,
           linkTitle: m.linkTitle,

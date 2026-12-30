@@ -8,6 +8,7 @@ import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/explore/data/anonymous_inbox_note.dart';
 import 'package:quest/features/interaction/explore/data/anonymous_inbox_repository.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/quest_ngl_share_card.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -218,13 +219,45 @@ class _AnonymousMessageScreenState
       appBar: AppBar(
         backgroundColor: colors.background,
         elevation: 0,
-        title: Text(
-          'Anonymous Inbox',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Quest NGL',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+            Text(
+              'Send messages anonymously',
+              style: TextStyle(
+                color: colors.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Copy Quest NGL link',
+            icon: const Icon(LucideIcons.link, size: 20),
+            onPressed: () async {
+              final handle = Supabase
+                      .instance.client.auth.currentUser?.userMetadata?['username']
+                  ?.toString() ??
+                  _currentUid;
+              final link = 'https://qwst.run/ngl/$handle';
+              await Clipboard.setData(ClipboardData(text: link));
+              HapticFeedback.lightImpact();
+              if (mounted) {
+                _showMessage('Quest NGL link copied');
+              }
+            },
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -313,43 +346,66 @@ class _AnonymousMessageScreenState
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
                           final note = _inboxNotes[i];
-                          return Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: colors.surface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: colors.border),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.venetianMask,
-                                      size: 13,
-                                      color: colors.questBlue,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      'Anonymous',
-                                      style: TextStyle(
-                                        color: colors.questBlue,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                          return GestureDetector(
+                            onTap: () {
+                              unawaited(_inboxRepository.markRead(note.id));
+                              QuestNglShareCardSheet.show(
+                                context: context,
+                                messageBody: note.text,
+                                onReplySaved: (reply) =>
+                                    _inboxRepository.replyToNote(
+                                  noteId: note.id,
+                                  replyText: reply,
+                                ),
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: colors.surface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        LucideIcons.venetianMask,
+                                        size: 13,
+                                        color: Color(0xFFEC4899),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  note.text,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontSize: 14,
+                                      const SizedBox(width: 5),
+                                      const Text(
+                                        'Quest NGL',
+                                        style: TextStyle(
+                                          color: Color(0xFFEC4899),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        'Reply & Share',
+                                        style: TextStyle(
+                                          color: colors.textMuted,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    note.text,
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           );
                         },

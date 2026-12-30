@@ -44,6 +44,7 @@ class ChatMessage {
   final ReplyData? replyTo;
   final List<BubbleReaction> reactions;
   final String? mediaUrl;
+  final String? localMediaPath;
   final String? fileName;
   final int? fileSize;
   final PollData? pollData;
@@ -70,6 +71,7 @@ class ChatMessage {
     this.replyTo,
     this.reactions = const [],
     this.mediaUrl,
+    this.localMediaPath,
     this.fileName,
     this.fileSize,
     this.pollData,
@@ -101,6 +103,7 @@ class ChatMessage {
     ReplyData? replyTo,
     List<BubbleReaction>? reactions,
     String? mediaUrl,
+    String? localMediaPath,
     String? fileName,
     int? fileSize,
     PollData? pollData,
@@ -127,6 +130,7 @@ class ChatMessage {
       replyTo: replyTo ?? this.replyTo,
       reactions: reactions ?? this.reactions,
       mediaUrl: mediaUrl ?? this.mediaUrl,
+      localMediaPath: localMediaPath ?? this.localMediaPath,
       fileName: fileName ?? this.fileName,
       fileSize: fileSize ?? this.fileSize,
       pollData: pollData ?? this.pollData,
@@ -421,6 +425,7 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     String? linkTargetRoute,
     ReplyData? replyTo,
     String? mediaUrl,
+    String? localMediaPath,
     String? fileName,
     int? fileSize,
     PollData? pollData,
@@ -576,6 +581,16 @@ class ChatNotifier extends StreamNotifier<ChatState> {
     required String messageId,
   }) async {
     await _repository.retryMessage(threadId: threadId, messageId: messageId);
+  }
+
+  Future<void> cancelPendingUpload({
+    required String threadId,
+    required String messageId,
+  }) async {
+    await _repository.cancelPendingUpload(
+      threadId: threadId,
+      messageId: messageId,
+    );
   }
 
   Future<void> deleteThread(

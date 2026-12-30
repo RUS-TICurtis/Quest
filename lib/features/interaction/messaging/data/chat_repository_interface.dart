@@ -72,6 +72,10 @@ abstract class ChatRepository {
     required String threadId,
     required String messageId,
   });
+  Future<void> cancelPendingUpload({
+    required String threadId,
+    required String messageId,
+  });
   Future<void> deleteThread(String threadId, {bool deleteForBoth = false});
   Future<void> clearHistory(String threadId);
   Future<void> editMessage({

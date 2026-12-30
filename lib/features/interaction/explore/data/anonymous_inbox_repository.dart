@@ -31,6 +31,27 @@ class AnonymousInboxRepository {
     await _client.from('anonymous_inbox_notes').delete().eq('id', noteId);
   }
 
+  Future<void> markRead(String noteId) async {
+    try {
+      await _client.rpc(
+        'mark_anonymous_note_read',
+        params: {'p_note_id': noteId},
+      );
+    } catch (_) {
+      // Best-effort until migration is applied on live Supabase.
+    }
+  }
+
+  Future<void> replyToNote({
+    required String noteId,
+    required String replyText,
+  }) async {
+    await _client.rpc(
+      'reply_anonymous_note',
+      params: {'p_note_id': noteId, 'p_reply_text': replyText},
+    );
+  }
+
   RealtimeChannel subscribeToInbox({
     required String recipientId,
     required void Function(AnonymousInboxNote note) onNote,
