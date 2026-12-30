@@ -124,6 +124,56 @@
       height: 1px;
       opacity: 0;
     }
+    .ngl-panel {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+    }
+    .ngl-panel h2 {
+      font-size: 0.92rem;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    .ngl-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.2);
+      color: #93c5fd;
+    }
+    .ngl-badge.replied {
+      background: rgba(16, 185, 129, 0.2);
+      color: #6ee7b7;
+    }
+    .ngl-reply-box {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 0.94rem;
+    }
+    .ngl-sent-item {
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.86rem;
+    }
+    .ngl-sent-item:first-of-type {
+      border-top: 0;
+    }
+    .ngl-sent-item a {
+      color: #60a5fa;
+      font-weight: 600;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -173,7 +223,25 @@
         </div>
 
         <div id="ngl-status" class="ngl-status" role="status" aria-live="polite"></div>
+        <div id="ngl-reply-link-wrap" style="display:none; margin-top: 10px;">
+          <button id="ngl-copy-reply-link" class="ngl-btn-secondary" type="button">Copy Secret "Check for Reply" Link</button>
+        </div>
       </form>
+
+      <section id="ngl-tracker" class="ngl-panel" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h2 style="margin:0;">Reply Status</h2>
+          <span id="ngl-tracker-badge" class="ngl-badge">Waiting</span>
+        </div>
+        <p id="ngl-tracker-msg" style="margin-top:10px; color:var(--text-secondary); font-size:0.9rem;"></p>
+        <div id="ngl-tracker-reply" class="ngl-reply-box" style="display:none;"></div>
+        <button id="ngl-tracker-refresh" class="ngl-btn-secondary" style="margin-top:12px;" type="button">Refresh Status</button>
+      </section>
+
+      <section id="ngl-history" class="ngl-panel" style="display:none;">
+        <h2>Your Recent Sent NGLs (This Browser)</h2>
+        <div id="ngl-history-list"></div>
+      </section>
     </main>
   </div>
 
@@ -207,6 +275,97 @@
       var countEl = document.getElementById("ngl-count");
       var statusEl = document.getElementById("ngl-status");
       var submitBtn = document.getElementById("ngl-submit");
+      var replyLinkWrap = document.getElementById("ngl-reply-link-wrap");
+      var copyReplyLinkBtn = document.getElementById("ngl-copy-reply-link");
+      var lastReplyUrl = "";
+      var STORAGE_KEY = "quest_ngl_sent_v1";
+
+      function loadSent() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+        catch (_) { return []; }
+      }
+
+      function saveSent(item) {
+        var list = loadSent();
+        list.unshift(item);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 10)));
+        renderHistory();
+      }
+
+      function renderHistory() {
+        var list = loadSent();
+        var section = document.getElementById("ngl-history");
+        var container = document.getElementById("ngl-history-list");
+        if (!list.length) { section.style.display = "none"; return; }
+        section.style.display = "block";
+        container.textContent = "";
+        list.forEach(function (entry) {
+          var row = document.createElement("div");
+          row.className = "ngl-sent-item";
+          var text = document.createElement("span");
+          text.textContent = "@" + entry.handle + ": " + entry.preview;
+          var link = document.createElement("a");
+          link.href = "/ngl/" + encodeURIComponent(entry.handle) + "?t=" + encodeURIComponent(entry.token);
+          link.textContent = "Check reply";
+          row.appendChild(text);
+          row.appendChild(link);
+          container.appendChild(row);
+        });
+      }
+
+      function loadTracker(token) {
+        if (!token) return;
+        var tracker = document.getElementById("ngl-tracker");
+        var badge = document.getElementById("ngl-tracker-badge");
+        var msgEl = document.getElementById("ngl-tracker-msg");
+        var replyEl = document.getElementById("ngl-tracker-reply");
+        tracker.style.display = "block";
+        badge.textContent = "Checking...";
+        badge.className = "ngl-badge";
+
+        fetch("/api/send-public-ngl?t=" + encodeURIComponent(token))
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (res) {
+            if (!res.ok) {
+              badge.textContent = "Not found";
+              msgEl.textContent = res.d.error || "Could not load status.";
+              replyEl.style.display = "none";
+              return;
+            }
+            msgEl.textContent = "Your message: \"" + res.d.body + "\"";
+            if (res.d.reply_text) {
+              badge.textContent = "Replied";
+              badge.className = "ngl-badge replied";
+              replyEl.style.display = "block";
+              replyEl.textContent = "Reply: " + res.d.reply_text;
+            } else if (res.d.opened) {
+              badge.textContent = "Opened";
+              replyEl.style.display = "none";
+            } else {
+              badge.textContent = "Sent • Unopened";
+              replyEl.style.display = "none";
+            }
+          })
+          .catch(function () {
+            badge.textContent = "Offline";
+          });
+      }
+
+      var activeToken = params.get("t");
+      if (activeToken) {
+        loadTracker(activeToken);
+        document.getElementById("ngl-tracker-refresh").addEventListener("click", function () {
+          loadTracker(activeToken);
+        });
+      }
+      renderHistory();
+
+      copyReplyLinkBtn.addEventListener("click", function () {
+        if (!lastReplyUrl || !navigator.clipboard) return;
+        navigator.clipboard.writeText(lastReplyUrl).then(function () {
+          copyReplyLinkBtn.textContent = "Reply-Check Link Copied!";
+        });
+      });
 
       textarea.addEventListener("input", function () {
         countEl.textContent = textarea.value.length + " / 500";
@@ -245,6 +404,18 @@
               textarea.value = "";
               countEl.textContent = "0 / 500";
               statusEl.textContent = "Sent anonymously!";
+              if (data.reply_token) {
+                lastReplyUrl = window.location.origin + "/ngl/" + encodeURIComponent(handle) + "?t=" + encodeURIComponent(data.reply_token);
+                replyLinkWrap.style.display = "block";
+                copyReplyLinkBtn.textContent = "Copy Secret \"Check for Reply\" Link";
+                saveSent({
+                  handle: handle,
+                  token: data.reply_token,
+                  preview: body.slice(0, 36) + (body.length > 36 ? "…" : "")
+                });
+                activeToken = data.reply_token;
+                loadTracker(activeToken);
+              }
             });
           })
           .catch(function (err) {

@@ -36,6 +36,12 @@ function isRateLimited(key: string): boolean {
   return false;
 }
 
+function generateReplyToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 serve(async (req) => {
   const corsHeaders = buildCorsHeaders(req);
   if (req.method === "OPTIONS") {
@@ -43,6 +49,57 @@ serve(async (req) => {
   }
 
   try {
+    // GET ?t=<reply_token> — Anonymous web sender checks opened/reply status.
+    if (req.method === "GET") {
+      const url = new URL(req.url);
+      const token = (url.searchParams.get("t") ?? "").trim();
+      if (token.length < 32 || token.length > 96 || !/^[a-f0-9]+$/i.test(token)) {
+        return new Response(
+          JSON.stringify({ error: "Invalid reply token." }),
+          {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      const supabaseAdmin = createClient(
+        Deno.env.get("SUPABASE_URL") ?? "",
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+      );
+
+      const { data: note, error } = await supabaseAdmin
+        .from("anonymous_inbox_notes")
+        .select("body, created_at, read_at, reply_text, replied_at")
+        .eq("reply_token", token)
+        .maybeSingle();
+
+      if (error || !note) {
+        return new Response(
+          JSON.stringify({ error: "Message not found." }),
+          {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          body: note.body,
+          created_at: note.created_at,
+          opened: note.read_at != null,
+          read_at: note.read_at,
+          reply_text: note.reply_text,
+          replied_at: note.replied_at,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
+
     if (req.method !== "POST") {
       return new Response(
         JSON.stringify({ error: "Method not allowed" }),
@@ -138,12 +195,14 @@ serve(async (req) => {
 
     const recipientId = profiles[0].id as string;
 
+    const replyToken = generateReplyToken();
     const { data: inserted, error: insertError } = await supabaseAdmin
       .from("anonymous_inbox_notes")
       .insert({
         recipient_id: recipientId,
         body: rawBody,
         source: "web",
+        reply_token: replyToken,
       })
       .select("id")
       .single();
@@ -162,7 +221,7 @@ serve(async (req) => {
     });
 
     return new Response(
-      JSON.stringify({ success: true }),
+      JSON.stringify({ success: true, reply_token: replyToken }),
       {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

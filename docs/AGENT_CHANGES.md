@@ -1074,3 +1074,8 @@
 - **Phase 3 (External Web NGL)**:
   - Created `supabase/functions/send-public-ngl/index.ts` with IP+handle rate limiting (5 per 10 min), honeypot bot filtering, length validation (1–500 chars), handle/UUID lookup, and recipient `'quest_ngl_new'` notification.
   - Created `site/template/ngl.html` with gradient Quest NGL prompt card, dice prompt shuffler, 500-char counter, hidden honeypot field, and `"Get your own Quest NGLs"` download CTA.
+
+## 2026-12-30 — Anonymous Web NGL Secret Reply-Check Link & Status Tracker
+- Added `supabase/migrations/20261230010000_quest_ngl_web_reply_token.sql` (`reply_token` unique index on `anonymous_inbox_notes`).
+- Extended `supabase/functions/send-public-ngl/index.ts` to return a 192-bit hex `reply_token` on `POST` and serve anonymous opened/reply status on `GET ?t=<token>` without exposing `recipient_id` or `sender_id`.
+- Upgraded `site/ngl.html` with a live **Reply Status** card (`Sent • Unopened` → `Opened` → `Replied`), one-tap **Copy Secret "Check for Reply" Link**, and auto-saved browser history (`localStorage`).
