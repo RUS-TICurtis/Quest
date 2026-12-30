@@ -174,6 +174,56 @@
       font-weight: 600;
       white-space: nowrap;
     }
+    .ngl-promo {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid rgba(37, 99, 235, 0.45);
+      border-radius: 18px;
+      padding: 18px;
+    }
+    .ngl-promo h2 {
+      font-size: 1rem;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+    .ngl-promo p {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+    .ngl-promo-list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.86rem;
+      color: var(--text);
+    }
+    .ngl-promo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ngl-promo-actions a {
+      flex: 1 1 140px;
+      text-align: center;
+      padding: 10px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.86rem;
+      text-decoration: none;
+    }
+    .ngl-promo-primary {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .ngl-promo-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
   </style>
 </head>
 <body>
@@ -236,6 +286,20 @@
         <p id="ngl-tracker-msg" style="margin-top:10px; color:var(--text-secondary); font-size:0.9rem;"></p>
         <div id="ngl-tracker-reply" class="ngl-reply-box" style="display:none;"></div>
         <button id="ngl-tracker-refresh" class="ngl-btn-secondary" style="margin-top:12px;" type="button">Refresh Status</button>
+      </section>
+
+      <section id="ngl-promo" class="ngl-promo" style="display:none;">
+        <h2>Get instant reply alerts — and explore Quest</h2>
+        <p>Don't miss when they reply. Join Quest for real-world connection beyond anonymous messages:</p>
+        <ul class="ngl-promo-list">
+          <li>• Local Events &amp; Communities near you</li>
+          <li>• Live Audio &amp; Video Stages</li>
+          <li>• Nearby Radar &amp; spontaneous meetups</li>
+        </ul>
+        <div class="ngl-promo-actions">
+          <a class="ngl-promo-primary" href="/downloads">Download Quest</a>
+          <a id="ngl-open-app" class="ngl-promo-secondary" href="quest://launch/home">Open in Quest</a>
+        </div>
       </section>
 
       <section id="ngl-history" class="ngl-panel" style="display:none;">
@@ -352,7 +416,13 @@
       }
 
       var activeToken = params.get("t");
+      var promoEl = document.getElementById("ngl-promo");
+      var openAppEl = document.getElementById("ngl-open-app");
+      if (openAppEl) {
+        openAppEl.href = "quest://launch/ngl/" + encodeURIComponent(handle);
+      }
       if (activeToken) {
+        if (promoEl) promoEl.style.display = "block";
         loadTracker(activeToken);
         document.getElementById("ngl-tracker-refresh").addEventListener("click", function () {
           loadTracker(activeToken);
@@ -414,6 +484,7 @@
                   preview: body.slice(0, 36) + (body.length > 36 ? "…" : "")
                 });
                 activeToken = data.reply_token;
+                if (promoEl) promoEl.style.display = "block";
                 loadTracker(activeToken);
               }
             });
