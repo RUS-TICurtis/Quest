@@ -1,11 +1,23 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
+const ALLOWED_ORIGINS = new Set([
+  "https://qwst.run",
+  "https://questrun-one.vercel.app",
+]);
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  const allowedOrigin = ALLOWED_ORIGINS.has(origin)
+    ? origin
+    : "https://qwst.run";
+  return {
+    "Access-Control-Allow-Origin": allowedOrigin,
+    "Access-Control-Allow-Headers":
+      "authorization, x-client-info, apikey, content-type",
+    "Vary": "Origin",
+  };
+}
 
 // Lightweight in-memory rate limiter (5 requests per 10 min per IP+handle).
 const WINDOW_MS = 10 * 60 * 1000;
@@ -25,6 +37,7 @@ function isRateLimited(key: string): boolean {
 }
 
 serve(async (req) => {
+  const corsHeaders = buildCorsHeaders(req);
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -79,7 +92,9 @@ serve(async (req) => {
     }
 
     const clientIp =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+      req.headers.get("cf-connecting-ip")?.trim() ??
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "unknown";
     if (isRateLimited(`${clientIp}:${rawHandle.toLowerCase()}`)) {
       return new Response(
         JSON.stringify({
