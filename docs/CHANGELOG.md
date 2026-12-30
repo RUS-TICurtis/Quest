@@ -13,6 +13,11 @@
 
 _Last Modified: 2026-12-30_
 
+## 2026-12-30 — Dedicated Owl-Head Small-Icon Badge & Favicon Update (`site/`, `assets/branding/`, `web/`)
+- Added the transparent owl-head badge cutout as a dedicated small-icon asset at [quest_owl_badge_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/assets/branding/quest_owl_badge_transparent.png) and [site/assets/quest_owl_badge_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/site/assets/quest_owl_badge_transparent.png), leaving launcher icons and hero flying-owl logos untouched.
+- Generated crisp resized favicon PNGs (`16px`, `32px`, `48px`, `180px` Apple touch icon) in `site/assets/`, updated [web/favicon.png](file:///c:/Users/Curtis/Documents/_Github/Quest/web/favicon.png) (`32px`), and rebuilt multi-size [site/favicon.ico](file:///c:/Users/Curtis/Documents/_Github/Quest/site/favicon.ico) (5.7 KB).
+- Updated `<link rel="icon">` and `<link rel="apple-touch-icon">` tags across all 8 root HTML pages in `site/` (leaving `site/template/` and page hero `<img>` logos untouched) and redeployed to Vercel production (`https://questrun-one.vercel.app`).
+
 ## 2026-12-30 — Static Site Favicon & Vercel Production Redeploy (`site/`)
 - Generated [favicon.ico](file:///c:/Users/Curtis/Documents/_Github/Quest/site/favicon.ico) from [quest_logo_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/site/assets/quest_logo_transparent.png).
 - Added `<link rel="icon">`, PNG icon, and `<link rel="apple-touch-icon">` tags across all root static pages in `site/` (`index.html`, `privacy.html`, `terms.html`, `support.html`, `downloads.html`, `delete-account.html`, `guidelines.html`, `open.html`), leaving `site/template/` untouched.
