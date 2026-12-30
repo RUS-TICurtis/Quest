@@ -9,7 +9,7 @@ void main() {
       expect(result.emojiCount, 1);
       expect(result.hasBubble, isFalse);
       expect(result.fontSize, 56.0);
-      expect(result.lottieAssetPath, 'assets/lottie/heart_beat.json');
+      expect(result.lottieAssetPath, 'assets/emojis/lottie/2764.tgs');
     });
 
     test('single unmapped emoji uses soloJumboEmoji without bubble', () {

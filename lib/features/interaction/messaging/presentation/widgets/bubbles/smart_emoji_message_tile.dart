@@ -116,12 +116,21 @@ class SmartEmojiMessageTile extends ConsumerWidget {
     final atlas = ref.watch(fluent3dSpriteAtlasProvider).value;
     final hasBundledTgs =
         !kIsWeb && (atlas?.hasBundledLottie(tgsHex) ?? false);
-    final Widget emojiWidget = hasBundledTgs
+    final fallbackTgsPath =
+        (!kIsWeb &&
+                analysis.mode == MessageRenderMode.animatedLottie &&
+                analysis.lottieAssetPath != null &&
+                analysis.lottieAssetPath!.endsWith('.tgs'))
+            ? analysis.lottieAssetPath!
+            : null;
+    final resolvedTgsPath =
+        hasBundledTgs ? 'assets/emojis/lottie/$tgsHex.tgs' : fallbackTgsPath;
+    final Widget emojiWidget = resolvedTgsPath != null
         ? SizedBox(
             width: 108,
             height: 108,
             child: Lottie.asset(
-              'assets/emojis/lottie/$tgsHex.tgs',
+              resolvedTgsPath,
               decoder: _decodeTgs,
               repeat: true,
               fit: BoxFit.contain,
@@ -131,25 +140,10 @@ class SmartEmojiMessageTile extends ConsumerWidget {
               ),
             ),
           )
-        : (analysis.mode == MessageRenderMode.animatedLottie &&
-                analysis.lottieAssetPath != null
-            ? SizedBox(
-                width: 108,
-                height: 108,
-                child: Lottie.asset(
-                  analysis.lottieAssetPath!,
-                  repeat: true,
-                  fit: BoxFit.contain,
-                  errorBuilder: (ctx, error, stack) => _PulsingFallbackEmoji(
-                    emoji: trimmed,
-                    fontSize: analysis.fontSize,
-                  ),
-                ),
-              )
-            : ThemedEmoji(
-                emoji: trimmed,
-                size: analysis.fontSize + 8,
-              ));
+        : ThemedEmoji(
+            emoji: trimmed,
+            size: analysis.fontSize + 8,
+          );
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,

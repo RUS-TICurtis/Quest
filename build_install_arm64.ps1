@@ -10,7 +10,6 @@
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
 Set-AndroidJavaHome
-Stop-StaleGradleDaemons
 
 $isRelease = $release -and (-not $DebugBuild)
 $modeLabel = if ($isRelease) { "release" } else { "debug" }
@@ -78,17 +77,21 @@ if (-not $NoInstall) {
 Write-Host "`nBuilding Flutter ARM64 APK ($Flavor / $modeLabel)..." -ForegroundColor Cyan
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--split-per-abi", "--dart-define=FLAVOR=$Flavor")
+$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--dart-define=FLAVOR=$Flavor")
 Write-Host "Building with flavor: $Flavor" -ForegroundColor DarkGray
-if ($Offline -or -not (Test-NeedsPubGet)) {
+$needsPubGet = (-not $Offline) -and (Test-NeedsPubGet)
+if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"
     Write-Host "Using cached dependencies (--no-pub)." -ForegroundColor DarkGray
 } else {
-    Write-Host "Dependencies changed or build directory missing — running pub get." -ForegroundColor DarkGray
+    Write-Host "Dependencies changed or missing — running pub get." -ForegroundColor DarkGray
 }
 
 & flutter @flutterArgs
 $stopwatch.Stop()
+if ($LASTEXITCODE -eq 0 -and $needsPubGet) {
+    Update-PubDepsHash
+}
 $elapsed = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
 
 if ($LASTEXITCODE -ne 0) {
@@ -99,9 +102,9 @@ if ($LASTEXITCODE -ne 0) {
 $appName = Split-Path -Path (Get-Location).Path -Leaf
 if ([string]::IsNullOrWhiteSpace($appName)) { $appName = "Quest" }
 $targetDir = "build\app\outputs\flutter-apk"
-$expectedApk = Join-Path $targetDir "app-arm64-v8a-$Flavor-$modeLabel.apk"
+$expectedApk = Join-Path $targetDir "app-$Flavor-$modeLabel.apk"
 if (-not (Test-Path $expectedApk)) {
-    $altApk = Join-Path $targetDir "app-$Flavor-arm64-v8a-$modeLabel.apk"
+    $altApk = Join-Path $targetDir "app-arm64-v8a-$Flavor-$modeLabel.apk"
     if (Test-Path $altApk) { $expectedApk = $altApk }
 }
 

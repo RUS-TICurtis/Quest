@@ -11,7 +11,6 @@ $ErrorActionPreference = "Continue"
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
 Set-AndroidJavaHome
-Stop-StaleGradleDaemons
 
 if ([string]::IsNullOrWhiteSpace($ExportDir)) {
     $desktop = [Environment]::GetFolderPath("Desktop")
@@ -254,6 +253,10 @@ if (-not $needsPubGet) {
 
 & flutter @flutterArgs
 $stopwatch.Stop()
+
+if ($LASTEXITCODE -eq 0 -and $needsPubGet) {
+    Update-PubDepsHash
+}
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Android build failed after $([math]::Round($stopwatch.Elapsed.TotalSeconds, 1))s!" -ForegroundColor Red

@@ -125,6 +125,9 @@ if (-not $needsPubGet) {
 
 & flutter @flutterArgs
 $stopwatch.Stop()
+if ($LASTEXITCODE -eq 0 -and $needsPubGet) {
+    Update-PubDepsHash
+}
 $elapsed = [math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
 
 if ($LASTEXITCODE -ne 0) {

@@ -38,13 +38,13 @@ class EmojiMessageAnalyzer {
   );
 
   static const Map<String, String> lottieEmojiMap = {
-    '❤️': 'assets/lottie/heart_beat.json',
-    '❤': 'assets/lottie/heart_beat.json',
-    '😂': 'assets/lottie/laugh_cry.json',
-    '😭': 'assets/lottie/loud_cry.json',
-    '🔥': 'assets/lottie/fire_pulse.json',
-    '🥳': 'assets/lottie/party_popper.json',
-    '🎉': 'assets/lottie/confetti.json',
+    '❤️': 'assets/emojis/lottie/2764.tgs',
+    '❤': 'assets/emojis/lottie/2764.tgs',
+    '😂': 'assets/emojis/lottie/1f602.tgs',
+    '😭': 'assets/emojis/lottie/1f62d.tgs',
+    '🔥': 'assets/emojis/lottie/1f525.tgs',
+    '🥳': 'assets/emojis/lottie/1f973.tgs',
+    '🎉': 'assets/emojis/lottie/1f389.tgs',
   };
 
   static EmojiAnalysisResult analyze(String rawText) {

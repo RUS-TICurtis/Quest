@@ -17,14 +17,19 @@ function Set-AndroidJavaHome {
 
 function Stop-StaleGradleDaemons {
     param(
-        [string]$ProjectRoot = (Split-Path $PSScriptRoot -Parent)
+        [string]$ProjectRoot = (Split-Path $PSScriptRoot -Parent),
+        [switch]$Force = $false
     )
+    # Disabled by default so simultaneous dev/prod builds never kill each other's
+    # active Gradle daemon. Set -Force or $env:QUEST_STOP_GRADLE_DAEMONS=1 to opt in.
+    if (-not $Force -and $env:QUEST_STOP_GRADLE_DAEMONS -ne "1") { return }
+
     $javaProcs = Get-Process -Name java, javaw -ErrorAction SilentlyContinue
     if (-not $javaProcs) { return }
 
     $gradlew = Join-Path $ProjectRoot "android\gradlew.bat"
     if (Test-Path $gradlew) {
-        Write-Host "Stopping stale Gradle daemons ($($javaProcs.Count) java process(es)) to prevent Windows file locks..." -ForegroundColor DarkGray
+        Write-Host "Stopping stale Gradle daemons ($($javaProcs.Count) java process(es))..." -ForegroundColor DarkGray
         & $gradlew --stop 2>&1 | Out-Null
         Start-Sleep -Milliseconds 500
     }
@@ -53,27 +58,83 @@ function Get-PubspecAppVersion {
     }
 }
 
+function Get-PubDepsHash {
+    param(
+        [string]$ProjectRoot = (Get-Location).Path
+    )
+    $pubspecYaml = Join-Path $ProjectRoot "pubspec.yaml"
+    $pubspecLock = Join-Path $ProjectRoot "pubspec.lock"
+
+    # Hash only dependency sections of pubspec.yaml (ignores version/description edits)
+    # plus pubspec.lock so version bumps and git checkouts do not trigger pub get.
+    $parts = New-Object System.Collections.Generic.List[string]
+    if (Test-Path $pubspecYaml) {
+        $lines = Get-Content -Path $pubspecYaml -ErrorAction SilentlyContinue
+        $inDeps = $false
+        foreach ($line in $lines) {
+            if ($line -match '^(dependencies|dev_dependencies|dependency_overrides):') {
+                $inDeps = $true
+                $parts.Add($line)
+            } elseif ($inDeps -and $line -match '^[A-Za-z_]') {
+                $inDeps = $false
+            } elseif ($inDeps) {
+                $trimmed = $line.TrimEnd()
+                if ($trimmed -ne "" -and -not $trimmed.TrimStart().StartsWith('#')) {
+                    $parts.Add($trimmed)
+                }
+            }
+        }
+    }
+    if (Test-Path $pubspecLock) {
+        $lockRaw = Get-Content -Path $pubspecLock -Raw -ErrorAction SilentlyContinue
+        if ($null -ne $lockRaw) { $parts.Add($lockRaw) }
+    }
+
+    $combined = [System.Text.Encoding]::UTF8.GetBytes(($parts -join "`n"))
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash($combined)
+        return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Update-PubDepsHash {
+    param(
+        [string]$ProjectRoot = (Get-Location).Path
+    )
+    $dartTool = Join-Path $ProjectRoot ".dart_tool"
+    if (-not (Test-Path $dartTool)) {
+        New-Item -ItemType Directory -Path $dartTool -Force | Out-Null
+    }
+    $hashFile = Join-Path $dartTool ".quest_deps_hash"
+    $hash = Get-PubDepsHash -ProjectRoot $ProjectRoot
+    Set-Content -Path $hashFile -Value $hash -NoNewline -Encoding UTF8
+}
+
 function Test-NeedsPubGet {
     param(
         [switch]$DidClean = $false,
         [string]$ProjectRoot = (Get-Location).Path
     )
     if ($DidClean) { return $true }
-    $buildDir = Join-Path $ProjectRoot "build"
     $pkgConfig = Join-Path $ProjectRoot ".dart_tool\package_config.json"
-    $pubspecYaml = Join-Path $ProjectRoot "pubspec.yaml"
-    $pubspecLock = Join-Path $ProjectRoot "pubspec.lock"
-
-    if (-not (Test-Path $buildDir)) { return $true }
     if (-not (Test-Path $pkgConfig)) { return $true }
 
-    $pkgTime = (Get-Item $pkgConfig).LastWriteTimeUtc
-    if ((Test-Path $pubspecYaml) -and (Get-Item $pubspecYaml).LastWriteTimeUtc -gt $pkgTime) {
+    $hashFile = Join-Path $ProjectRoot ".dart_tool\.quest_deps_hash"
+    $currentHash = Get-PubDepsHash -ProjectRoot $ProjectRoot
+    if (Test-Path $hashFile) {
+        $savedHash = (Get-Content -Path $hashFile -Raw -ErrorAction SilentlyContinue).Trim()
+        if ($savedHash -eq $currentHash) {
+            return $false
+        }
         return $true
     }
-    if ((Test-Path $pubspecLock) -and (Get-Item $pubspecLock).LastWriteTimeUtc -gt $pkgTime) {
-        return $true
-    }
+
+    # First run with hash cache: if package_config.json already exists, trust cached
+    # packages and seed the hash file instead of forcing an online redownload.
+    Set-Content -Path $hashFile -Value $currentHash -NoNewline -Encoding UTF8
     return $false
 }
 
