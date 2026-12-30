@@ -5,188 +5,103 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Downloads — Quest</title>
   <meta name="description" content="Download Quest for Android, iOS (sideload), Windows, and Linux." />
+  <meta property="og:title" content="Download Quest" />
+  <meta property="og:description" content="Get the latest Quest builds for Android, iOS, Windows, and Linux." />
+  <meta property="og:image" content="https://questrun-one.vercel.app/assets/quest_logo_transparent.png" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="/assets/quest_logo_transparent.png" />
+  <link rel="apple-touch-icon" href="/assets/quest_logo_transparent.png" />
   <link rel="stylesheet" href="/assets/style.css" />
 </head>
 <body>
-  <header class="site-header">
-    <div class="wrap header-inner">
+  <div class="container">
+    <header class="nav">
       <a class="brand" href="/">
         <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
         <span>Quest</span>
       </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="/">Home</a>
-        <a href="/features">Features</a>
-        <a href="/downloads" class="active">Downloads</a>
-        <a href="/guidelines">Guidelines</a>
-        <a href="/support">Support</a>
-      </nav>
-      <div class="header-actions">
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">☀</button>
-        <a class="btn btn-primary btn-sm" href="/downloads">Get App</a>
-        <button id="menu-toggle" class="icon-btn menu-btn" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      <a href="/support">Support</a>
+    </header>
+
+    <main class="card">
+      <h1>Download Quest</h1>
+      <p class="meta" id="release-meta">Fetching latest release from GitHub…</p>
+
+      <div id="downloads-grid">
+        <p><a class="btn" id="android-arm64" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-arm64.apk" rel="noopener noreferrer">Android (ARM64 APK)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="android-uni" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-universal.apk" rel="noopener noreferrer">Android (Universal APK)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="ios-ipa" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-ios-unsigned.ipa" rel="noopener noreferrer">iOS (Unsigned .ipa)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="windows-zip" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-windows-x64.zip" rel="noopener noreferrer">Windows (Portable .zip)</a></p>
+        <p><a class="btn btn-secondary" style="margin-left:0" id="linux-tar" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-linux-x64.tar.gz" rel="noopener noreferrer">Linux (x64 .tar.gz)</a></p>
       </div>
-    </div>
-    <nav id="mobile-drawer" class="mobile-drawer" aria-label="Mobile Navigation">
-      <a href="/">Home</a>
-      <a href="/features">Features</a>
-      <a href="/downloads" class="active">Downloads</a>
+
+      <h2>Verify Checksums</h2>
+      <p>Each release includes a <a href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/SHA256SUMS.txt" rel="noopener noreferrer">SHA256SUMS.txt</a> file so you can verify download integrity before installing.</p>
+
+      <h2>iOS Sideload Instructions (Unsigned .ipa)</h2>
+      <ol style="padding-left: 20px; color: var(--text-secondary);">
+        <li style="margin-bottom: 6px;">Download <strong>Quest-ios-unsigned.ipa</strong> above.</li>
+        <li style="margin-bottom: 6px;">Open <strong>Sideloadly</strong> or <strong>AltStore</strong> on your computer with your iPhone connected.</li>
+        <li style="margin-bottom: 6px;">Sign with your free Apple ID and install (re-sign every 7 days on free accounts).</li>
+      </ol>
+
+      <h2>Release Notes</h2>
+      <p id="release-notes">View all builds and notes on <a href="https://github.com/RUS-TICurtis/Quest/releases" rel="noopener noreferrer">GitHub Releases</a>.</p>
+    </main>
+  </div>
+
+  <footer>
+    <nav>
+      <a href="/downloads">Downloads</a>
       <a href="/guidelines">Guidelines</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/delete-account">Delete Account</a>
       <a href="/support">Support</a>
     </nav>
-  </header>
-
-  <main class="wrap section" style="padding-top: 52px;">
-    <div class="section-head" style="margin-bottom: 32px;">
-      <span class="section-label">Releases &amp; Installers</span>
-      <h1>Download Quest</h1>
-      <p>Choose your platform below. Every installer comes directly from Quest's official GitHub Releases.</p>
-      <div class="release-status" id="release-meta">Checking latest release…</div>
-    </div>
-
-    <div class="grid-2 download-grid">
-      <article class="card download-card card-highlight">
-        <div class="download-head">
-          <h2>Android</h2>
-          <span class="platform-tag recommended">Recommended</span>
-        </div>
-        <p class="download-desc">Best experience with full two-way sharing, live stages, notifications, and home widgets.</p>
-        <dl class="spec-list">
-          <div><dt>Version</dt><dd>Android 8.0+</dd></div>
-          <div><dt>Format</dt><dd>Signed APK</dd></div>
-          <div><dt>Arch</dt><dd>ARM64 / Universal</dd></div>
-        </dl>
-        <div class="download-actions">
-          <a class="btn btn-primary" id="android-arm64" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-arm64.apk" rel="noopener noreferrer">Download ARM64 APK</a>
-          <a class="btn btn-secondary" id="android-uni" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-android-universal.apk" rel="noopener noreferrer">Universal APK</a>
-        </div>
-      </article>
-
-      <article class="card download-card">
-        <div class="download-head">
-          <h2>iOS</h2>
-          <span class="platform-tag">Sideload</span>
-        </div>
-        <p class="download-desc">Install on iPhone or iPad using Sideloadly or AltStore with your Apple ID.</p>
-        <dl class="spec-list">
-          <div><dt>Version</dt><dd>iOS 15.0+</dd></div>
-          <div><dt>Format</dt><dd>Unsigned .ipa</dd></div>
-          <div><dt>Signing</dt><dd>7-day free ID</dd></div>
-        </dl>
-        <div class="download-actions">
-          <a class="btn btn-secondary" id="ios-ipa" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-ios-unsigned.ipa" rel="noopener noreferrer">Download Unsigned .ipa</a>
-        </div>
-      </article>
-
-      <article class="card download-card">
-        <div class="download-head">
-          <h2>Windows</h2>
-          <span class="platform-tag">Portable</span>
-        </div>
-        <p class="download-desc">Extract and run right away — no installer or admin rights required.</p>
-        <dl class="spec-list">
-          <div><dt>Version</dt><dd>Windows 10 / 11</dd></div>
-          <div><dt>Format</dt><dd>Portable .zip</dd></div>
-          <div><dt>Arch</dt><dd>x64</dd></div>
-        </dl>
-        <div class="download-actions">
-          <a class="btn btn-secondary" id="windows-zip" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-windows-x64.zip" rel="noopener noreferrer">Download Portable .zip</a>
-        </div>
-      </article>
-
-      <article class="card download-card">
-        <div class="download-head">
-          <h2>Linux</h2>
-          <span class="platform-tag">Archive</span>
-        </div>
-        <p class="download-desc">Standalone desktop bundle compatible with Ubuntu, Fedora, and Arch.</p>
-        <dl class="spec-list">
-          <div><dt>Distros</dt><dd>Modern x86_64</dd></div>
-          <div><dt>Format</dt><dd>.tar.gz</dd></div>
-          <div><dt>Arch</dt><dd>x64</dd></div>
-        </dl>
-        <div class="download-actions">
-          <a class="btn btn-secondary" id="linux-tar" href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/Quest-linux-x64.tar.gz" rel="noopener noreferrer">Download .tar.gz</a>
-        </div>
-      </article>
-    </div>
-
-    <div class="grid-2" style="margin-top: 24px;">
-      <section class="card">
-        <h2 style="margin-top: 0;">Verify Checksums (SHA256)</h2>
-        <p>Verify your downloaded installer matches the published cryptographic hash before running it.</p>
-        <div class="code-row">
-          <code>sha256sum -c SHA256SUMS.txt</code>
-          <button class="btn btn-secondary btn-sm" type="button" data-copy="sha256sum -c SHA256SUMS.txt">Copy</button>
-        </div>
-        <p style="margin-bottom: 0;"><a href="https://github.com/RUS-TICurtis/Quest/releases/latest/download/SHA256SUMS.txt" rel="noopener noreferrer">Download SHA256SUMS.txt &rarr;</a></p>
-      </section>
-
-      <section class="card">
-        <h2 style="margin-top: 0;">iOS Sideload Guide</h2>
-        <ol class="step-list">
-          <li><span class="step-num">1</span><span>Download <strong>Quest-ios-unsigned.ipa</strong> above.</span></li>
-          <li><span class="step-num">2</span><span>Open <strong>Sideloadly</strong> or <strong>AltStore</strong> on your computer with your iPhone connected.</span></li>
-          <li><span class="step-num">3</span><span>Sign with your Apple ID and install (re-sign every 7 days on free accounts).</span></li>
-        </ol>
-      </section>
-    </div>
-  </main>
-
-  <footer class="site-footer">
-    <div class="wrap footer-grid">
-      <div class="footer-col footer-brand">
-        <a class="brand" href="/">
-          <img src="/assets/quest_logo_transparent.png" alt="Quest logo" />
-          <span>Quest</span>
-        </a>
-        <p class="footer-brand-note">Run your world.</p>
-        <p class="footer-copy">&copy; 2026 Quest. All rights reserved.</p>
-      </div>
-      <div class="footer-col">
-        <h4>Product</h4>
-        <ul>
-          <li><a href="/features">Features</a></li>
-          <li><a href="/downloads">Downloads</a></li>
-          <li><a href="/open">Open in App</a></li>
-        </ul>
-      </div>
-      <div class="footer-col">
-        <h4>Safety &amp; Legal</h4>
-        <ul>
-          <li><a href="/guidelines">Community Guidelines</a></li>
-          <li><a href="/privacy">Privacy Policy</a></li>
-          <li><a href="/terms">Terms of Service</a></li>
-          <li><a href="/delete-account">Delete Account</a></li>
-        </ul>
-      </div>
-      <div class="footer-col">
-        <h4>Support</h4>
-        <ul>
-          <li><a href="/support">Support Center</a></li>
-          <li><a href="/faq">FAQ</a></li>
-          <li><a href="mailto:curtispapaankomahpoku@gmail.com">Contact Us</a></li>
-        </ul>
-      </div>
-    </div>
+    <p>&copy; 2026 Quest.</p>
   </footer>
 
-  <script src="/assets/site.js"></script>
   <script>
     (function () {
-      var meta = document.getElementById("release-meta");
-      fetch("https://api.github.com/repos/RUS-TICurtis/Quest/releases/latest")
+      var repo = "RUS-TICurtis/Quest";
+      fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" }
+      })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (rel) {
-          if (!rel || !rel.tag_name) {
-            meta.textContent = "Direct links to the latest published Quest release.";
+        .then(function (data) {
+          var meta = document.getElementById("release-meta");
+          if (!data || !data.tag_name) {
+            meta.textContent = "Direct links point to the latest public GitHub Release.";
             return;
           }
-          var date = (rel.published_at || "").slice(0, 10);
-          meta.textContent = "Latest release: " + rel.tag_name + (date ? " • Published " + date : "");
+          meta.textContent = "Latest release: " + data.tag_name;
+          if (data.body) {
+            var notes = document.getElementById("release-notes");
+            notes.textContent = data.body.slice(0, 400) + (data.body.length > 400 ? "…" : "");
+          }
+          var map = {
+            "Quest-android-arm64.apk": "android-arm64",
+            "Quest-android-universal.apk": "android-uni",
+            "Quest-ios-unsigned.ipa": "ios-ipa",
+            "Quest-windows-x64.zip": "windows-zip",
+            "Quest-linux-x64.tar.gz": "linux-tar"
+          };
+          (data.assets || []).forEach(function (asset) {
+            var id = map[asset.name];
+            var el = id ? document.getElementById(id) : null;
+            if (el && asset.browser_download_url && /^https:\/\/github\.com\//.test(asset.browser_download_url)) {
+              el.setAttribute("href", asset.browser_download_url);
+              var mb = (asset.size / (1024 * 1024)).toFixed(1);
+              el.textContent = el.textContent + " (" + mb + " MB)";
+            }
+          });
         })
         .catch(function () {
-          meta.textContent = "Direct links to the latest published Quest release.";
+          document.getElementById("release-meta").textContent =
+            "Direct links point to the latest public GitHub Release.";
         });
     })();
   </script>

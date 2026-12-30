@@ -1074,7 +1074,3 @@
 - **Phase 3 (External Web NGL)**:
   - Created `supabase/functions/send-public-ngl/index.ts` with IP+handle rate limiting (5 per 10 min), honeypot bot filtering, length validation (1–500 chars), handle/UUID lookup, and recipient `'quest_ngl_new'` notification.
   - Created `site/template/ngl.html` with gradient Quest NGL prompt card, dice prompt shuffler, 500-char counter, hidden honeypot field, and `"Get your own Quest NGLs"` download CTA.
-
-## 2026-12-30 — Promoted Revamped Website (`site/template/` → `site/`) & Live `/ngl/:handle` Route
-- Promoted all 11 revamped HTML pages (`index.html`, `features.html`, `downloads.html`, `support.html`, `faq.html`, `open.html`, `ngl.html`, `privacy.html`, `terms.html`, `guidelines.html`, `delete-account.html`) plus `assets/style.css` and `assets/site.js` into `site/` with clean root-relative URLs and preserved Google Search Console verification (`google-site-verification` meta tag + `google38ca1fda756ec17a.html`) and `.well-known/*`.
-- Updated `site/vercel.json` with `/ngl/:handle` → `/ngl.html` rewrite, `connect-src` for `https://*.supabase.co`, and `form-action 'self'`.
