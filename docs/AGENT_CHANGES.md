@@ -1087,3 +1087,23 @@
   - **Quests Hub**: Expanded to 16 prompts and enabled sending quests to group chats as well as DMs.
 - **Phase B (6 New Games in `MiniGamesScreen` / View All only)**:
   - Added `connect_four_screen.dart`, `would_you_rather_screen.dart`, `word_duel_screen.dart`, `quick_draw_screen.dart`, `rock_paper_scissors_screen.dart`, and `mini_crossword_screen.dart`, wired exclusively into `mini_games_screen.dart` (keeping `explore_games_section.dart` clean).
+
+## 2026-12-30 — Fixed Dead `assets/lottie/*.json` Paths & Cold-Start `.tgs` Fallback
+- Updated `lib/features/interaction/messaging/domain/emoji_message_helper.dart` to map the 6 trigger emojis directly to bundled `.tgs` assets under `assets/emojis/lottie/` (`2764.tgs`, `1f602.tgs`, `1f62d.tgs`, `1f525.tgs`, `1f973.tgs`, `1f389.tgs`).
+- Updated `lib/features/interaction/messaging/presentation/widgets/bubbles/smart_emoji_message_tile.dart` so cold-start fallback uses `decoder: _decodeTgs` on `.tgs` paths and Web falls cleanly through to `ThemedEmoji` without requesting nonexistent `.json` files.
+- Updated `test/features/interaction/messaging/emoji_message_helper_test.dart` assertion to match `assets/emojis/lottie/2764.tgs`.
+
+## 2026-12-30 — Fixed Simultaneous `dev`/`prod` Build Kills & Redundant `pub get` Downloads
+- **`tool/build_common.ps1`**:
+  - Made `Stop-StaleGradleDaemons` opt-in only (`-Force` or `$env:QUEST_STOP_GRADLE_DAEMONS=1`) so concurrent `dev` and `prod` builds no longer run `gradlew --stop` and kill each other's Gradle daemon.
+  - Replaced timestamp-based `Test-NeedsPubGet` with SHA-256 content hashing of `pubspec.yaml` dependency sections (`dependencies`, `dev_dependencies`, `dependency_overrides`) + `pubspec.lock` cached in `.dart_tool/.quest_deps_hash` (with `Update-PubDepsHash`). Version bumps and file touches no longer trigger online `pub get`; adding/changing packages does.
+- Removed unconditional `Stop-StaleGradleDaemons` calls from `build_android.ps1`, `build_apk.ps1`, `build_apk_split_abi.ps1`, and `build_install_arm64.ps1`, and called `Update-PubDepsHash` after successful `pub get` runs (including `build_windows.ps1`).
+
+## 2026-12-30 — Aligned Single-ABI ARM64 `versionCode` Across Scripts
+- Removed `--split-per-abi` from `build_install_arm64.ps1` (and updated expected APK lookup to `app-$Flavor-$modeLabel.apk`) so single-ABI ARM64 builds match `build_android.ps1 [0]` without adding `+2000` to `versionCode`.
+- Reset `pubspec.yaml` back to `version: 1.0.0+1`.
+
+## 2026-12-30 — WhatsApp/Telegram Notification Nesting, Sender Avatar & Mark-as-Read Action
+- Created `lib/core/services/notification_avatar_cache.dart` to download and cache sender avatars (`largeIcon` + `Person.icon`) with a 1.5s timeout.
+- Upgraded `lib/core/services/notification_stack_store.dart` so short consecutive messages (`"Hi"`, `"Hello"`) nest into one `MessagingStyleInformation` bubble, while long paragraphs (`> 140` chars or multi-line) render standalone, with per-sender `BitmapFilePathAndroidIcon`.
+- Updated `lib/core/services/app_notification_service.dart` to accept `senderAvatarUrl`, set Android `largeIcon`, and expose **Mark as read**, **Reply** (inline), and **Dismiss** actions with `markReadStream` / `consumePendingMarkReads()`.

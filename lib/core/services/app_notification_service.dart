@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quest/core/services/notification_avatar_cache.dart';
 import 'package:quest/core/services/notification_stack_store.dart';
 import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/services/windows_toast_helper_stub.dart'
@@ -59,9 +60,12 @@ class AppNotificationService {
       StreamController<String>.broadcast();
   final StreamController<NotificationReply> _replyController =
       StreamController<NotificationReply>.broadcast();
+  final StreamController<String> _markReadController =
+      StreamController<String>.broadcast();
   final StreamController<CallNotificationAction> _callActionController =
       StreamController<CallNotificationAction>.broadcast();
   final List<NotificationReply> _pendingReplies = [];
+  final List<String> _pendingMarkReads = [];
   final NotificationStackStore _store = NotificationStackStore.instance;
   String? _pendingLaunchRoute;
   GoRouter? _boundRouter;
@@ -73,9 +77,18 @@ class AppNotificationService {
   /// Inline replies typed from a notification action.
   Stream<NotificationReply> get replyStream => _replyController.stream;
 
+  /// Room IDs marked as read from a notification action.
+  Stream<String> get markReadStream => _markReadController.stream;
+
   List<NotificationReply> consumePendingReplies() {
     final out = List<NotificationReply>.of(_pendingReplies);
     _pendingReplies.clear();
+    return out;
+  }
+
+  List<String> consumePendingMarkReads() {
+    final out = List<String>.of(_pendingMarkReads);
+    _pendingMarkReads.clear();
     return out;
   }
 
@@ -145,6 +158,18 @@ class AppNotificationService {
       }
       return;
     }
+    if (response.actionId == _markReadActionId) {
+      if (roomId != null) {
+        if (_markReadController.hasListener) {
+          _markReadController.add(roomId);
+        } else {
+          _pendingMarkReads.add(roomId);
+        }
+        unawaited(cancelChatNotification(roomId));
+      }
+      return;
+    }
+
     if (response.actionId == _dismissActionId) {
       if (roomId != null) unawaited(cancelChatNotification(roomId));
       return;
@@ -197,6 +222,7 @@ class AppNotificationService {
   static const String _chatGroupKey = 'quest_chat_all';
   static const String _generalGroupKey = 'quest_general_all';
   static const String _replyActionId = 'reply';
+  static const String _markReadActionId = 'mark_read';
   static const String _dismissActionId = 'dismiss';
   static const String _callAcceptActionId = 'accept';
   static const String _callDeclineActionId = 'decline';
@@ -613,6 +639,7 @@ class AppNotificationService {
     String? payload,
     String? roomTitle,
     String roomType = 'dm',
+    String? senderAvatarUrl,
   }) async {
     if (roomId != null && roomId == activeRoomId) return;
     if (!_inAppChatController.isClosed) {
@@ -639,12 +666,18 @@ class AppNotificationService {
     final title =
         isGroupChat ? ((roomTitle ?? '').isNotEmpty ? roomTitle! : senderName) : senderName;
     final body = isGroupChat ? '$senderName: $preview' : preview;
+    final avatarPath = await NotificationAvatarCache.resolve(senderAvatarUrl);
 
     MessagingStyleInformation? style;
     if (roomId != null) {
       // A cleared/swiped notification must not resurrect its old lines.
       if (!await _isActive(notifId, tag)) _store.clear(roomId);
-      _store.add(roomId, sender: senderName, text: preview);
+      _store.add(
+        roomId,
+        sender: senderName,
+        text: preview,
+        avatarPath: avatarPath,
+      );
       style = _store.buildStyle(roomId, title: title, isGroup: isGroupChat);
     }
 
@@ -656,6 +689,8 @@ class AppNotificationService {
         importance: Importance.high,
         priority: Priority.high,
         icon: '@drawable/ic_stat_quest',
+        largeIcon:
+            avatarPath != null ? FilePathAndroidBitmap(avatarPath) : null,
         tag: tag,
         groupKey: _chatGroupKey,
         category: AndroidNotificationCategory.message,
@@ -663,6 +698,11 @@ class AppNotificationService {
         actions: roomId == null
             ? null
             : const [
+                AndroidNotificationAction(
+                  _markReadActionId,
+                  'Mark as read',
+                  cancelNotification: true,
+                ),
                 AndroidNotificationAction(
                   _replyActionId,
                   'Reply',
