@@ -97,7 +97,7 @@ class MiniGamesScreen extends ConsumerWidget {
         title: 'Rock Paper Scissors',
         subtitle: 'Fast Best-of-5 duel',
         icon: LucideIcons.hand,
-        accent: colors.coral,
+        accent: colors.crimson,
         badgeCount: 0,
         builder: (_) => const RockPaperScissorsScreen(),
       ),

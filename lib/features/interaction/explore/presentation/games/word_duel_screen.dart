@@ -114,7 +114,7 @@ class _WordDuelScreenState extends ConsumerState<WordDuelScreen> {
                   child: Text(
                     _won ? 'You got it! $_target' : 'Word was $_target',
                     style: TextStyle(
-                      color: _won ? colors.emerald : colors.coral,
+                      color: _won ? colors.emerald : colors.crimson,
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                     ),

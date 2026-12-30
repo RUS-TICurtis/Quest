@@ -202,7 +202,7 @@ class _ConnectFourScreenState extends ConsumerState<ConnectFourScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _ScoreBadge(label: _vsAi ? 'You' : 'Blue', value: _p1Wins, color: colors.questBlue),
-                  _ScoreBadge(label: _vsAi ? 'AI' : 'Coral', value: _p2Wins, color: colors.coral),
+                  _ScoreBadge(label: _vsAi ? 'AI' : 'Coral', value: _p2Wins, color: colors.crimson),
                 ],
               ),
               const SizedBox(height: 16),
@@ -235,7 +235,7 @@ class _ConnectFourScreenState extends ConsumerState<ConnectFourScreen> {
                                 final discColor = cell == 1
                                     ? colors.questBlue
                                     : cell == 2
-                                        ? colors.coral
+                                        ? colors.crimson
                                         : colors.background;
                                 return Expanded(
                                   child: GestureDetector(
