@@ -251,6 +251,11 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
                         ? 'Created a poll'
                         : 'Sent a message');
 
+    final senderAvatarUrl = (profile?.avatarUrl != null &&
+            profile!.avatarUrl!.trim().isNotEmpty)
+        ? profile.avatarUrl!.trim()
+        : room?.avatarUrl;
+
     unawaited(
       AppNotificationService().showChatMessage(
         roomId: roomId,
@@ -258,6 +263,7 @@ mixin _ChatMessageActionsPart on _ChatRepoBase {
         preview: preview,
         roomTitle: room?.name,
         roomType: room?.roomType ?? 'dm',
+        senderAvatarUrl: senderAvatarUrl,
       ),
     );
   }

@@ -34,6 +34,7 @@ class _MainShellState extends ConsumerState<MainShell>
   StreamSubscription<String>? _localTapSub;
   StreamSubscription<String>? _fcmTapSub;
   StreamSubscription<NotificationReply>? _replySub;
+  StreamSubscription<String>? _markReadSub;
   ProviderSubscription<PushDeviceService>? _pushServiceSub;
 
   void _sendNotificationReply(NotificationReply reply) {
@@ -42,6 +43,10 @@ class _MainShellState extends ConsumerState<MainShell>
           .read(chatProvider.notifier)
           .sendMessage(threadId: reply.roomId, text: reply.text),
     );
+  }
+
+  void _markNotificationRead(String roomId) {
+    unawaited(ref.read(chatProvider.notifier).markThreadRead(roomId));
   }
 
   void _bindFcmTapStream(PushDeviceService service) {
@@ -57,6 +62,8 @@ class _MainShellState extends ConsumerState<MainShell>
         AppNotificationService().notificationTapStream.listen(_handleDeepLink);
     _replySub =
         AppNotificationService().replyStream.listen(_sendNotificationReply);
+    _markReadSub =
+        AppNotificationService().markReadStream.listen(_markNotificationRead);
     try {
       _bindFcmTapStream(ref.read(pushDeviceServiceProvider));
       _pushServiceSub = ref.listenManual<PushDeviceService>(
@@ -75,6 +82,9 @@ class _MainShellState extends ConsumerState<MainShell>
     if (!mounted) return;
     for (final reply in AppNotificationService().consumePendingReplies()) {
       _sendNotificationReply(reply);
+    }
+    for (final roomId in AppNotificationService().consumePendingMarkReads()) {
+      _markNotificationRead(roomId);
     }
     final localRoute = AppNotificationService().consumePendingLaunchRoute();
     if (localRoute != null) {
@@ -125,6 +135,7 @@ class _MainShellState extends ConsumerState<MainShell>
     WidgetsBinding.instance.removeObserver(this);
     _localTapSub?.cancel();
     _replySub?.cancel();
+    _markReadSub?.cancel();
     _fcmTapSub?.cancel();
     _pushServiceSub?.close();
     super.dispose();

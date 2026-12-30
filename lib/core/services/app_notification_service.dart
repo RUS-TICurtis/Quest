@@ -706,7 +706,7 @@ class AppNotificationService {
                 AndroidNotificationAction(
                   _replyActionId,
                   'Reply',
-                  showsUserInterface: true,
+                  showsUserInterface: false,
                   inputs: [AndroidNotificationActionInput(label: 'Reply')],
                 ),
                 AndroidNotificationAction(
