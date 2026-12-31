@@ -8,13 +8,23 @@ class AnonymousInboxRepository {
   const AnonymousInboxRepository(this._client);
 
   Future<List<AnonymousInboxNote>> fetchNotes(String recipientId) async {
-    final rows = await _client
-        .from('anonymous_inbox_notes')
-        .select('id, body, created_at')
-        .eq('recipient_id', recipientId)
-        .order('created_at', ascending: false)
-        .limit(100);
-    return rows.map((row) => AnonymousInboxNote.fromDatabase(row)).toList();
+    try {
+      final rows = await _client
+          .from('anonymous_inbox_notes')
+          .select('id, body, created_at, read_at, reply_text')
+          .eq('recipient_id', recipientId)
+          .order('created_at', ascending: false)
+          .limit(100);
+      return rows.map((row) => AnonymousInboxNote.fromDatabase(row)).toList();
+    } catch (_) {
+      final rows = await _client
+          .from('anonymous_inbox_notes')
+          .select('id, body, created_at')
+          .eq('recipient_id', recipientId)
+          .order('created_at', ascending: false)
+          .limit(100);
+      return rows.map((row) => AnonymousInboxNote.fromDatabase(row)).toList();
+    }
   }
 
   Future<void> sendNote({

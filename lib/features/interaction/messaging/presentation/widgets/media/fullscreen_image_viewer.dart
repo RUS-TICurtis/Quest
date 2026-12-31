@@ -155,9 +155,7 @@ class _FullscreenImageViewerState extends ConsumerState<FullscreenImageViewer>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            record != null
-                ? 'Saved to Quest/${widget.category.folderName}'
-                : 'Could not save media on this platform',
+            record != null ? 'Saved' : "Couldn't save media.",
           ),
           backgroundColor: record != null ? colors.emerald : colors.crimson,
         ),

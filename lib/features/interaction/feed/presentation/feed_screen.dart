@@ -22,8 +22,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FeedScreen extends ConsumerStatefulWidget {
   final int initialIndex;
+  final String? initialExperienceId;
 
-  const FeedScreen({super.key, this.initialIndex = 0});
+  const FeedScreen({
+    super.key,
+    this.initialIndex = 0,
+    this.initialExperienceId,
+  });
 
   @override
   ConsumerState<FeedScreen> createState() => _FeedScreenState();
@@ -183,7 +188,16 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: const BackButton(color: Colors.white),
+        leading: BackButton(
+          color: Colors.white,
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/home');
+            }
+          },
+        ),
       ),
       extendBodyBehindAppBar: true,
       body: ValueListenableBuilder<bool>(
@@ -208,14 +222,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                 );
               }
 
+              final targetExpId = widget.initialExperienceId?.trim();
+              final matchedExpIndex =
+                  (targetExpId != null && targetExpId.isNotEmpty)
+                      ? videos.indexWhere((v) => v.id == targetExpId)
+                      : -1;
+              final resolvedInitialIndex = matchedExpIndex >= 0
+                  ? matchedExpIndex
+                  : widget.initialIndex.clamp(0, videos.length - 1);
+
               return ValueListenableBuilder<bool>(
                 valueListenable: feedController.isLoadingMore,
                 builder: (context, isLoadingMore, _) {
                   return VideoFeed<CreatorVideo>(
                     poolProvider: feedVideoPoolProvider,
                     items: videos,
-                    initialIndex:
-                        widget.initialIndex.clamp(0, videos.length - 1),
+                    initialIndex: resolvedInitialIndex,
                     urlBuilder: (video) {
                       final rawUrl = video.videoUrl;
                       if (_isImageOrGifUrl(rawUrl)) {

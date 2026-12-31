@@ -49,8 +49,10 @@ class _ExpandableEmojiSheetState extends State<ExpandableEmojiSheet>
 
   double _expandedHeightFor(BuildContext context) {
     final media = MediaQuery.of(context);
-    final usable = media.size.height - media.padding.top - 96.0;
-    return (media.size.height * 0.78).clamp(380.0, usable);
+    final usable =
+        media.size.height - media.padding.top - media.viewInsets.bottom - 96.0;
+    final desired = (media.size.height - media.viewInsets.bottom) * 0.78;
+    return desired.clamp(220.0, usable.clamp(220.0, media.size.height));
   }
 
   @override
@@ -145,12 +147,12 @@ class _ExpandableEmojiSheetState extends State<ExpandableEmojiSheet>
     }
 
     if (_detent == EmojiSheetDetent.compact) {
-      // Require deliberate upward scroll (~56dp) before expanding to Full-View
+      // Require intentional upward scroll (~120dp) before expanding to Full-View
       if (notification is ScrollUpdateNotification &&
           (notification.scrollDelta ?? 0) > 0 &&
           notification.dragDetails != null) {
         _expandAccumulator += notification.scrollDelta!;
-        if (_expandAccumulator > 56.0) {
+        if (_expandAccumulator > 120.0) {
           _expandAccumulator = 0.0;
           _expandToFullView();
           return true;
@@ -158,7 +160,7 @@ class _ExpandableEmojiSheetState extends State<ExpandableEmojiSheet>
       } else if (notification is OverscrollNotification &&
           notification.overscroll > 0) {
         _expandAccumulator += notification.overscroll;
-        if (_expandAccumulator > 48.0) {
+        if (_expandAccumulator > 72.0) {
           _expandAccumulator = 0.0;
           _expandToFullView();
           return true;
@@ -214,6 +216,7 @@ class _ExpandableEmojiSheetState extends State<ExpandableEmojiSheet>
             onVerticalDragStart: _onVerticalDragStart,
             onVerticalDragUpdate: _onVerticalDragUpdate,
             onVerticalDragEnd: _onVerticalDragEnd,
+            onVerticalDragCancel: () => _onVerticalDragEnd(DragEndDetails()),
             onTap: () {
               if (_detent == EmojiSheetDetent.compact) {
                 _expandToFullView();
@@ -223,7 +226,7 @@ class _ExpandableEmojiSheetState extends State<ExpandableEmojiSheet>
             },
             child: SizedBox(
               width: double.infinity,
-              height: 22,
+              height: 36,
               child: Center(
                 child: Container(
                   width: 36,

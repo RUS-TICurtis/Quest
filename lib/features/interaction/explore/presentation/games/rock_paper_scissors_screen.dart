@@ -7,10 +7,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
 /// Fast Best-of-5 Rock-Paper-Scissors mini-game.
 class RockPaperScissorsScreen extends ConsumerStatefulWidget {
-  const RockPaperScissorsScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const RockPaperScissorsScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<RockPaperScissorsScreen> createState() =>
@@ -92,6 +102,13 @@ class _RockPaperScissorsScreenState
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Rock Paper Scissors',
+                gameSlug: 'rps',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               Text(
                 'You $_myScore  —  $_aiScore AI',
                 style: TextStyle(

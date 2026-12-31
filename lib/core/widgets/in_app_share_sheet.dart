@@ -66,6 +66,13 @@ class InAppShareSheet extends ConsumerStatefulWidget {
 
 class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
   final Set<String> _selectedTargetIds = {};
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +96,13 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
         chatTargets.add((id: r.roomId, name: r.name, avatar: r.avatarUrl));
       }
     }
+
+    final query = _searchController.text.trim().toLowerCase();
+    final filteredTargets = query.isEmpty
+        ? chatTargets
+        : chatTargets
+            .where((t) => t.name.toLowerCase().contains(query))
+            .toList();
 
     return SafeArea(
       child: Padding(
@@ -152,21 +166,48 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
 
             // In-app share targets heading
             Text(
-              'SEND DIRECTLY IN QUEST',
+              'Send to',
               style: TextStyle(
                 color: context.colors.textMuted,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
-                letterSpacing: 0.8,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              style: TextStyle(
+                color: context.colors.textPrimary,
+                fontSize: 14,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Search chats',
+                hintStyle: TextStyle(
+                  color: context.colors.textMuted,
+                  fontSize: 13.5,
+                ),
+                prefixIcon: Icon(
+                  LucideIcons.search,
+                  size: 17,
+                  color: context.colors.textMuted,
+                ),
+                filled: true,
+                fillColor: context.colors.background,
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
             const SizedBox(height: 12),
 
-            if (chatTargets.isEmpty)
+            if (filteredTargets.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8.0),
                 child: Text(
-                  'No recent chats found. Start a conversation in Connect!',
+                  query.isEmpty ? 'No chats yet.' : 'No matching chats.',
                   style: TextStyle(
                     color: context.colors.textMuted,
                     fontSize: 13,
@@ -174,195 +215,202 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
                 ),
               )
             else
-              StatefulBuilder(
-                builder: (sheetCtx, setSheetState) {
-                  final selectedIds = _selectedTargetIds;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        height: 82,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: chatTargets.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 14),
-                          itemBuilder: (context, idx) {
-                            final target = chatTargets[idx];
-                            final isSelected = selectedIds.contains(target.id);
-                            return GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                setSheetState(() {
-                                  if (isSelected) {
-                                    selectedIds.remove(target.id);
-                                  } else {
-                                    selectedIds.add(target.id);
-                                  }
-                                });
-                              },
-                              child: SizedBox(
-                                width: 60,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: 82,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: filteredTargets.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 14),
+                      itemBuilder: (context, idx) {
+                        final target = filteredTargets[idx];
+                        final isSelected =
+                            _selectedTargetIds.contains(target.id);
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              if (isSelected) {
+                                _selectedTargetIds.remove(target.id);
+                              } else {
+                                _selectedTargetIds.add(target.id);
+                              }
+                            });
+                          },
+                          child: SizedBox(
+                            width: 60,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
                                   children: [
-                                    Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        AppAvatar(
-                                          name: target.name,
-                                          avatarUrl: target.avatar,
-                                          radius: 24,
-                                        ),
-                                        if (isSelected)
-                                          Positioned(
-                                            right: -2,
-                                            bottom: -2,
-                                            child: Container(
-                                              padding: const EdgeInsets.all(2.5),
-                                              decoration: BoxDecoration(
-                                                color: context.colors.questBlue,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: context.colors.surface,
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                              child: const Icon(
-                                                LucideIcons.check,
-                                                size: 10,
-                                                color: Colors.white,
-                                              ),
+                                    AppAvatar(
+                                      name: target.name,
+                                      avatarUrl: target.avatar,
+                                      radius: 24,
+                                    ),
+                                    if (isSelected)
+                                      Positioned(
+                                        right: -2,
+                                        bottom: -2,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(2.5),
+                                          decoration: BoxDecoration(
+                                            color: context.colors.questBlue,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: context.colors.surface,
+                                              width: 1.5,
                                             ),
                                           ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      target.name,
-                                      style: TextStyle(
-                                        color: isSelected
-                                            ? context.colors.questBlue
-                                            : context.colors.textPrimary,
-                                        fontSize: 11,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
+                                          child: const Icon(
+                                            LucideIcons.check,
+                                            size: 10,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                    ),
                                   ],
                                 ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      if (selectedIds.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 44,
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: context.colors.questBlue,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            onPressed: () async {
-                              HapticFeedback.mediumImpact();
-                              final messenger = ScaffoldMessenger.of(context);
-                              final router = GoRouter.of(context);
-                              final emerald = context.colors.emerald;
-                              final chatNotifier =
-                                  ref.read(chatProvider.notifier);
-                              final targets = chatTargets
-                                  .where((t) => selectedIds.contains(t.id))
-                                  .toList();
-                              final shareUrl = widget.shareUrl;
-                              final thumbnailUrl = widget.thumbnailUrl;
-                              final title = widget.title;
-                              final subtitle = widget.subtitle;
-                              final onShared = widget.onShared;
-                              final authorName = widget.authorName;
-                              selectedIds.clear();
-                              Navigator.pop(context);
-
-                              String targetRoute = shareUrl;
-                              String? experienceId;
-                              final expMatch = RegExp(
-                                r'qwst\.run/experience/([a-zA-Z0-9_-]+)',
-                              ).firstMatch(shareUrl);
-                              if (expMatch != null) {
-                                experienceId = expMatch.group(1);
-                                targetRoute =
-                                    '/feed?experience=$experienceId';
-                              }
-
-                              final feedMeta = ChatMessageMetadata(
-                                quotedType: 'feed',
-                                quotedItemId: experienceId,
-                                quotedAuthorName: (authorName != null &&
-                                        authorName.trim().isNotEmpty)
-                                    ? authorName.trim()
-                                    : 'Quest',
-                                quotedMediaType: 'video',
-                                quotedText: title,
-                                microThumbnail: thumbnailUrl,
-                              );
-
-                              for (final target in targets) {
-                                await chatNotifier.sendMessage(
-                                  threadId: target.id,
-                                  text: '',
-                                  type: MessageType.linkPreview,
-                                  mediaUrl: thumbnailUrl,
-                                  linkTitle: title,
-                                  linkSubtitle: subtitle.isNotEmpty
-                                      ? subtitle
-                                      : 'Tap to watch in Quest',
-                                  linkTargetRoute: targetRoute,
-                                  metadata: feedMeta,
-                                );
-                              }
-                              onShared?.call();
-
-                              final label = targets.length == 1
-                                  ? 'Shared with ${targets.first.name}'
-                                  : 'Shared with ${targets.length} chats';
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text(label),
-                                  backgroundColor: emerald,
-                                  duration: const Duration(seconds: 3),
-                                  action: targets.length == 1
-                                      ? SnackBarAction(
-                                          label: 'Open',
-                                          textColor: Colors.white,
-                                          onPressed: () => router.push(
-                                            '/connect/${targets.first.id}',
-                                          ),
-                                        )
-                                      : null,
+                                const SizedBox(height: 6),
+                                Text(
+                                  target.name,
+                                  style: TextStyle(
+                                    color: isSelected
+                                        ? context.colors.questBlue
+                                        : context.colors.textPrimary,
+                                    fontSize: 11,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                 ),
-                              );
-                            },
-                            child: Text(
-                              'Send (${selectedIds.length})',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                              ),
+                              ],
                             ),
                           ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (_selectedTargetIds.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: context.colors.questBlue,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                      ],
-                    ],
-                  );
-                },
+                        onPressed: () async {
+                          HapticFeedback.mediumImpact();
+                          final messenger = ScaffoldMessenger.of(context);
+                          final router = GoRouter.of(context);
+                          final emerald = context.colors.emerald;
+                          final chatNotifier = ref.read(chatProvider.notifier);
+                          final targets = chatTargets
+                              .where((t) => _selectedTargetIds.contains(t.id))
+                              .toList();
+                          final shareUrl = widget.shareUrl;
+                          final thumbnailUrl = widget.thumbnailUrl;
+                          final title = widget.title;
+                          final subtitle = widget.subtitle;
+                          final onShared = widget.onShared;
+                          final authorName = widget.authorName;
+                          _selectedTargetIds.clear();
+                          Navigator.pop(context);
+
+                          String targetRoute = shareUrl;
+                          String? quotedItemId;
+                          String quotedType = 'link';
+                          String quotedMediaType = 'link';
+                          String defaultSubtitle = 'Open in Quest';
+
+                          final expMatch = RegExp(
+                            r'(?:qwst\.run|questrun-one\.vercel\.app)/experience/([a-zA-Z0-9_-]+)',
+                          ).firstMatch(shareUrl);
+                          if (expMatch != null) {
+                            quotedItemId = expMatch.group(1);
+                            targetRoute = '/feed?experience=$quotedItemId';
+                            quotedType = 'feed';
+                            quotedMediaType = 'video';
+                            defaultSubtitle = 'Watch in Quest';
+                          } else if (shareUrl.contains('/ngl/')) {
+                            quotedType = 'ngl';
+                            defaultSubtitle = 'Send an anonymous note';
+                          } else if (shareUrl.startsWith('quest://events/')) {
+                            quotedType = 'event';
+                            defaultSubtitle = 'View event';
+                          }
+
+                          final meta = ChatMessageMetadata(
+                            quotedType: quotedType,
+                            quotedItemId: quotedItemId,
+                            quotedAuthorName: (authorName != null &&
+                                    authorName.trim().isNotEmpty)
+                                ? authorName.trim()
+                                : 'Quest',
+                            quotedMediaType: quotedMediaType,
+                            quotedText: title,
+                            microThumbnail: thumbnailUrl,
+                          );
+
+                          for (final target in targets) {
+                            await chatNotifier.sendMessage(
+                              threadId: target.id,
+                              text: '',
+                              type: MessageType.linkPreview,
+                              mediaUrl: thumbnailUrl,
+                              linkTitle: title,
+                              linkSubtitle: subtitle.isNotEmpty
+                                  ? subtitle
+                                  : defaultSubtitle,
+                              linkTargetRoute: targetRoute,
+                              metadata: meta,
+                            );
+                          }
+                          onShared?.call();
+
+                          final label = targets.length == 1
+                              ? 'Shared with ${targets.first.name}'
+                              : 'Shared with ${targets.length} chats';
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(label),
+                              backgroundColor: emerald,
+                              duration: const Duration(seconds: 3),
+                              action: targets.length == 1
+                                  ? SnackBarAction(
+                                      label: 'Open',
+                                      textColor: Colors.white,
+                                      onPressed: () => router.push(
+                                        '/connect/${targets.first.id}',
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          );
+                        },
+                        child: Text(
+                          'Send (${_selectedTargetIds.length})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
 
             const SizedBox(height: 16),
@@ -410,15 +458,28 @@ class _InAppShareSheetState extends ConsumerState<InAppShareSheet> {
                 ),
                 _buildOption(
                   context,
-                  icon: LucideIcons.users,
-                  label: 'Guild Post',
+                  icon: LucideIcons.sparkles,
+                  label: 'Story',
                   onTap: () {
                     final router = GoRouter.of(context);
                     final onShared = widget.onShared;
                     Navigator.pop(context);
                     HapticFeedback.lightImpact();
                     onShared?.call();
-                    router.push('/guilds');
+                    router.push('/create-story');
+                  },
+                ),
+                _buildOption(
+                  context,
+                  icon: LucideIcons.users,
+                  label: 'Guilds',
+                  onTap: () {
+                    final router = GoRouter.of(context);
+                    final onShared = widget.onShared;
+                    Navigator.pop(context);
+                    HapticFeedback.lightImpact();
+                    onShared?.call();
+                    router.push('/communities');
                   },
                 ),
                 _buildOption(

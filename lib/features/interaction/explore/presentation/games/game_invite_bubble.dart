@@ -11,11 +11,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class GameInviteBubble extends StatefulWidget {
   final String inviteId;
   final bool sentByMe;
+  final String? peerName;
+  final String? time;
+  final VoidCallback? onTap;
 
   const GameInviteBubble({
     super.key,
     required this.inviteId,
     required this.sentByMe,
+    this.peerName,
+    this.time,
+    this.onTap,
   });
 
   @override
@@ -151,8 +157,12 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
     final isSender = userId == _senderId;
     final peerId = isSender ? _recipientId : _senderId;
     if (peerId == null) return null;
+    final peerParam =
+        (widget.peerName != null && widget.peerName!.trim().isNotEmpty)
+            ? '&peer=${Uri.encodeComponent(widget.peerName!.trim())}'
+            : '';
     return '/explore/games/$slug?session=$sessionId'
-        '&role=${isSender ? 'X' : 'O'}&peerUid=$peerId&inviteId=${widget.inviteId}';
+        '&role=${isSender ? 'X' : 'O'}&peerUid=$peerId&inviteId=${widget.inviteId}$peerParam';
   }
 
   void _openGame() {
@@ -178,7 +188,11 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
     final meId = _client.auth.currentUser?.id;
     final isRecipient = meId != null && meId == _recipientId;
     final canRespond = isRecipient && _status == 'pending';
-    final canOpenAccepted = _status == 'accepted' && _gameRoute() != null;
+    final canOpenAccepted =
+        (_status == 'accepted' || (widget.sentByMe && _status == 'pending')) &&
+        _gameRoute() != null;
+    final isTod = _gameSlug == 'truth-or-dare';
+    final accent = isTod ? colors.crimson : colors.questBlue;
     final statusText = switch (_status) {
       'loading' => 'Loading invite…',
       'pending' => widget.sentByMe ? 'Waiting for reply' : 'Game invitation',
@@ -189,42 +203,78 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
       _ => 'Invite unavailable',
     };
 
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 300),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.border.withValues(alpha: 0.7)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Icon(LucideIcons.gamepad2, color: colors.questBlue, size: 19),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _gameSlug == 'truth-or-dare' ? 'Truth or Dare' : 'Tic-Tac-Toe',
+    String? expiryLabel;
+    if (_status == 'pending' && _expiresAt != null) {
+      final remaining = _expiresAt!.difference(DateTime.now());
+      if (remaining.inMinutes <= 0) {
+        expiryLabel = 'Expiring soon';
+      } else if (remaining.inHours < 1) {
+        expiryLabel = 'Expires in ${remaining.inMinutes}m';
+      } else {
+        expiryLabel = 'Expires in ${remaining.inHours.clamp(1, 24)}h';
+      }
+    }
+
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Align(
+          alignment:
+              widget.sentByMe ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 300),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: accent.withValues(alpha: 0.45)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      isTod ? LucideIcons.flame : LucideIcons.gamepad2,
+                      color: accent,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isTod ? 'Truth or Dare' : 'Tic-Tac-Toe',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (widget.time != null && widget.time!.isNotEmpty)
+                      Text(
+                        widget.time!,
+                        style: TextStyle(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              Text(statusText, style: TextStyle(color: colors.textMuted)),
+              if (expiryLabel != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  expiryLabel,
                   style: TextStyle(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
+                    color: colors.textMuted,
+                    fontSize: 11,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(statusText, style: TextStyle(color: colors.textMuted)),
-          if (_status == 'pending' && _expiresAt != null) ...[
-            const SizedBox(height: 3),
-            Text(
-              'Expires ${_expiresAt!.difference(DateTime.now()).inHours.clamp(0, 24)}h',
-              style: TextStyle(color: colors.textMuted, fontSize: 11),
-            ),
-          ],
+              ],
           if (canRespond || canOpenAccepted) ...[
             const SizedBox(height: 12),
             Row(
@@ -232,6 +282,12 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
                 if (canRespond) ...[
                   Expanded(
                     child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                       onPressed: _isResponding ? null : () => _respond('declined'),
                       child: const Text('Decline'),
                     ),
@@ -239,11 +295,21 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        minimumSize: const Size(0, 40),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                       onPressed: _isResponding ? null : () => _respond('accepted'),
                       child: _isResponding
                           ? const SizedBox.square(
                               dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
                             )
                           : const Text('Accept'),
                     ),
@@ -252,14 +318,24 @@ class _GameInviteBubbleState extends State<GameInviteBubble> {
                 if (canOpenAccepted)
                   Expanded(
                     child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        minimumSize: const Size(0, 40),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                       onPressed: _openGame,
-                      child: const Text('Play'),
+                      child: Text(_status == 'pending' ? 'Open' : 'Play'),
                     ),
                   ),
               ],
             ),
           ],
         ],
+      ),
+          ),
+        ),
       ),
     );
   }

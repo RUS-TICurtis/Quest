@@ -5,10 +5,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
 /// Compact 5x5 Mini Crossword puzzle screen.
 class MiniCrosswordScreen extends ConsumerStatefulWidget {
-  const MiniCrosswordScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const MiniCrosswordScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<MiniCrosswordScreen> createState() =>
@@ -106,6 +116,13 @@ class _MiniCrosswordScreenState extends ConsumerState<MiniCrosswordScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Mini Crossword',
+                gameSlug: 'mini-crossword',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               if (_solved)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),

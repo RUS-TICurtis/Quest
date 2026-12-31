@@ -42,7 +42,9 @@ $targetDir = "build\app\outputs\flutter-apk"
 $originalApk = "$targetDir\app-$Flavor-$modeLabel.apk"
 
 if (Test-Path $originalApk) {
-    $buildNum = Get-NextBuildNumber
+    # Remove prior numbered copies inside build/ so stale APKs do not accumulate
+    Get-ChildItem -Path $targetDir -Filter "$appName-*.apk" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    $buildNum = Get-NextBuildNumber -Platform "android"
     $newApkName = "$appName-$Flavor-$modeLabel-$buildNum.apk"
     $newApkPath = "$targetDir\$newApkName"
 

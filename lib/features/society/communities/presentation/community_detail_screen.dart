@@ -74,6 +74,22 @@ class CommunityDetailScreen extends ConsumerWidget {
             ),
             actions: [
               IconButton(
+                tooltip: 'Quest HQ',
+                icon: Icon(LucideIcons.target, color: AppColors.questBlue, size: 19),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  context.push('/quests');
+                },
+              ),
+              IconButton(
+                tooltip: 'Truth or Dare',
+                icon: Icon(LucideIcons.flame, color: AppColors.crimson, size: 19),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  context.push('/tod');
+                },
+              ),
+              IconButton(
                 tooltip: 'Edit Community Details',
                 icon: Icon(LucideIcons.pencil, color: AppColors.textPrimary, size: 19),
                 onPressed: () => _showEditCommunityDialog(context, ref, community),

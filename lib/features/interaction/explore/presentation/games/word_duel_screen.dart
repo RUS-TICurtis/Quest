@@ -7,10 +7,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
 /// 5-letter Word Duel (Wordle-style) mini-game.
 class WordDuelScreen extends ConsumerStatefulWidget {
-  const WordDuelScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const WordDuelScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<WordDuelScreen> createState() => _WordDuelScreenState();
@@ -108,6 +118,13 @@ class _WordDuelScreenState extends ConsumerState<WordDuelScreen> {
           padding: const EdgeInsets.all(14),
           child: Column(
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Word Duel',
+                gameSlug: 'word-duel',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               if (_isOver)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),

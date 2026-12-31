@@ -12,6 +12,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_bubble_mod
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_image_viewer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/media/fullscreen_video_player.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/telegram_media_gallery_viewer.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_reaction_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/delete_message_dialog.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
@@ -64,7 +65,13 @@ class ChatMessageActions {
     if (route == null || route.isEmpty) return;
     HapticFeedback.lightImpact();
     if (route.startsWith('/feed') || route.contains('qwst.run/experience/')) {
-      context.go('/feed');
+      final expMatch = RegExp(
+        r'(?:qwst\.run|questrun-one\.vercel\.app)/experience/([a-zA-Z0-9_-]+)',
+      ).firstMatch(route);
+      final target = expMatch != null
+          ? '/feed?experience=${expMatch.group(1)}'
+          : (route.startsWith('/feed') ? route : '/feed');
+      context.push(target);
     } else if (route.startsWith('/')) {
       context.push(route);
     }
@@ -76,6 +83,60 @@ class ChatMessageActions {
     QuestMediaCategory category = QuestMediaCategory.images,
   }) {
     HapticFeedback.lightImpact();
+    final thread = ref
+        .read(chatProvider)
+        .value
+        ?.threads
+        .where((t) => t.id == threadId)
+        .firstOrNull;
+    final mediaMessages = (thread?.messages ?? const <ChatMessage>[])
+        .where(
+          (m) =>
+              (m.type == MessageType.image || m.type == MessageType.video) &&
+              m.mediaUrl != null &&
+              m.mediaUrl!.trim().isNotEmpty,
+        )
+        .toList();
+
+    if (mediaMessages.length > 1 && category == QuestMediaCategory.images) {
+      final byId = {for (final m in mediaMessages) m.id: m};
+      final entries = mediaMessages
+          .map(
+            (m) => SharedMediaEntry(
+              id: m.id,
+              url: m.mediaUrl!,
+              isVideo: m.type == MessageType.video,
+              caption: m.text.isNotEmpty ? m.text : null,
+              senderName: m.isMe ? 'You' : (m.senderName ?? thread?.name),
+              timestampLabel: m.time,
+              category: m.type == MessageType.video
+                  ? QuestMediaCategory.video
+                  : QuestMediaCategory.images,
+            ),
+          )
+          .toList();
+      final startIdx = mediaMessages.indexWhere((m) => m.id == message.id);
+      TelegramMediaGalleryViewer.open(
+        context,
+        items: entries,
+        initialIndex: startIdx >= 0 ? startIdx : 0,
+        roomId: threadId,
+        onForward: (entry) {
+          final target = byId[entry.id];
+          if (target != null) {
+            ForwardTargetSheet.show(context, messages: [target]);
+          }
+        },
+        onReply: (entry, replyText) async {
+          final target = byId[entry.id];
+          if (target != null) {
+            await _sendMediaReply(target, replyText);
+          }
+        },
+      );
+      return;
+    }
+
     FullscreenImageViewer.open(
       context,
       imageUrl: imageUrl,

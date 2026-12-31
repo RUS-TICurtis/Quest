@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:quest/core/services/desktop_permission_helper.dart';
 
 /// Foreground-only location & ~500m coordinate fuzzing helper for Radar.
 ///
@@ -12,6 +13,17 @@ import 'package:latlong2/latlong.dart';
 class RadarLocationService {
   /// ~0.0045 degrees latitude ≈ 500 meters.
   static const double _gridStepDeg = 0.0045;
+
+  /// Deterministic FNV-1a 32-bit hash so fuzzed coordinates stay stable across
+  /// app restarts and platforms.
+  static int _stableHash(String input) {
+    var hash = 0x811c9dc5;
+    for (final unit in input.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0x7fffffff;
+    }
+    return hash;
+  }
 
   /// Snaps [lat]/[lng] to a deterministic ~500m grid cell when [isFuzzy] is
   /// enabled, applying a small deterministic per-user offset when [jitterSeed]
@@ -30,7 +42,7 @@ class RadarLocationService {
     double latJitter = 0.0;
     double lngJitter = 0.0;
     if (jitterSeed != null && jitterSeed.isNotEmpty) {
-      final h = jitterSeed.hashCode.abs();
+      final h = _stableHash(jitterSeed);
       final angle = (h % 360) * math.pi / 180.0;
       final radiusFrac = 0.15 + ((h ~/ 360) % 25) / 100.0;
       latJitter = math.sin(angle) * _gridStepDeg * radiusFrac;
@@ -74,6 +86,15 @@ class RadarLocationService {
     );
   }
 
+  /// Returns `true` when device-level Location Services are enabled.
+  Future<bool> isLocationServiceEnabled() async {
+    try {
+      return await Geolocator.isLocationServiceEnabled();
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Returns `true` when the OS has permanently denied location access.
   Future<bool> isLocationPermanentlyDenied() async {
     try {
@@ -84,8 +105,17 @@ class RadarLocationService {
     }
   }
 
-  /// Opens the platform app/location settings screen for permission recovery.
+  /// Opens the OS system Location Services toggle screen.
   Future<bool> openLocationSettings() async {
+    try {
+      return await Geolocator.openLocationSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opens the platform app-specific settings screen for permission recovery.
+  Future<bool> openAppSettings() async {
     try {
       return await Geolocator.openAppSettings();
     } catch (_) {
@@ -93,15 +123,28 @@ class RadarLocationService {
     }
   }
 
-  /// Requests `WhenInUse` location permission and returns the current
-  /// position (with a 10s timeout + last-known fallback), or `null` if unavailable.
-  Future<Position?> getCurrentForegroundPosition() async {
+  /// Returns the current foreground position (with a 10s timeout + last-known
+  /// fallback), or `null` if unavailable.
+  ///
+  /// When [requestPermissionIfNeeded] is `false` (e.g. passive `initState`
+  /// loads), this checks existing permission without triggering an OS prompt.
+  Future<Position?> getCurrentForegroundPosition({
+    bool requestPermissionIfNeeded = false,
+  }) async {
     try {
+      if (DesktopPermissionHelper.isDesktop &&
+          !await DesktopPermissionHelper.hasPermission(
+            DesktopPermissionType.location,
+          )) {
+        return null;
+      }
+
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) return null;
 
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
+      if (permission == LocationPermission.denied &&
+          requestPermissionIfNeeded) {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||

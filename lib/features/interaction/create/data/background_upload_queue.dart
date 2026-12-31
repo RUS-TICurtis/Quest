@@ -54,13 +54,20 @@ class BackgroundUploadQueueNotifier extends Notifier<BackgroundUploadState> {
 
     try {
       await task();
+      await StoryStorageManager.purgeTempExport(tempExportPath);
       final remaining = (state.activeCount - 1).clamp(0, 999);
-      state = BackgroundUploadState(
-        status: UploadJobStatus.success,
-        label: 'Sent!',
-        activeCount: remaining,
-      );
-      if (remaining == 0) {
+      if (remaining > 0) {
+        state = BackgroundUploadState(
+          status: UploadJobStatus.uploading,
+          label: 'Uploading ($remaining left)…',
+          activeCount: remaining,
+        );
+      } else {
+        state = const BackgroundUploadState(
+          status: UploadJobStatus.success,
+          label: 'Sent!',
+          activeCount: 0,
+        );
         Future<void>.delayed(const Duration(seconds: 2), () {
           if (state.status == UploadJobStatus.success &&
               state.activeCount == 0) {
@@ -72,13 +79,15 @@ class BackgroundUploadQueueNotifier extends Notifier<BackgroundUploadState> {
       debugPrint('[BackgroundUploadQueue] job failed: $e');
       final remaining = (state.activeCount - 1).clamp(0, 999);
       state = BackgroundUploadState(
-        status: UploadJobStatus.failed,
-        label: 'Upload failed',
+        status: remaining > 0
+            ? UploadJobStatus.uploading
+            : UploadJobStatus.failed,
+        label: remaining > 0
+            ? 'Uploading ($remaining left)…'
+            : 'Upload failed • Tap to view',
         activeCount: remaining,
-        errorMessage: e.toString(),
+        errorMessage: "Couldn't complete upload.",
       );
-    } finally {
-      await StoryStorageManager.purgeTempExport(tempExportPath);
     }
   }
 

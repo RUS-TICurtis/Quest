@@ -298,7 +298,15 @@ if (-not $skipExport) {
             Write-Host "Copied to: $destApk ($apkSizeMB MB)" -ForegroundColor Green
         }
     } else {
-        $destFile = Join-Path $ExportDir "Quest_${flavorChoice}_${buildType}_${iterSuffix}.$ext"
+        $abiTag = switch ($targetChoice) {
+            "0" { "arm64_" }
+            "1" { "arm_" }
+            "2" { "x64_" }
+            "5" { "arm64_" }
+            "8" { "arm64_" }
+            default { "" }
+        }
+        $destFile = Join-Path $ExportDir "Quest_${flavorChoice}_${buildType}_${abiTag}${iterSuffix}.$ext"
         Copy-Item -Path $artifactPath -Destination $destFile -Force
         Write-Host "Copied to: $destFile" -ForegroundColor Green
     }

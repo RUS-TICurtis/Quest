@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/explore/data/game_session_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_history_store.dart';
 import 'package:quest/features/interaction/explore/data/tic_tac_toe_state_store.dart';
@@ -15,9 +15,8 @@ import 'package:quest/features/interaction/explore/presentation/games/game_realt
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_history_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/online_game_invite_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_rules.dart';
-import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_board.dart';
-import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_score_pill.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_turn_label.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/tic_tac_toe_body.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TicTacToeScreen extends ConsumerStatefulWidget {
@@ -25,6 +24,7 @@ class TicTacToeScreen extends ConsumerStatefulWidget {
   final String? inviteId;
   final String localMark;
   final String? opponentName;
+  final bool isSpectator;
 
   const TicTacToeScreen({
     super.key,
@@ -32,6 +32,7 @@ class TicTacToeScreen extends ConsumerStatefulWidget {
     this.inviteId,
     this.localMark = 'X',
     this.opponentName,
+    this.isSpectator = false,
   });
 
   bool get isOnlineMatch =>
@@ -61,8 +62,17 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   bool _inviteCompletionSent = false;
   int _roundNumber = 0;
   Timer? _joinAnnouncementTimer;
+  Timer? _aiMoveTimer;
 
   String get _aiMark => _localMark == 'X' ? 'O' : 'X';
+
+  void _scheduleAiMoveIfNeeded({int delayMs = 260}) {
+    _aiMoveTimer?.cancel();
+    if (!_vsAi || widget.isOnlineMatch || _winner != null || _aiMark != (_isXTurn ? 'X' : 'O')) {
+      return;
+    }
+    _aiMoveTimer = Timer(Duration(milliseconds: delayMs), _makeAiMove);
+  }
 
   @override
   void initState() {
@@ -129,6 +139,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
         _draws = (data['draws'] as num?)?.toInt() ?? 0;
         _winner = data['winner'] as String?;
       });
+      _scheduleAiMoveIfNeeded(delayMs: 280);
     } catch (error) {
       debugPrint('[TicTacToeScreen] Restore game error: $error');
     }
@@ -149,6 +160,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   }
 
   Future<void> _swapMarks() async {
+    if (widget.isSpectator) return;
     HapticFeedback.selectionClick();
     final isBoardEmpty = _board.every((c) => c == null);
     if (!isBoardEmpty || _winner != null) {
@@ -193,9 +205,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       }
     });
     _persistSavedState();
-    if (_vsAi && _localMark == 'O' && _isXTurn) {
-      Future.delayed(const Duration(milliseconds: 260), _makeAiMove);
-    }
+    _scheduleAiMoveIfNeeded(delayMs: 260);
   }
 
   void _joinOnlineChannel() {
@@ -374,6 +384,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
 
   @override
   void dispose() {
+    _aiMoveTimer?.cancel();
     _joinAnnouncementTimer?.cancel();
     if (_channel != null) {
       Supabase.instance.client.removeChannel(_channel!);
@@ -382,7 +393,10 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   }
 
   Future<void> _tapCell(int index) async {
-    if (_board[index] != null || _winner != null || _isSendingOnlineEvent) {
+    if (widget.isSpectator ||
+        _board[index] != null ||
+        _winner != null ||
+        _isSendingOnlineEvent) {
       return;
     }
     if (widget.isOnlineMatch) {
@@ -424,13 +438,18 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       _evaluateBoard();
     });
 
-    if (_vsAi && (_localMark == 'X') != _isXTurn && _winner == null) {
-      Future.delayed(const Duration(milliseconds: 280), _makeAiMove);
-    }
+    _scheduleAiMoveIfNeeded(delayMs: 280);
   }
 
   void _makeAiMove() {
-    if (!mounted || _winner != null) return;
+    _aiMoveTimer = null;
+    if (!mounted ||
+        _winner != null ||
+        !_vsAi ||
+        widget.isOnlineMatch ||
+        _aiMark != (_isXTurn ? 'X' : 'O')) {
+      return;
+    }
     final move = _findBestAiMove();
     if (move == -1) return;
 
@@ -488,6 +507,16 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   }
 
   void _completeInvite() {
+    final sessionId = widget.onlineSessionId;
+    if (sessionId != null && sessionId.isNotEmpty && _winner != null) {
+      final summary = _winner == 'Draw' ? 'Draw' : '$_winner won';
+      unawaited(
+        ref.read(gameSessionRepositoryProvider).finishSession(
+              sessionId: sessionId,
+              resultSummary: summary,
+            ),
+      );
+    }
     final inviteId = widget.inviteId;
     if (inviteId == null || _inviteCompletionSent) return;
     _inviteCompletionSent = true;
@@ -504,6 +533,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
   }
 
   Future<void> _resetRound() async {
+    if (widget.isSpectator) return;
     HapticFeedback.selectionClick();
     if (widget.isOnlineMatch) {
       if (_isSendingOnlineEvent || !_isOnlineReady) {
@@ -534,6 +564,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       return;
     }
 
+    _aiMoveTimer?.cancel();
     setState(() {
       _board.fillRange(0, 9, null);
       _isXTurn = true;
@@ -541,6 +572,7 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
       _winLine = const [];
     });
     _persistSavedState();
+    _scheduleAiMoveIfNeeded(delayMs: 280);
   }
 
   @override
@@ -583,105 +615,26 @@ class _TicTacToeScreenState extends ConsumerState<TicTacToeScreen> {
           _resetRound();
         },
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                TicTacToeScorePill(
-                  label: playerLabel,
-                  count: _vsAi || widget.isOnlineMatch ? localWins : _xWins,
-                  color: colors.questBlue,
-                ),
-                TicTacToeScorePill(
-                  label: 'Draws',
-                  count: _draws,
-                  color: colors.textMuted,
-                ),
-                TicTacToeScorePill(
-                  label: opponentLabel,
-                  count: _vsAi || widget.isOnlineMatch ? opponentWins : _oWins,
-                  color: colors.crimson,
-                ),
-              ],
-            ),
-            if (_vsAi && !widget.isOnlineMatch) ...[
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Easy AI'),
-                    selected: _aiDifficulty == TicTacToeDifficulty.easy,
-                    onSelected: (_) => setState(
-                      () => _aiDifficulty = TicTacToeDifficulty.easy,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: const Text('Smart AI'),
-                    selected: _aiDifficulty == TicTacToeDifficulty.smart,
-                    onSelected: (_) => setState(
-                      () => _aiDifficulty = TicTacToeDifficulty.smart,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-            Text(
-              ticTacToeTurnLabel(
-                winner: _winner,
-                isOnline: widget.isOnlineMatch,
-                vsAi: _vsAi,
-                localMark: _localMark,
-                isXTurn: _isXTurn,
-              ),
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 20),
-            Expanded(
-              child: Center(
-                child: TicTacToeBoard(
-                  board: _board,
-                  winningCells: _winLine,
-                  onTap: _tapCell,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.questBlue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                onPressed: _isSendingOnlineEvent ? null : _resetRound,
-                icon: const Icon(LucideIcons.rotateCcw, size: 18),
-                label: const Text(
-                  'New round',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                ),
-              ),
-            ),
-          ],
+      body: TicTacToeBody(
+        playerLabel: playerLabel,
+        opponentLabel: opponentLabel,
+        playerScore: _vsAi || widget.isOnlineMatch ? localWins : _xWins,
+        draws: _draws,
+        opponentScore: _vsAi || widget.isOnlineMatch ? opponentWins : _oWins,
+        showDifficulty: _vsAi && !widget.isOnlineMatch,
+        aiDifficulty: _aiDifficulty,
+        onDifficultyChanged: (d) => setState(() => _aiDifficulty = d),
+        turnLabel: ticTacToeTurnLabel(
+          winner: _winner,
+          isOnline: widget.isOnlineMatch,
+          vsAi: _vsAi,
+          localMark: _localMark,
+          isXTurn: _isXTurn,
         ),
-      ),
-      ),
+        board: _board,
+        winningCells: _winLine,
+        onCellTap: _tapCell,
+        onNewRound: _isSendingOnlineEvent ? null : _resetRound,
       ),
     );
   }

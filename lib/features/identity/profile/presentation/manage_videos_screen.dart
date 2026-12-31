@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/creator_videos_provider.dart';
+import 'package:quest/features/identity/profile/presentation/widgets/active_upload_banner.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/draft_uploads_section.dart';
+import 'package:quest/features/interaction/create/data/background_upload_queue.dart';
 import 'package:quest/features/interaction/create/data/draft_uploads_provider.dart';
 import 'package:quest/core/models/creator_video.dart';
 import 'package:quest/core/widgets/in_app_share_sheet.dart';
@@ -31,6 +33,7 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
     final colors = context.colors;
     final videosAsync = ref.watch(creatorVideosProvider);
     final drafts = ref.watch(draftUploadsProvider);
+    final activeUpload = ref.watch(backgroundUploadQueueProvider);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -43,7 +46,7 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
           onPressed: () => context.pop(),
         ),
         title: Text(
-          'Manage Uploaded Videos',
+          'Manage Uploads',
           style: TextStyle(
             color: colors.textPrimary,
             fontSize: 17,
@@ -51,14 +54,6 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
           ),
         ),
         actions: [
-          IconButton(
-            icon: Icon(LucideIcons.plus, color: colors.questBlue),
-            tooltip: 'New Upload',
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              context.push('/create');
-            },
-          ),
           IconButton(
             icon: Icon(LucideIcons.refreshCw, color: colors.questBlue),
             tooltip: 'Refresh',
@@ -83,41 +78,66 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
         },
       ),
       body: videosAsync.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: colors.questBlue),
-        ),
-        error: (err, stack) => Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.circleAlert, size: 48, color: colors.crimson),
-                const SizedBox(height: 16),
-                Text(
-                  'Failed to load uploaded videos',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+        loading: () => drafts.isNotEmpty
+            ? ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  DraftUploadsSection(items: drafts),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
                   ),
+                ],
+              )
+            : Center(
+                child: CircularProgressIndicator(color: colors.questBlue),
+              ),
+        error: (err, stack) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (activeUpload.status != UploadJobStatus.idle)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ActiveUploadBanner(
+                  state: activeUpload,
+                  onDismiss: () => ref
+                      .read(backgroundUploadQueueProvider.notifier)
+                      .dismiss(),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  err.toString(),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.textMuted, fontSize: 13),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: () =>
-                      ref.read(creatorVideosProvider.notifier).refresh(),
-                  icon: const Icon(LucideIcons.refreshCw, size: 18),
-                  label: const Text('Try Again'),
-                ),
-              ],
+              ),
+            if (drafts.isNotEmpty) DraftUploadsSection(items: drafts),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(LucideIcons.circleAlert, size: 42, color: colors.crimson),
+                  const SizedBox(height: 12),
+                  Text(
+                    "Couldn't load published uploads",
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Check your connection and try again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.textMuted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () =>
+                        ref.read(creatorVideosProvider.notifier).refresh(),
+                    icon: const Icon(LucideIcons.refreshCw, size: 18),
+                    label: const Text('Try again'),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
         data: (videos) {
           if (videos.isEmpty && drafts.isEmpty) {
@@ -160,6 +180,15 @@ class _ManageVideosScreenState extends ConsumerState<ManageVideosScreen>
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               children: [
+                if (activeUpload.status != UploadJobStatus.idle) ...[
+                  ActiveUploadBanner(
+                    state: activeUpload,
+                    onDismiss: () => ref
+                        .read(backgroundUploadQueueProvider.notifier)
+                        .dismiss(),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 // Analytics Summary Banner
                 _buildAnalyticsSummary(
                   totalVideos: videos.length,

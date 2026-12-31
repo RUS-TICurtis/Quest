@@ -65,14 +65,14 @@ function Get-PubDepsHash {
     $pubspecYaml = Join-Path $ProjectRoot "pubspec.yaml"
     $pubspecLock = Join-Path $ProjectRoot "pubspec.lock"
 
-    # Hash only dependency sections of pubspec.yaml (ignores version/description edits)
-    # plus pubspec.lock so version bumps and git checkouts do not trigger pub get.
+    # Hash dependency AND flutter (assets/fonts) sections of pubspec.yaml
+    # plus pubspec.lock so asset/font changes always trigger pub get.
     $parts = New-Object System.Collections.Generic.List[string]
     if (Test-Path $pubspecYaml) {
         $lines = Get-Content -Path $pubspecYaml -ErrorAction SilentlyContinue
         $inDeps = $false
         foreach ($line in $lines) {
-            if ($line -match '^(dependencies|dev_dependencies|dependency_overrides):') {
+            if ($line -match '^(dependencies|dev_dependencies|dependency_overrides|flutter):') {
                 $inDeps = $true
                 $parts.Add($line)
             } elseif ($inDeps -and $line -match '^[A-Za-z_]') {
@@ -141,6 +141,7 @@ function Test-NeedsPubGet {
 function Get-NextBuildNumber {
     param(
         [string]$AppName = "Quest",
+        [string]$Platform = "",
         [string]$TargetDir = $script:IterativeDevDir
     )
 
@@ -151,7 +152,9 @@ function Get-NextBuildNumber {
     $safeAppName = ($AppName -replace '[^A-Za-z0-9._-]', '_').Trim()
     if ([string]::IsNullOrWhiteSpace($safeAppName)) { $safeAppName = "Quest" }
 
-    $counterFile = Join-Path $TargetDir ".build_counter_$safeAppName"
+    $safePlatform = ($Platform -replace '[^A-Za-z0-9._-]', '_').Trim().ToLowerInvariant()
+    $counterSuffix = if ([string]::IsNullOrWhiteSpace($safePlatform)) { $safeAppName } else { "${safeAppName}_${safePlatform}" }
+    $counterFile = Join-Path $TargetDir ".build_counter_$counterSuffix"
     $nextNum = 1
 
     if (Test-Path $counterFile) {
@@ -162,10 +165,18 @@ function Get-NextBuildNumber {
         }
     } else {
         $existing = Get-ChildItem -Path $TargetDir -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like "$safeAppName-*" -or $_.Name -like "${safeAppName}_*" }
+            Where-Object {
+                if ($safePlatform -eq "windows") {
+                    $_.Name -like "$safeAppName-windows-*"
+                } elseif ($safePlatform -eq "android") {
+                    ($_.Name -like "$safeAppName-*" -or $_.Name -like "${safeAppName}_*") -and ($_.Extension -in @(".apk", ".aab"))
+                } else {
+                    $_.Name -like "$safeAppName-*" -or $_.Name -like "${safeAppName}_*"
+                }
+            }
         $maxFound = 0
         foreach ($item in $existing) {
-            if ($item.Name -match '[-_](\d{4,})(?:\.[^.]+)?$') {
+            if ($item.Name -match '[-_](\d{4,})(?:-[A-Za-z]+)?(?:\.[^.]+)?$') {
                 $val = [int]$Matches[1]
                 if ($val -gt $maxFound) { $maxFound = $val }
             }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:emojis/emoji.dart';
@@ -57,6 +58,7 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
       List.generate(_categories.length, (_) => GlobalKey());
   final GlobalKey _gridViewportKey = GlobalKey();
   bool _isJumpingToSection = false;
+  Timer? _backspaceRepeatTimer;
   String _searchQuery = '';
   int _selectedCategoryIndex = 1; // Default to Smileys
   int _activePanelIndex = 0; // 0 = Emoji, 1 = Stickers, 2 = GIFs
@@ -87,6 +89,7 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
 
   @override
   void dispose() {
+    _backspaceRepeatTimer?.cancel();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _gridScrollController.removeListener(_onGridScrolled);
     _searchFocusNode.dispose();
@@ -146,16 +149,53 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
     HapticFeedback.selectionClick();
     setState(() => _selectedCategoryIndex = index);
     _centerCategoryChip(index);
-    final ctx = _sectionKeys[index].currentContext;
-    if (ctx == null) return;
+    if (!_gridScrollController.hasClients) return;
+
     _isJumpingToSection = true;
     try {
-      await Scrollable.ensureVisible(
-        ctx,
+      final ctx = _sectionKeys[index].currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: 0.0,
+        );
+        return;
+      }
+
+      // Off-screen lazy sliver fallback: estimate offset from preceding sections.
+      final viewportWidth =
+          (_gridViewportKey.currentContext?.findRenderObject() as RenderBox?)
+                  ?.size
+                  .width ??
+              360.0;
+      final crossAxisCount = ((viewportWidth - 20) / 46).floor().clamp(4, 16);
+      var estimatedOffset = 0.0;
+      for (var i = 0; i < index; i++) {
+        final count = _emojisForCategory(i).length;
+        if (count == 0) continue;
+        final rows = (count / crossAxisCount).ceil();
+        estimatedOffset += 30.0 + (rows * 46.0);
+      }
+      final clamped = estimatedOffset.clamp(
+        0.0,
+        _gridScrollController.position.maxScrollExtent,
+      );
+      await _gridScrollController.animateTo(
+        clamped,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
-        alignment: 0.0,
       );
+      final mountedCtx = _sectionKeys[index].currentContext;
+      if (mounted && mountedCtx != null && mountedCtx.mounted) {
+        await Scrollable.ensureVisible(
+          mountedCtx,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          alignment: 0.0,
+        );
+      }
     } finally {
       _isJumpingToSection = false;
     }
@@ -171,7 +211,13 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
     }
     return _groupCache.putIfAbsent(
       cat.group!,
-      () => Emoji.byGroup(cat.group!).toList(),
+      () => Emoji.byGroup(cat.group!)
+          .where(
+            (e) =>
+                Emoji.stabilize(e.char, skin: true, gender: false) == e.char &&
+                EmojiPickerHelpers.isLikelySupported(e),
+          )
+          .toList(),
     );
   }
 
@@ -228,6 +274,20 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
     }
     _recordRecent(char);
     widget.onEmojiSelected(char);
+  }
+
+  void _startBackspaceRepeat() {
+    _backspaceRepeatTimer?.cancel();
+    _handleBackspace();
+    _backspaceRepeatTimer = Timer.periodic(
+      const Duration(milliseconds: 70),
+      (_) => _handleBackspace(),
+    );
+  }
+
+  void _stopBackspaceRepeat() {
+    _backspaceRepeatTimer?.cancel();
+    _backspaceRepeatTimer = null;
   }
 
   void _handleBackspace() {
@@ -408,10 +468,19 @@ class _AppEmojiPickerState extends ConsumerState<AppEmojiPicker> {
                 ),
                 if (widget.textEditingController != null) ...[
                   const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Backspace',
-                    icon: Icon(LucideIcons.delete, size: 18, color: colors.textSecondary),
-                    onPressed: _handleBackspace,
+                  GestureDetector(
+                    onLongPressStart: (_) => _startBackspaceRepeat(),
+                    onLongPressEnd: (_) => _stopBackspaceRepeat(),
+                    onLongPressCancel: _stopBackspaceRepeat,
+                    child: IconButton(
+                      tooltip: 'Backspace',
+                      icon: Icon(
+                        LucideIcons.delete,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                      onPressed: _handleBackspace,
+                    ),
                   ),
                 ],
                 const EmojiStyleMenuButton(),

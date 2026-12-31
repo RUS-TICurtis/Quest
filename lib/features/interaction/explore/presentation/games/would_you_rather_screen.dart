@@ -5,10 +5,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
 /// Social "Would You Rather / Hot Takes" dilemma mini-game.
 class WouldYouRatherScreen extends ConsumerStatefulWidget {
-  const WouldYouRatherScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const WouldYouRatherScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<WouldYouRatherScreen> createState() =>
@@ -72,6 +82,13 @@ class _WouldYouRatherScreenState extends ConsumerState<WouldYouRatherScreen> {
           padding: const EdgeInsets.all(20),
           child: Column(
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Would You Rather',
+                gameSlug: 'would-you-rather',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               Text(
                 'Question ${_index + 1} of ${_dilemmas.length}',
                 style: TextStyle(color: colors.textMuted, fontWeight: FontWeight.w600),

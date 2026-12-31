@@ -9,6 +9,7 @@ import 'package:quest/features/identity/auth/presentation/oauth_consent_screen.d
 import 'package:quest/features/identity/auth/presentation/onboarding_screen.dart';
 import 'package:quest/features/identity/auth/presentation/splash_screen.dart';
 import 'package:quest/features/interaction/home/presentation/home_screen.dart';
+import 'package:quest/features/interaction/stories/data/story_draft_payload.dart';
 import 'package:quest/features/interaction/stories/presentation/creator/story_creator_screen.dart';
 import 'package:quest/features/society/communities/presentation/community_detail_screen.dart';
 import 'package:quest/features/society/events/presentation/event_detail_screen.dart';
@@ -34,8 +35,17 @@ import 'package:quest/features/interaction/stage/presentation/stage_screen.dart'
 import 'package:quest/features/interaction/calls/presentation/call_screen.dart';
 import 'package:quest/features/identity/leaderboard/presentation/leaderboard_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/explore_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/anonymous_message_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/connect_four_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/mini_crossword_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/mini_games_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/quick_draw_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/rock_paper_scissors_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/word_duel_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/would_you_rather_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/user_search_screen.dart';
 import 'package:quest/features/interaction/feed/presentation/feed_screen.dart';
 import 'package:quest/features/interaction/create/presentation/create_screen.dart';
@@ -236,10 +246,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/feed',
             name: 'feed',
+            parentNavigatorKey: _rootNavigatorKey,
             builder: (context, state) {
               final idx =
                   int.tryParse(state.uri.queryParameters['index'] ?? '') ?? 0;
-              return FeedScreen(initialIndex: idx);
+              final expId = state.uri.queryParameters['experience'];
+              return FeedScreen(
+                initialIndex: idx,
+                initialExperienceId: expId,
+              );
             },
           ),
           GoRoute(
@@ -252,7 +267,25 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: 'search',
                 name: 'user_search',
                 parentNavigatorKey: _rootNavigatorKey,
-                builder: (context, state) => UserSearchScreen(),
+                builder: (context, state) => UserSearchScreen(
+                  initialTab: state.uri.queryParameters['tab'],
+                ),
+              ),
+              GoRoute(
+                path: 'quests-hq',
+                name: 'quests_hq',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => FriendQuestChallengeScreen(
+                  initialQuest: state.uri.queryParameters['q'],
+                  initialThreadId: state.uri.queryParameters['threadId'],
+                  initialTab: state.uri.queryParameters['tab'],
+                ),
+              ),
+              GoRoute(
+                path: 'games',
+                name: 'mini_games',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => const MiniGamesScreen(),
               ),
               GoRoute(
                 path: 'games/tictactoe',
@@ -263,6 +296,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   inviteId: state.uri.queryParameters['inviteId'],
                   localMark: state.uri.queryParameters['role'] == 'O' ? 'O' : 'X',
                   opponentName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
                 ),
               ),
               GoRoute(
@@ -274,6 +308,66 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   inviteId: state.uri.queryParameters['inviteId'],
                   peerUserId: state.uri.queryParameters['peerUid'],
                   peerName: state.uri.queryParameters['peer'],
+                ),
+              ),
+              GoRoute(
+                path: 'games/connect-four',
+                name: 'game_connect_four',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => ConnectFourScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: 'games/rps',
+                name: 'game_rps',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => RockPaperScissorsScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: 'games/word-duel',
+                name: 'game_word_duel',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => WordDuelScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: 'games/quick-draw',
+                name: 'game_quick_draw',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => QuickDrawScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: 'games/would-you-rather',
+                name: 'game_would_you_rather',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => WouldYouRatherScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
+                ),
+              ),
+              GoRoute(
+                path: 'games/mini-crossword',
+                name: 'game_mini_crossword',
+                parentNavigatorKey: _rootNavigatorKey,
+                builder: (context, state) => MiniCrosswordScreen(
+                  onlineSessionId: state.uri.queryParameters['session'],
+                  peerName: state.uri.queryParameters['peer'],
+                  isSpectator: state.uri.queryParameters['spectator'] == '1',
                 ),
               ),
             ],
@@ -445,7 +539,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/experience/:id',
-        redirect: (context, state) => '/feed',
+        redirect: (context, state) {
+          final id = state.pathParameters['id'];
+          return (id != null && id.isNotEmpty)
+              ? '/feed?experience=$id'
+              : '/feed';
+        },
       ),
       GoRoute(
         path: '/story/:id',
@@ -521,9 +620,50 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         redirect: (context, state) => '/connect?tab=radar',
       ),
       GoRoute(
+        path: '/quests',
+        name: 'quests_direct',
+        builder: (context, state) => FriendQuestChallengeScreen(
+          initialQuest: state.uri.queryParameters['q'],
+          initialThreadId: state.uri.queryParameters['threadId'],
+          initialTab: state.uri.queryParameters['tab'],
+        ),
+      ),
+      GoRoute(
+        path: '/tod',
+        name: 'tod_home',
+        builder: (context, state) => TruthOrDareScreen(
+          onlineSessionId: state.uri.queryParameters['session'],
+          inviteId: state.uri.queryParameters['inviteId'],
+          peerUserId: state.uri.queryParameters['peerUid'],
+          peerName: state.uri.queryParameters['peer'],
+        ),
+      ),
+      GoRoute(
+        path: '/tod/:sessionId',
+        name: 'tod_session',
+        builder: (context, state) => TruthOrDareScreen(
+          onlineSessionId: state.pathParameters['sessionId'],
+          inviteId: state.uri.queryParameters['inviteId'],
+          peerUserId: state.uri.queryParameters['peerUid'],
+          peerName: state.uri.queryParameters['peer'],
+        ),
+      ),
+      GoRoute(
+        path: '/ngl/:handle',
+        name: 'ngl_send',
+        builder: (context, state) => AnonymousMessageScreen(
+          initialRecipientHandle: state.pathParameters['handle'],
+          initialRecipientUserId: state.uri.queryParameters['uid'],
+        ),
+      ),
+      GoRoute(
         path: '/create-story',
         name: 'create_story',
-        builder: (context, state) => StoryCreatorScreen(),
+        builder: (context, state) => StoryCreatorScreen(
+          initialDraft: state.extra is StoryDraftPayload
+              ? state.extra as StoryDraftPayload
+              : null,
+        ),
       ),
       GoRoute(
         path: '/leaderboard',

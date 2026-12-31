@@ -146,7 +146,10 @@ if (-not (Test-Path $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 }
 
-$buildNum = Get-NextBuildNumber
+# Remove prior numbered copies inside build\windows_dist so stale artifacts do not accumulate
+Get-ChildItem -Path $OutputDir -Filter "Quest-windows-*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+$buildNum = Get-NextBuildNumber -Platform "windows"
 $PortableFolder = Join-Path $OutputDir "Quest-windows-$buildMode-$buildNum"
 if (Test-Path $PortableFolder) {
     Remove-Item $PortableFolder -Recurse -Force

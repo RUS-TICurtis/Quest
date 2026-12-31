@@ -13,6 +13,10 @@
 
 _Last Modified: 2026-12-30_
 
+## 2026-12-30 — Vercel Root Directory Permanent Fix (`quest.run`)
+- Diagnosed recurring `404 NOT_FOUND` on `https://questrun-one.vercel.app/`: Vercel project `quest.run` (`prj_ifwV0NqqihutEC0Ny32HtpP7j54N`) had `"rootDirectory": null`, so GitHub auto-deploys from `main` built from the repo root (serving `site/index.html` at `/site/index.html` instead of `/`).
+- Updated the project setting via Vercel API to `"rootDirectory": "site"` and redeployed production so future pushes to `main` keep `/` and `/privacy` online.
+
 ## 2026-12-30 — Dedicated Owl-Head Small-Icon Badge & Favicon Update (`site/`, `assets/branding/`, `web/`)
 - Added the transparent owl-head badge cutout as a dedicated small-icon asset at [quest_owl_badge_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/assets/branding/quest_owl_badge_transparent.png) and [site/assets/quest_owl_badge_transparent.png](file:///c:/Users/Curtis/Documents/_Github/Quest/site/assets/quest_owl_badge_transparent.png), leaving launcher icons and hero flying-owl logos untouched.
 - Generated crisp resized favicon PNGs (`16px`, `32px`, `48px`, `180px` Apple touch icon) in `site/assets/`, updated [web/favicon.png](file:///c:/Users/Curtis/Documents/_Github/Quest/web/favicon.png) (`32px`), and rebuilt multi-size [site/favicon.ico](file:///c:/Users/Curtis/Documents/_Github/Quest/site/favicon.ico) (5.7 KB).
@@ -99,3 +103,176 @@ _Last Modified: 2026-12-30_
 - **Messaging**: Renamed "Saved Messages" to "Pocket" — chat room and UI refactor. Updated `chat_repository.dart` to use `roomId: 'pocket'`, `roomType: 'pocket'`, and welcome message text. Pin status is now user-decided rather than permanently hardcoded. Includes migration from existing `saved_messages` room to `pocket` on first launch. Updated `message_yourself_card.dart` to display the current user's avatar from profile data and subtitle "My Pocket" instead of "Pocket". Updated `new_message_screen.dart` to exclude own self from contact list and pass no arguments to `MessageYourselfCard` (`lib/features/interaction/messaging/data/chat_repository.dart`, `lib/features/interaction/messaging/presentation/widgets/new_message/message_yourself_card.dart`, `lib/features/interaction/messaging/presentation/screens/new_message_screen.dart`).
 - **Messaging**: Fixed chat screen scroll/pagination bug — added bidirectional `PageView`/`TabController` synchronization in `messages_screen.dart`. When the user swipes the folder PageView, the tab indicator now updates to match, and when a tab is tapped, the PageView animates to the correct folder (`lib/features/interaction/messaging/presentation/screens/messages_screen.dart`).
 - **Messaging**: Fixed `localMediaPath` named parameter errors in stories widgets (pre-existing, already verified with `dart analyze`).
+
+## 2026-12-30 — Connect 4-Tab Text-Only Top Bar, Slim Stories Sub-Row & Pill Picker Removal
+- **Added** `lib/features/interaction/connect/presentation/widgets/connect_top_tab_bar.dart`: Text-only 4-pillar top bar (`Chats`, `Guilds`, `Events`, `Radar`) with horizontal scroll overflow protection and right-pinned contextual Search button.
+- **Added** `lib/features/interaction/connect/presentation/widgets/connect_stories_sub_row.dart`: WhatsApp-style slim sub-row under the top bar on `Chats` displaying overlapping tiny Stories avatars and a subtle syncing indicator (tap or drag down to expand Stories).
+- **Modified** `lib/features/interaction/connect/presentation/connect_screen.dart`: Replaced the swipeable dropdown title bar and floating pill overlay with `ConnectTopTabBar` + `ConnectStoriesSubRow`, wired active-tab Search.
+- **Modified** `lib/core/shell/main_shell.dart` & `lib/features/interaction/connect/data/connect_tab_provider.dart`: Removed the floating Connect pillar switcher pill overlay and `connectSwitcherPillOpenProvider`.
+- **Deleted** `lib/features/interaction/connect/presentation/widgets/connect_pillar_switcher_pill.dart`.
+- **Modified** `lib/core/router/app_router.dart` & `lib/features/interaction/explore/presentation/user_search_screen.dart`: Forwarded `?tab=` query parameter to `UserSearchScreen(initialTab: ...)` so Search from Guilds, Events, and Radar opens pre-scoped to the active tab.
+- **Updated** `test/features/interaction/connect/connect_homescreen_test.dart` (7/7 passing, including `ConnectTopTabBar` overflow and `ConnectStoriesSubRow` syncing tests) & `docs/architecture/05_navigation_routing.md`.
+
+## 2026-12-30 — Desktop NavigationRail Tonal Selection Parity
+- **Modified** `lib/core/shell/main_shell.dart`: Added `indicatorColor: context.colors.questBlue.withValues(alpha: 0.16)`, `indicatorShape: const StadiumBorder()`, and a subtle `0.6px` `VerticalDivider` to the desktop `NavigationRail` so it matches `SingularityNavBar` and eliminates the default Material 3 purple pill.
+
+## 2026-12-31 — Phosphor Home Icon, Static IconData & Release Icon/Asset Safeguards
+- **Added** `phosphor_flutter` (`^2.1.0`) to `pubspec.yaml`.
+- **Modified** `lib/core/shell/main_shell.dart`: Switched only the **Home** nav icon (mobile + desktop) to `PhosphorIconsRegular.house` / `PhosphorIconsFill.house` and hoisted all 5 nav icon pairs to `static const IconData` constants for release tree-shake safety.
+- **Modified** `build_android.ps1`, `build_apk.ps1`, `build_windows.ps1`: Added `--no-tree-shake-icons` to release builds to prevent missing nav icons in release binaries.
+- **Added** `release-icon-asset-guard` rule and skill to both Quest (`.agents/`) and `Limit_Breaker/.agents/`.
+- **Refined** `build_android.ps1`, `build_apk.ps1`, `build_windows.ps1`, and `release-icon-asset-guard` (Quest + `Limit_Breaker`): Removed `--no-tree-shake-icons` to avoid ~8 MB of un-tree-shaken font bloat; release icon preservation is handled cleanly via compile-time `static const IconData` constants.
+
+## 2026-12-31 — Enable Android R8 Minification & Resource Shrinking
+- **Modified** `android/app/build.gradle.kts`: Enabled `isMinifyEnabled = true` and `isShrinkResources = true` inside `buildTypes.release` so `android/app/proguard-rules.pro` is actively applied by R8 on release builds.
+- **Cleaned** stale `.apk` artifacts under `build/` without running `flutter clean`.
+
+## 2026-12-31 — Build Scripts Audit Fixes
+- **Modified** `tool/build_common.ps1`: Included the `flutter:` (`assets:` / `fonts:`) section of `pubspec.yaml` in `Get-PubDepsHash` so asset/font changes always invalidate the `--no-pub` cache.
+- **Modified** `build_apk_split_abi.ps1`: Added flavor-first `app-$Flavor-*-$modeLabel.apk` fallback and cleaned up prior numbered APK copies inside `build\app\outputs\flutter-apk\`.
+- **Modified** `build_apk.ps1` & `build_install_arm64.ps1`: Cleaned up prior numbered APK copies inside `build\app\outputs\flutter-apk\` before copying the new build.
+- **Modified** `build_android.ps1`: Included target ABI (`arm64`, `arm`, `x64`) in exported filenames for single-ABI builds.
+- **Modified** `tool/build_common.ps1`, `build_windows.ps1`, `build_apk.ps1`, `build_apk_split_abi.ps1`, `build_install_arm64.ps1`: Scoped `Get-NextBuildNumber` per platform (`.build_counter_Quest_windows` and `.build_counter_Quest_android` inside `_iterative_development`), and cleaned up prior numbered `Quest-windows-*` artifacts inside `build\windows_dist\` before packaging.
+- **Fixed** build break: Removed `phosphor_flutter` (`2.1.0` extends `IconData`, which is now a `final class` in this Flutter SDK) and reverted `_homeIcon` / `_homeActiveIcon` in `lib/core/shell/main_shell.dart` to `static const IconData` `CupertinoIcons.house` / `CupertinoIcons.house_fill`.
+- **Added** `lib/core/shell/widgets/home_nav_icon.dart`: Inline SVG `HomeNavIcon` (outline & filled derived from the same `256×256` Phosphor house path with inner cutout removed for filled state) using existing `flutter_svg` — zero extra font bundle bloat.
+- **Modified** `lib/core/shell/widgets/singularity_nav_bar.dart` & `lib/core/shell/main_shell.dart`: Added optional `iconWidget`/`activeIconWidget` support on `SingularityNavItem` and wired `HomeNavIcon` for the Home tab on both mobile and desktop.
+- **Modified** `lib/features/interaction/connect/data/connect_tab_provider.dart`: Changed `ConnectActiveTabNotifier.step` from clamping to modulo wrap-around so the Connect navbar vertical-swipe easter egg loops continuously (`Chats ↔ Radar`).
+- **Updated** `test/features/interaction/connect/connect_homescreen_test.dart`: Added wrap-around unit test for `ConnectActiveTabNotifier.step`.
+- **Modified** `lib/features/interaction/connect/presentation/widgets/connect_top_tab_bar.dart`: Increased Connect top bar tab font size from `16` to `18` (with `height: 1.15` and `vertical: 6` padding to stay overflow-free at `1.5x` text scale).
+
+## 2026-12-31 — Location & Permissions Pipeline Hardening
+- **Modified** `lib/features/world/radar/data/radar_location_service.dart`:
+  - Replaced `String.hashCode` with deterministic FNV-1a 32-bit hashing for ~500m fuzzing jitter.
+  - Enforced `DesktopPermissionHelper.hasPermission(DesktopPermissionType.location)` before querying `Geolocator` on desktop.
+  - Added `requestPermissionIfNeeded` (default `false`) to `getCurrentForegroundPosition()` to prevent unprompted OS permission dialogs on `initState`.
+  - Split `openLocationSettings()` (`Geolocator.openLocationSettings()`) and `openAppSettings()` (`Geolocator.openAppSettings()`), plus `isLocationServiceEnabled()`.
+- **Modified** `lib/features/world/radar/presentation/radar_screen.dart`:
+  - Stopped live GPS streaming and `upsertUserLocation` uploads while in `RadarVisibilityMode.ghost`.
+  - Added `WidgetsBindingObserver` to pause/cancel `_positionSub` and `_beaconSweepTimer` when backgrounded and resume cleanly when foregrounded.
+  - Added stream `onError` cleanup so `_positionSub` resets cleanly and can recover.
+  - Routed Settings recovery to `openLocationSettings` when system GPS is off and `openAppSettings` when app permission is permanently denied.
+- **Modified** `lib/features/world/radar/presentation/widgets/map_location_picker_sheet.dart`: Passive `initState` locate (`requestPermission: false`), active prompt on explicit Locate Me button tap (`requestPermission: true`).
+- **Added** `post-change-audit-guard.md` rule and `post-change-audit-fix/SKILL.md` skill to both `Limit_Breaker/.agents/` (global source of truth) and Quest `.agents/`.
+
+## 2026-12-31 — Quest NGL Share Sheet, Recipient Search, URL Paste & Deep-Link Route
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/ngl_link_parser.dart`: Pure helper to parse `qwst.run/ngl/<handle>` URLs and `@handle` strings and build canonical NGL share links.
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/ngl_share_link_sheet.dart`: Bottom sheet offering Copy Link, Share to Story (`/create-story`), and external app picker (`AppShareBridge.shareOutbound`).
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/ngl_recipient_picker.dart`: Searchable recipient picker combining recent DM threads, `globalSearchRepositoryProvider.searchUsers`, and clipboard URL paste with auto-selection.
+- **Modified** `lib/features/interaction/explore/presentation/games/anonymous_message_screen.dart` & `widgets/quest_ngl_share_card.dart`: Wired share sheet, recipient picker, `initialRecipientHandle`/`initialRecipientUserId`, and applied `clean-ux-copy` polish (removed raw file path/exception leakage).
+- **Modified** `lib/core/router/app_router.dart`: Added `/ngl/:handle` route (`ngl_send`) for direct in-app/App-Link redirection to sending.
+- **Added** `test/features/interaction/explore/ngl_link_parser_test.dart` & updated `docs/architecture/05_navigation_routing.md`.
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/ngl_recipient_picker.dart`: Switched the selected recipient `InputChip` to reuse `AppAvatar(..., radius: 10)` so it matches the quick-access and search recipient chips in Quest NGL.
+
+## 2026-12-31 — Quest HQ, Share Sheet, Story, Search & Deep-Link Audit Fixes
+- **Renamed** `'Quests hub'` → `'Quest HQ'` across `explore_games_section.dart`, `mini_games_screen.dart`, and `friend_quest_challenge_screen.dart`.
+- **Modified** `lib/core/router/app_router.dart`: Added `/explore/quests-hq` and `/explore/games` named routes.
+- **Modified** `lib/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart`: Fixed category filter tags (`Social`/`Focus`/`Wellness`) and added small `AppAvatar(radius: 10)` to quick-access `To` chips.
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/ngl_link_parser.dart`: Added support for `questrun-one.vercel.app/ngl/<handle>`, `quest://ngl/<handle>`, and trailing punctuation trimming.
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/ngl_recipient_picker.dart`: Removed fuzzy `orElse: () => results.first` wrong-user auto-select bug; added small `AppAvatar(radius: 10)` to quick-access recipient chips.
+- **Modified** `lib/core/widgets/in_app_share_sheet.dart`: Added chat search bar, removed redundant nested `StatefulBuilder`, fixed `/guilds` → `/communities`, added `Story` action, inferred accurate `quotedType`/`quotedMediaType` metadata, and cleaned up microcopy (`Send to`, `No chats yet.`).
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/bubbles/link_preview_bubble.dart`: Added routing for `qwst.run/ngl/`, `questrun-one.vercel.app/ngl/`, `quest://ngl/`, `experience/`, and `quests-hq` links; tightened UX copy.
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/quest_ngl_share_card.dart`: Replaced misleading desktop `'Card saved'` toast with `'Share menu is available on mobile.'`.
+
+## 2026-12-31 — Tic-Tac-Toe AI Opening Move Fix on New Round
+- **Modified** `lib/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart`: Added cancellable `_aiMoveTimer` + `_scheduleAiMoveIfNeeded()` helper, wired it into `_resetRound()`, `_restoreSavedState()`, `_swapMarks()`, and `_tapCell()`, and guarded `_makeAiMove()` against stale/out-of-turn fires so the AI reliably opens every new round when assigned `X`.
+
+## 2026-12-31 — Truth or Dare Share Sheet, Search/Paste Invites, /tod Routes & Chat/Community Access
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/tod_link_parser.dart`, `tod_prompt_card.dart`, `tod_custom_composer.dart`, and `tod_share_card_sheet.dart`: Modularized Truth or Dare UI with Satin Glass prompt card, empty-safe custom composer, PNG share card + Copy link / Share to Story / More apps sheet (centered dialog on desktop), and `qwst.run/tod/<sessionId>` link parsing.
+- **Modified** `lib/features/interaction/explore/presentation/games/truth_or_dare_screen.dart` & `online_game_invite_sheet.dart`: Added keyboard shortcuts (`T`/`D`), theme-safe status colors, `FontFeature.tabularFigures()` round counter, singular/plural round copy, chat search + URL paste redirect, per-row invite spinner, and desktop dialog layout.
+- **Modified** `lib/core/router/app_router.dart`, `lib/features/interaction/messaging/presentation/widgets/sheets/hybrid_attachment_sheet.dart`, `parts/hybrid_attachment_parts.dart`, `chat_attachment_sheet.dart`, and `lib/features/society/communities/presentation/community_detail_screen.dart`: Added `/tod` & `/tod/:sessionId` routes and Truth or Dare entry points in Chats (`Game` attachment tab) and Communities (`SliverAppBar` action).
+- **Added** `test/features/interaction/explore/tod_link_parser_test.dart` & updated `docs/architecture/05_navigation_routing.md`.
+
+## 2026-12-31 — Quest NGL `ngl.link` UI/UX Upgrade
+- **Modified** `lib/features/interaction/explore/data/anonymous_inbox_note.dart`: Added `isRead`, `replyText`, and `copyWith` to track unread state and saved replies.
+- **Modified** `lib/features/interaction/explore/presentation/games/anonymous_message_screen.dart`:
+  - Wrapped the Send tab in a `SingleChildScrollView` (fixing keyboard `RenderFlex` overflow).
+  - Added the signature pink→orange `ngl.link` gradient Send card with recipient avatar, random icebreaker shuffle (`LucideIcons.dices`), and pill `Send!` CTA.
+  - Added unread gradient highlight, relative timestamps, `"Replied"` pill, and `initialReply` handoff on Inbox cards.
+  - Resolved share link handle from `userProvider` before falling back to UUID, and moved the inbox pause toggle to a compact AppBar icon.
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/ngl_inbox_note_card.dart`: Extracted `NglInboxNoteCard` to bring `anonymous_message_screen.dart` below the 650-line ceiling.
+- **Fixed** `_mergeNotes()` in `anonymous_message_screen.dart`: Preserved local `isRead` and `replyText` when merging server rows from `fetchNotes()` (which only selects `id, body, created_at`).
+
+## 2026-12-31 — Quest HQ 2-Pane Desktop Layout, Live Inbox/Global Tabs, Share Sheet & /quests Deep Links
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/quest_hq_link_parser.dart`, `quest_hq_share_sheet.dart`, `quest_hq_inbox_tab.dart`, and `quest_hq_global_tab.dart`: Deterministic FNV-1a `stableQuestKey`, `qwst.run/quests` link parser/builder, PNG challenge share sheet (Copy link / Share to Story / More apps, desktop centered dialog), live Inbox tab hydrated from chat threads, and interactive Global quests tab.
+- **Modified** `lib/features/interaction/explore/presentation/games/friend_quest_bubble.dart`: Replaced unstable `String.hashCode` key with `stableQuestKey`, added error snackbar on failed proof submission, and styled the proof dialog with `context.colors`.
+- **Modified** `lib/features/interaction/explore/presentation/games/friend_quest_challenge_screen.dart`: Responsive 2-pane desktop workspace (`>= 768px`) + sticky mobile bottom Send/Share dock, chat recipient search + URL paste, scoped search/filters to catalog/global tabs, and `initialQuest`/`initialThreadId`/`initialTab` support.
+- **Modified** `lib/core/router/app_router.dart`, `lib/features/interaction/messaging/presentation/widgets/sheets/chat_attachment_sheet.dart`, and `lib/features/society/communities/presentation/community_detail_screen.dart`: Added `/quests` route and Quest HQ entry points from Chats and Communities.
+- **Added** `test/features/interaction/explore/quest_hq_link_parser_test.dart` & updated `docs/architecture/05_navigation_routing.md`.
+- **Modified** `anonymous_message_screen.dart` & `ngl_inbox_note_card.dart`: Switched from off-brand pink→orange gradient to Quest colors (`questBlue`, `surface`, `border`), removed nested card framing and `TextField` focus highlight, tightened padding, increased composer height (`minLines: 7, maxLines: 14`), and tightened copy.
+
+## 2026-12-31 — Modularity Refactor (650-Line Ceiling)
+- **Extracted** `lib/features/interaction/explore/presentation/games/widgets/tic_tac_toe_body.dart` from `tic_tac_toe_screen.dart` (704 → 627 lines).
+- **Extracted** `lib/features/world/radar/presentation/widgets/radar_attribution_pill.dart` & `radar_visibility_pill.dart` from `radar_screen.dart`.
+- **Audit-Fix (`link_preview_bubble.dart`, `chat_attachment_sheet.dart`)**: Wired `parseTruthOrDareLink` (`/tod/:sessionId`) and `parseQuestHqLink` (`/quests?...`) into in-chat `LinkPreviewBubble` tap handling and replaced Material icons in `ChatAttachmentSheet`'s game picker with `LucideIcons.target`/`LucideIcons.flame` + `context.colors` styling.
+
+## 2026-12-31 — Truth or Dare Inline Card Editing (FAB Pen)
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/tod_prompt_card.dart` & `truth_or_dare_screen.dart`: Replaced the bottom `TodCustomComposer` TextField with a floating pen FAB (`LucideIcons.penLine`) that opens a borderless centered inline editor directly onto `TodPromptCard` (with tappable `TRUTH ↔ DARE` pill and `Escape` cancel).
+
+## 2026-12-31 — Anonymous-Safe Quest NGL Responses in Stories
+- **Added** `lib/features/interaction/stories/data/story_draft_payload.dart`: Zero-identity `StoryDraftPayload` (strictly omits `senderId`, `noteId`, and `sentAt`) + lightweight personal-info warning check (`containsPotentialPersonalInfo`).
+- **Modified** `lib/features/interaction/stories/presentation/creator/story_creator_screen.dart` & `lib/core/router/app_router.dart`: Wired `StoryDraftPayload` via `/create-story` `state.extra` to pre-fill title, caption, and NGL gradient.
+- **Modified** `lib/features/interaction/explore/presentation/games/widgets/quest_ngl_share_card.dart` & `ngl_share_link_sheet.dart`: Added **Post to Story** action with pre-post personal-info reminder and pre-filled NGL link story draft.
+- **Modified** `lib/features/interaction/explore/data/anonymous_inbox_repository.dart`: Hydrates `read_at` and `reply_text` when available with automatic fallback to `id, body, created_at`.
+- **Added** `test/features/interaction/stories/story_draft_payload_test.dart`.
+- **Modified** `tod_link_parser.dart` & `link_preview_bubble.dart`: Added `questrun-one.vercel.app/tod/` and `quest://tod/` parsing plus in-chat deep-link routing straight to `/tod/:sessionId`.
+- **Modified** `tod_share_card_sheet.dart`: Added `Send in Quest` (`InAppShareSheet`) and wired `Share to Story` to export the 3× PNG card straight into `/edit-media`.
+- **Modified** `truth_or_dare_screen.dart` & `tod_prompt_card.dart`: Synced online tier changes (`Chill`/`Deep`/`Bold`) across peers and added live `response` broadcast + on-card reply display.
+- **Deleted** unused `lib/features/interaction/explore/presentation/games/widgets/tod_custom_composer.dart`.
+- **Modified** `tod_prompt_card.dart` & `truth_or_dare_screen.dart`: Added randomiser dice (`LucideIcons.dices`) on the card header to draw a random Truth or Dare, and extracted `tod_reply_dialog.dart` (bringing `truth_or_dare_screen.dart` under the 650-line ceiling).
+
+## 2026-12-31 — Chat Screen Gesture Audit & Fixes
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/bubbles/swipe_to_reply_wrapper.dart`: Switched to WhatsApp-style right-swipe with `24dp` system edge-exclusion zones (preventing Android left/right back-swipe collisions), desktop pass-through (`>= 768px`) for native text selection, `onHorizontalDragStart` animation stop, and single reusable `_resetController` listener.
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/bubbles/chat_message_bubble.dart`: Changed blank gutter taps to unfocus the keyboard instead of accidentally entering Selection Mode, and removed duplicate inner `onDoubleTap`/`onLongPress` handlers (`ChatMessagesList` is now the single authority).
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/messages/chat_messages_list.dart`: Added `keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag`, desktop `onSecondaryTapUp` right-click context menu, and dynamic scroll-position date pill calculation.
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/composer/voice_video_recorder_bar.dart`: Reduced post-long-press minimum elapsed threshold from `450ms` to `200ms` so quick voice notes aren't silently dropped.
+- **Added** `test/features/interaction/messaging/swipe_to_reply_wrapper_test.dart`.
+
+## 2026-12-31 — In-Chat Truth or Dare Send/Receive UX Fixes
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/bubbles/bubble_types.dart`: Replaced dead non-tappable link preview container with tappable `LinkPreviewBubble` so shared Truth or Dare / NGL / Event / Quest HQ links open directly from chat.
+- **Modified** `lib/features/interaction/explore/presentation/games/game_invite_bubble.dart` & `chat_message_bubble.dart`: Added left/right chat alignment, crimson `LucideIcons.flame` styling for Truth or Dare invites, sender re-entry (`Open`) on pending invites, `peerName` forwarding to `/explore/games/...`, and minute-accurate expiry labels with tabular figures.
+
+## 2026-12-31 — In-Chat Quest & Truth or Dare Bubble CTAs Parity
+- **Modified** `lib/features/interaction/explore/presentation/games/friend_quest_bubble.dart`: Added full `pending → accepted → completed` / `declined` lifecycle with `Decline` + `Accept` CTAs, `Complete` (proof submit with spinner), sender `Sent` + `Quest HQ` shortcut, tabular timestamp, and selection-mode tap support.
+- **Modified** `lib/features/interaction/explore/presentation/games/game_invite_bubble.dart` & `chat_message_bubble.dart`: Added tabular timestamp, unified `40dp` / `12dp`-radius CTA styling, and selection-mode tap support for both `GameInviteBubble` and `FriendQuestBubble`.
+
+## 2026-12-31 — Emoji Picker Behaviour & Gesture Fixes
+- **Modified** `lib/features/interaction/messaging/presentation/screens/chat_screen.dart` & `chat_screen_body.dart`: Added `PopScope` so Android Back closes the emoji picker first, separated `_dismissEmojiPicker` from `_toggleEmojiPicker` so swipe-down dismiss doesn't re-open the keyboard, and added a `_focusNode` listener so tapping the composer auto-hides the emoji picker.
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/composer/expandable_emoji_sheet.dart`: Subtracted `viewInsets.bottom` from `_expandedHeightFor`, added `onVerticalDragCancel`, increased grab handle height to `36dp`, and raised compact auto-expand scroll threshold to `120dp`.
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/composer/app_emoji_picker.dart`: Unified `_groupCache` filtering (eliminating duplicate skin tones/unsupported glyphs), added estimated scroll-offset fallback in `_jumpToCategory` for unmounted off-screen categories, and added hold-to-repeat Backspace.
+
+## 2026-12-31 — Chat-Anchored Game Session Sub-Rooms (Phase 1)
+- **Added** `supabase/migrations/20261231000000_game_sessions_subrooms.sql`: Created `game_sessions` and `game_session_participants` tables with `chat_participants`-scoped RLS and `create_game_session`, `join_game_session`, `set_game_call_presence`, and `finish_game_session` RPCs.
+- **Added** `game_session_models.dart`, `game_session_repository.dart`, `game_session_provider.dart`: Shared data & Realtime layer for all 8 multiplayer games (2P duel + spectators, and up-to-12 party lobbies) with opt-in `active_call_id` support.
+- **Added** `game_session_bubble.dart` & `chat_game_picker_sheet.dart`: Live-updating in-chat session card (stacked avatars, Live Call badge, `Join`/`Spectate`/`Open`/`Call`/`Rematch`) and chat-scoped game launcher.
+- **Modified** `chat_message_metadata.dart`, `chat_message_bubble.dart`, `chat_media_actions.dart`, and `online_game_invite_sheet.dart`: Wired `game_session_id` dispatch, chat attachment `Game` launcher, and Group Chat support.
+- **Added** `test/features/interaction/explore/game_session_test.dart`.
+
+## 2026-12-31 — Uploads & Manage All Uploads Audit Fixes
+- **Added** `lib/features/identity/profile/presentation/widgets/active_upload_banner.dart`: Live status banner for active/failed background uploads inside Manage Uploads.
+- **Modified** `lib/core/media/media_service_gateway.dart`: Removed vendor/infrastructure jargon (`'Uploading to Mux…'`, `'Switching to backup storage…'`) in favor of clean `'Uploading…'` / `'Finishing…'` status copy.
+- **Modified** `lib/features/interaction/create/data/background_upload_queue.dart` & `upload_status_pill.dart`: Fixed concurrent upload state overwrite (keeps `uploading` while `remaining > 0`), preserved temp export files on failure so retries work, and wired failed status pills to open `/profile/videos` (Manage Uploads).
+- **Modified** `lib/features/interaction/create/data/draft_uploads_provider.dart`: Added `_activePublishIds` concurrency lock (released in `finally`) and automatic recovery of stale `pending` items into retryable `failed` items on app restart.
+- **Modified** `lib/features/identity/profile/presentation/manage_videos_screen.dart`: Renamed to `Manage Uploads`, removed duplicate AppBar `+` button, replaced raw `err.toString()` leakage with clean copy, and exposed `ActiveUploadBanner` + `DraftUploadsSection` even when offline or remote loading fails.
+
+## 2026-12-31 — Chat-Anchored Game Session Sub-Rooms (Phase 2: All 8 Games)
+- **Added** `lib/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart`: Shared live session banner showing stacked participant avatars, spectator state, 1-tap `Play with chat` invite, and opt-in room Voice/Video Call (`setCallPresence` + `/call/:id`).
+- **Modified** `game_session_models.dart`, `online_game_invite_sheet.dart`, and all 6 remaining mini-games (`connect_four_screen.dart`, `rock_paper_scissors_screen.dart`, `word_duel_screen.dart`, `quick_draw_screen.dart`, `would_you_rather_screen.dart`, `mini_crossword_screen.dart`): Enabled live `game_sessions` sub-rooms for all 8 games from DMs and Group Chats.
+- **Modified** `lib/core/router/app_router.dart` & `docs/architecture/05_navigation_routing.md`: Registered `/explore/games/connect-four`, `/explore/games/rps`, `/explore/games/word-duel`, `/explore/games/quick-draw`, `/explore/games/would-you-rather`, and `/explore/games/mini-crossword`.
+- **Post-Change Audit-Fix** (`app_router.dart`, `tic_tac_toe_screen.dart`, `truth_or_dare_screen.dart`): Wired `isSpectator` read-only enforcement + `finishSession` result sync into `TicTacToeScreen`, and wired `setCallPresence` into `TruthOrDareScreen._startLiveCall()` so in-chat `GameSessionBubble` reflects live calls and finished results end-to-end.
+
+## 2026-12-31 — In-Chat Feed Sharing Deep-Link Audit & Fix
+- **Modified** `lib/core/router/app_router.dart`: Forwarded `?experience=` query param to `FeedScreen(initialExperienceId: ...)` and updated `/experience/:id` redirect to preserve `:id` (`/feed?experience=$id`).
+- **Modified** `lib/features/interaction/feed/presentation/feed_screen.dart`: Resolved `initialExperienceId` against loaded feed videos so tapping a shared Feed card in chat jumps directly to the shared experience.
+
+## 2026-12-31 — Telegram-Style Shared Media Gallery Viewer in Chats & Room Info
+- **Added** `lib/features/interaction/messaging/presentation/widgets/media/telegram_media_gallery_viewer.dart`: Swipeable `PageView` gallery for room images and videos with focal-point double-tap zoom, pinch-to-zoom (`1.0x–4.0x`), vertical drag-to-dismiss with animated snap-back, bottom thumbnail filmstrip, desktop keyboard navigation (`←`/`→`/`Esc`) + arrows, Save, Forward, PiP video handoff, and inline `FullscreenMediaReplyBar`.
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/info/room_info_shared_tabs.dart`: Made `RoomMediaGridTab` tiles tappable, opening `TelegramMediaGalleryViewer` at the tapped index across all shared room media.
+- **Modified** `lib/features/interaction/messaging/presentation/actions/chat_message_actions.dart`: Wired `openImageViewer` to launch `TelegramMediaGalleryViewer` across all chat media messages when a room has multiple photos/videos (with inline reply and forward callbacks).
+- **Modified** `lib/features/interaction/messaging/presentation/widgets/media/fullscreen_image_viewer.dart`: Replaced internal folder path copy with clean `'Saved'` / `"Couldn't save media."`.
+- **Added** `test/features/interaction/messaging/telegram_media_gallery_viewer_test.dart`.
+- **Fixed** `Navigator._debugLocked` assertion on older shared Feed bubbles (`chat_quoted_card_builder.dart`, `link_preview_bubble.dart`): Normalized legacy `https://qwst.run/experience/<id>` routes to `/feed?experience=<id>` and switched ShellRoute `/feed` navigation from `context.push` to post-frame `router.go`.
+- **Fixed** Feed back-navigation from Chat (`app_router.dart`, `feed_screen.dart`, `chat_quoted_card_builder.dart`, `link_preview_bubble.dart`, `chat_message_actions.dart`): Added `parentNavigatorKey: _rootNavigatorKey` to `/feed` so `router.push('/feed?experience=...')` from `ChatScreen` preserves the back stack without triggering `Navigator._debugLocked`, and added a `context.canPop() ? pop() : go('/home')` fallback on `FeedScreen`'s BackButton.
+
+## 2026-12-31 — Home-First System Back Exit Guard
+- **Modified** `lib/core/shell/main_shell.dart`: Wrapped `MainShell` in `PopScope(canPop: idx == 0 && !router.canPop())` so system Back on any non-Home tab (`Explore`, `Create`, `Connect`, `You`) pops nested shell routes or navigates to `/home`, and pressing system Back one more time from `/home` exits the app cleanly.
+- **Updated** `docs/architecture/05_navigation_routing.md`.

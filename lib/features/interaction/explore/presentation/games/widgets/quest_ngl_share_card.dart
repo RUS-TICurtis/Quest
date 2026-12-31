@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:quest/core/services/share/app_share_bridge.dart';
+import 'package:quest/features/interaction/stories/data/story_draft_payload.dart';
 
 /// Vibrant NGL-style media card for a received anonymous message + optional
 /// reply, with built-in PNG export via [RepaintBoundary] and native share sheet.
@@ -75,7 +77,7 @@ class _QuestNglShareCardSheetState extends State<QuestNglShareCardSheet> {
       await widget.onReplySaved!(text);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Anonymous reply sent')),
+          const SnackBar(content: Text('Reply sent')),
         );
       }
     } finally {
@@ -116,20 +118,23 @@ class _QuestNglShareCardSheetState extends State<QuestNglShareCardSheet> {
 
       final shared = await AppShareBridge.shareOutbound(
         title: 'Quest NGL',
-        text: 'Send me anonymous messages on Quest!',
+        text: 'Send me an anonymous note',
         filePaths: [file.path],
         mimeType: 'image/png',
       );
 
       if (!shared && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Saved card to ${file.path}')),
+          const SnackBar(
+            content: Text('Share menu is available on mobile.'),
+          ),
         );
       }
     } catch (e) {
+      debugPrint('[QuestNglShareCardSheet] Share error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not export card: $e')),
+          const SnackBar(content: Text("Couldn't share card. Try again.")),
         );
       }
     } finally {
@@ -137,10 +142,27 @@ class _QuestNglShareCardSheetState extends State<QuestNglShareCardSheet> {
     }
   }
 
+  void _postToStory() {
+    HapticFeedback.selectionClick();
+    final reply = _replyController.text.trim();
+    final draft = StoryDraftPayload(
+      initialTitle: widget.messageBody,
+      initialCaption: reply.isNotEmpty ? reply : 'Send me an anonymous note',
+      initialGradientIndex: 4,
+      isAnonymousQna: true,
+    );
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    router.push('/create-story', extra: draft);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final replyPreview = _replyController.text.trim();
+    final hasPersonalInfoWarning =
+        StoryDraftPayload.containsPotentialPersonalInfo(widget.messageBody) ||
+        StoryDraftPayload.containsPotentialPersonalInfo(replyPreview);
 
     return SafeArea(
       child: Padding(
@@ -257,6 +279,21 @@ class _QuestNglShareCardSheetState extends State<QuestNglShareCardSheet> {
                 ),
               ),
               const SizedBox(height: 14),
+              if (hasPersonalInfoWarning) ...[
+                Row(
+                  children: const [
+                    Icon(LucideIcons.shieldAlert, size: 14, color: Colors.amber),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Check that no personal info is visible before posting.',
+                        style: TextStyle(color: Colors.amber, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               Row(
                 children: [
                   if (widget.onReplySaved != null)
@@ -289,12 +326,29 @@ class _QuestNglShareCardSheetState extends State<QuestNglShareCardSheet> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: _exporting ? null : _exportAndShare,
-                      icon: const Icon(LucideIcons.share2, size: 16),
-                      label: Text(_exporting ? 'Exporting...' : 'Share Card'),
+                      onPressed: _postToStory,
+                      icon: const Icon(LucideIcons.sparkles, size: 16),
+                      label: const Text('Post to Story'),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _exporting ? null : _exportAndShare,
+                  icon: const Icon(LucideIcons.share2, size: 16),
+                  label: Text(_exporting ? 'Sharing...' : 'Share Card'),
+                ),
               ),
             ],
           ),

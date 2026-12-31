@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/quest_storage_directories.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
@@ -29,6 +27,7 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/sheets
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/reaction_details_sheet.dart';
 import 'package:quest/features/interaction/explore/presentation/games/friend_quest_bubble.dart';
 import 'package:quest/features/interaction/explore/presentation/games/game_invite_bubble.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_bubble.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Dispatches a [ChatMessage] to the correct bubble widget (text, media,
@@ -80,14 +79,6 @@ class ChatMessageBubble extends ConsumerWidget {
         .toggleReaction(threadId: threadId, messageId: msg.id, emoji: emoji);
   }
 
-  void _doubleTapReact(BuildContext context, WidgetRef ref) {
-    HapticFeedback.lightImpact();
-    final defaultEmoji = ref
-        .read(localStorageServiceProvider)
-        .getDefaultReactionEmoji();
-    _toggleReaction(ref, defaultEmoji, burst: true, context: context);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isMe = msg.isMe;
@@ -112,11 +103,25 @@ class ChatMessageBubble extends ConsumerWidget {
 
     final displayTime =
         msg.metadata.isEdited ? 'edited · ${msg.time}' : msg.time;
+    final gameSessionId = msg.metadata.gameSessionId;
+    if (gameSessionId != null && gameSessionId.isNotEmpty) {
+      return GameSessionBubble(
+        sessionId: gameSessionId,
+        sentByMe: isMe,
+        peerName: recipientName,
+        time: displayTime,
+        onTap: isSelectionMode ? onTapMessage : null,
+      );
+    }
+
     final gameInviteId = msg.metadata.gameInviteId;
     if (gameInviteId != null && gameInviteId.isNotEmpty) {
       return GameInviteBubble(
         inviteId: gameInviteId,
         sentByMe: isMe,
+        peerName: recipientName,
+        time: displayTime,
+        onTap: isSelectionMode ? onTapMessage : null,
       );
     }
 
@@ -125,6 +130,8 @@ class ChatMessageBubble extends ConsumerWidget {
         threadId: threadId,
         questText: msg.text,
         isMe: isMe,
+        time: displayTime,
+        onTap: isSelectionMode ? onTapMessage : null,
       );
     }
 
@@ -214,8 +221,8 @@ class ChatMessageBubble extends ConsumerWidget {
         if (isMe)
           Expanded(
             child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onEnterSelection,
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusScope.of(context).unfocus(),
               child: const SizedBox(height: 36),
             ),
           ),
@@ -223,8 +230,8 @@ class ChatMessageBubble extends ConsumerWidget {
         if (!isMe)
           Expanded(
             child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onEnterSelection,
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusScope.of(context).unfocus(),
               child: const SizedBox(height: 36),
             ),
           ),
@@ -570,9 +577,7 @@ class ChatMessageBubble extends ConsumerWidget {
         status: status,
         groupPosition: groupPos,
         reactions: msg.reactions,
-        onTap: onTapMessage,
-        onDoubleTap: () => _doubleTapReact(context, ref),
-        onLongPress: onEnterSelection,
+        onTap: isSelectionMode ? onTapMessage : null,
         onReactionTap: (emoji) =>
             _toggleReaction(ref, emoji, burst: true, context: context),
       );
@@ -617,9 +622,7 @@ class ChatMessageBubble extends ConsumerWidget {
                   : LinkPreviewLayout.sideMedia,
             )
           : null,
-      onTap: onTapMessage,
-      onDoubleTap: () => _doubleTapReact(context, ref),
-      onLongPress: onEnterSelection,
+      onTap: isSelectionMode ? onTapMessage : null,
       onReactionTap: (emoji) =>
           _toggleReaction(ref, emoji, burst: true, context: context),
       onReactionLongPress: () =>

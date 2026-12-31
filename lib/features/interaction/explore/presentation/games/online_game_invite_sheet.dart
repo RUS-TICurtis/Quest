@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
+import 'package:quest/features/interaction/explore/data/game_session_models.dart';
+import 'package:quest/features/interaction/explore/data/game_session_provider.dart';
 import 'package:quest/features/interaction/explore/presentation/games/tic_tac_toe_screen.dart';
-import 'package:quest/features/interaction/explore/presentation/games/truth_or_dare_screen.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/tod_link_parser.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Bottom sheet allowing the user to pick a friend from their active chats
-/// and send an instant online mini-game invite link.
+/// Bottom sheet (mobile) / centered dialog (desktop >= 768px) allowing the user
+/// to search chats, paste a Truth or Dare link, and send an online invite.
 class OnlineGameInviteSheet extends ConsumerStatefulWidget {
   final String gameTitle;
   final String gameSlug;
@@ -31,6 +34,23 @@ class OnlineGameInviteSheet extends ConsumerStatefulWidget {
     String gameSlug = 'tictactoe',
   }) {
     HapticFeedback.selectionClick();
+    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+    if (isDesktop) {
+      return showDialog<void>(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: OnlineGameInviteSheet(
+              gameTitle: gameTitle,
+              gameSlug: gameSlug,
+            ),
+          ),
+        ),
+      );
+    }
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -42,29 +62,73 @@ class OnlineGameInviteSheet extends ConsumerStatefulWidget {
 }
 
 class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
-  bool _isSending = false;
+  final TextEditingController _searchController = TextEditingController();
+  String? _sendingRoomId;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _tryOpenPastedLink(String raw) {
+    if (widget.gameSlug != 'truth-or-dare') return;
+    final parsed = parseTruthOrDareLink(raw);
+    if (parsed == null || !parsed.hasSession) return;
+    final params = <String, String>{};
+    if (parsed.inviteId != null && parsed.inviteId!.isNotEmpty) {
+      params['inviteId'] = parsed.inviteId!;
+    }
+    if (parsed.peerUid != null && parsed.peerUid!.isNotEmpty) {
+      params['peerUid'] = parsed.peerUid!;
+    }
+    if (parsed.peerName != null && parsed.peerName!.isNotEmpty) {
+      params['peer'] = parsed.peerName!;
+    }
+    final target = Uri(
+      path: '/tod/${parsed.sessionId}',
+      queryParameters: params.isEmpty ? null : params,
+    ).toString();
+    Navigator.of(context).pop();
+    context.push(target);
+  }
+
+  Future<void> _pasteLink() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty || !mounted) return;
+    HapticFeedback.selectionClick();
+    _searchController.text = text;
+    setState(() {});
+    _tryOpenPastedLink(text);
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+    final query = _searchController.text.trim().toLowerCase();
     final threads = (ref.watch(chatProvider).value?.threads ?? const [])
         .where(
           (thread) =>
               !thread.isAiGuide &&
               !thread.isChannel &&
-              !thread.isGroup &&
-              thread.otherUserId != null &&
-              thread.otherUserId!.isNotEmpty,
+              (thread.isGroup ||
+                  (thread.otherUserId != null &&
+                      thread.otherUserId!.isNotEmpty)) &&
+              (query.isEmpty || thread.name.toLowerCase().contains(query)),
         )
         .toList();
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.68,
       ),
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: isDesktop
+            ? BorderRadius.circular(18)
+            : const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border.all(color: colors.border),
       ),
       child: SafeArea(
@@ -72,15 +136,17 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.border,
-                borderRadius: BorderRadius.circular(2),
+            if (!isDesktop) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
+            ],
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
               child: Row(
@@ -92,7 +158,7 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                       'Invite to ${widget.gameTitle}',
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontSize: 16.5,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -100,14 +166,54 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (v) {
+                  setState(() {});
+                  _tryOpenPastedLink(v);
+                },
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: widget.gameSlug == 'truth-or-dare'
+                      ? 'Search chats or paste link'
+                      : 'Search chats',
+                  hintStyle: TextStyle(color: colors.textMuted, fontSize: 14),
+                  prefixIcon: Icon(
+                    LucideIcons.search,
+                    size: 18,
+                    color: colors.textMuted,
+                  ),
+                  suffixIcon: widget.gameSlug == 'truth-or-dare'
+                      ? IconButton(
+                          tooltip: 'Paste link',
+                          icon: Icon(
+                            LucideIcons.clipboardPaste,
+                            size: 18,
+                            color: colors.questBlue,
+                          ),
+                          onPressed: _pasteLink,
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: colors.background,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
             Divider(height: 1, color: colors.border),
             if (threads.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(28),
                 child: Text(
-                  'No chats yet. Start a chat to invite someone.',
+                  query.isEmpty ? 'No chats yet.' : 'No chats found.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.textMuted, fontSize: 13.5),
+                  style: TextStyle(color: colors.textMuted, fontSize: 14),
                 ),
               )
             else
@@ -123,6 +229,9 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                   ),
                   itemBuilder: (_, i) {
                     final thread = threads[i];
+                    final isSendingThis = _sendingRoomId == thread.id;
+                    final isAnySending = _sendingRoomId != null;
+
                     return ListTile(
                       leading: AppAvatar(
                         name: thread.name,
@@ -134,15 +243,17 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                         style: TextStyle(
                           color: colors.textPrimary,
                           fontWeight: FontWeight.w600,
-                          fontSize: 14.5,
+                          fontSize: 14,
                         ),
                       ),
                       subtitle: Text(
-                        thread.isOnline
-                            ? 'Online'
-                            : thread.isAway
-                                ? 'Away'
-                                : 'Offline',
+                        thread.isGroup
+                            ? 'Group chat'
+                            : thread.isOnline
+                                ? 'Online'
+                                : thread.isAway
+                                    ? 'Away'
+                                    : 'Offline',
                         style: TextStyle(
                           color: thread.isOnline
                               ? colors.questBlue
@@ -150,7 +261,7 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                           fontSize: 12,
                         ),
                       ),
-                      trailing: _isSending
+                      trailing: isSendingThis
                           ? SizedBox(
                               width: 18,
                               height: 18,
@@ -165,7 +276,9 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: colors.questBlue,
+                                color: isAnySending
+                                    ? colors.questBlue.withValues(alpha: 0.45)
+                                    : colors.questBlue,
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: const Text(
@@ -173,18 +286,60 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
-                      onTap: _isSending
+                      onTap: isAnySending
                           ? null
                           : () async {
                               HapticFeedback.mediumImpact();
-                              setState(() => _isSending = true);
+                              setState(() => _sendingRoomId = thread.id);
                               final navigator = Navigator.of(context);
+                              final router = GoRouter.of(context);
                               final messenger = ScaffoldMessenger.of(context);
                               try {
+                                final usesSessionSubroom = thread.isGroup ||
+                                    !const {'tictactoe', 'truth-or-dare'}
+                                        .contains(widget.gameSlug);
+                                if (usesSessionSubroom) {
+                                  final sessionId = await ref
+                                      .read(gameSessionRepositoryProvider)
+                                      .createSession(
+                                        roomId: thread.id,
+                                        gameSlug: widget.gameSlug,
+                                      );
+                                  if (sessionId == null) {
+                                    throw const FormatException(
+                                      'Session not created.',
+                                    );
+                                  }
+                                  if (!mounted) return;
+                                  navigator.pop();
+                                  final catalog = GameCatalogEntry.bySlug(
+                                    widget.gameSlug,
+                                  );
+                                  final uid = Supabase
+                                          .instance.client.auth.currentUser?.id ??
+                                      '';
+                                  final session = GameSession(
+                                    id: sessionId,
+                                    roomId: thread.id,
+                                    gameSlug: widget.gameSlug,
+                                    mode: catalog.mode,
+                                    maxPlayers: catalog.maxPlayers,
+                                    status: GameSessionStatus.waiting,
+                                    hostUserId: uid,
+                                  );
+                                  router.push(
+                                    session.buildRoute(
+                                      currentUserId: uid,
+                                      peerName: thread.name,
+                                    ),
+                                  );
+                                  return;
+                                }
+
                                 final result = await Supabase
                                     .instance
                                     .client
@@ -210,27 +365,31 @@ class _OnlineGameInviteSheetState extends ConsumerState<OnlineGameInviteSheet> {
 
                                 if (!mounted) return;
                                 navigator.pop();
-                                navigator.push(
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        widget.gameSlug == 'truth-or-dare'
-                                        ? TruthOrDareScreen(
-                                            onlineSessionId: sessionId,
-                                            inviteId: inviteId,
-                                            peerUserId: thread.otherUserId,
-                                            peerName: thread.name,
-                                          )
-                                        : TicTacToeScreen(
-                                            onlineSessionId: sessionId,
-                                            inviteId: inviteId,
-                                            localMark: 'X',
-                                            opponentName: thread.name,
-                                          ),
-                                  ),
-                                );
+                                if (widget.gameSlug == 'truth-or-dare') {
+                                  final route = Uri(
+                                    path: '/tod/$sessionId',
+                                    queryParameters: {
+                                      'inviteId': inviteId,
+                                      'peerUid': thread.otherUserId ?? '',
+                                      'peer': thread.name,
+                                    },
+                                  ).toString();
+                                  router.push(route);
+                                } else {
+                                  navigator.push(
+                                    MaterialPageRoute(
+                                      builder: (_) => TicTacToeScreen(
+                                        onlineSessionId: sessionId,
+                                        inviteId: inviteId,
+                                        localMark: 'X',
+                                        opponentName: thread.name,
+                                      ),
+                                    ),
+                                  );
+                                }
                               } catch (error) {
                                 if (mounted) {
-                                  setState(() => _isSending = false);
+                                  setState(() => _sendingRoomId = null);
                                   messenger.showSnackBar(
                                     const SnackBar(
                                       content: Text(

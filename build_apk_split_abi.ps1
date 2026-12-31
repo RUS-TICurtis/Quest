@@ -39,9 +39,14 @@ if ($LASTEXITCODE -ne 0) {
 $appName = "Quest"
 $targetDir = "build\app\outputs\flutter-apk"
 $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-*-$Flavor-$modeLabel.apk" -ErrorAction SilentlyContinue
+if (-not $generatedApks) {
+    $generatedApks = Get-ChildItem -Path $targetDir -Filter "app-$Flavor-*-$modeLabel.apk" -ErrorAction SilentlyContinue
+}
 
 if ($generatedApks.Count -gt 0) {
-    $buildNum = Get-NextBuildNumber
+    # Remove prior numbered copies inside build/ so stale APKs do not accumulate
+    Get-ChildItem -Path $targetDir -Filter "$appName-*.apk" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    $buildNum = Get-NextBuildNumber -Platform "android"
     $renamedApks = @()
 
     Write-Host "`n=======================================================" -ForegroundColor Green

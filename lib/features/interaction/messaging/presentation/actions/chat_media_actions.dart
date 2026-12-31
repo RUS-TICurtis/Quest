@@ -17,6 +17,7 @@ import 'package:quest/features/interaction/messaging/data/models/chat_message_me
 import 'package:quest/features/interaction/messaging/presentation/widgets/composer/round_video_capture_overlay.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/chat_attachment_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/create_poll_dialog.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/chat_game_picker_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/hybrid_attachment_sheet.dart';
 import 'package:quest/features/world/radar/presentation/widgets/map_location_picker_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -45,6 +46,7 @@ class ChatMediaActions {
       onShareLocation: shareCurrentLocation,
       onCreatePoll: showCreatePollDialog,
       onShareProfile: shareProfileCard,
+      onPlayGame: () => ChatGamePickerSheet.show(context, roomId: threadId),
       onSendMedia: sendMediaBatch,
     );
   }

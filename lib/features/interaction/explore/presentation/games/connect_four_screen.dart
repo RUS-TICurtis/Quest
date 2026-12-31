@@ -7,10 +7,20 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/explore/data/mini_game_xp_guard.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
-/// 7x6 Connect 4 mini-game (vs Computer or 2-Player pass-and-play).
+/// 7x6 Connect 4 mini-game (vs Computer, 2-Player, or live chat room).
 class ConnectFourScreen extends ConsumerStatefulWidget {
-  const ConnectFourScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const ConnectFourScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<ConnectFourScreen> createState() => _ConnectFourScreenState();
@@ -198,6 +208,13 @@ class _ConnectFourScreenState extends ConsumerState<ConnectFourScreen> {
           padding: const EdgeInsets.all(18),
           child: Column(
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Connect 4',
+                gameSlug: 'connect-four',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [

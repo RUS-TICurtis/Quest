@@ -12,7 +12,7 @@ import 'package:quest/core/utils/inline_markdown_editing_controller.dart';
 
 part 'parts/hybrid_attachment_parts.dart';
 
-enum HybridAttachmentCategory { gallery, file, location, poll, profile }
+enum HybridAttachmentCategory { gallery, file, location, poll, profile, game }
 
 /// Single media file selected from [HybridAttachmentSheet].
 

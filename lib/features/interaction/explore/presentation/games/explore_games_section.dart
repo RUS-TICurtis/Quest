@@ -72,8 +72,8 @@ class ExploreGamesSection extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             children: [
               _GameCard(
-                title: 'Quests hub',
-                subtitle: 'Quest board',
+                title: 'Quest HQ',
+                subtitle: 'Challenge friends',
                 icon: LucideIcons.target,
                 accent: colors.questBlue,
                 badgeCount: unreadQuestCount,

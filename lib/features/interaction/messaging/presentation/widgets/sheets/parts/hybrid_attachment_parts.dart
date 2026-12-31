@@ -169,6 +169,13 @@ extension _HybridAttachmentParts on _HybridAttachmentSheetState {
               'Profile',
               const Color(0xFF06B6D4),
             ),
+            _buildTab(
+              colors,
+              HybridAttachmentCategory.game,
+              LucideIcons.flame,
+              'Game',
+              colors.crimson,
+            ),
           ],
         ),
       ),

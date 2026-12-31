@@ -23,6 +23,7 @@ class ChatMessageMetadata {
   final String? sharedProfileName;
   final String? sharedProfileAvatar;
   final String? gameInviteId;
+  final String? gameSessionId;
   // Self-contained quoted reference (status reply or feed share)
   final String? quotedType; // 'status' | 'feed'
   final String? quotedItemId;
@@ -51,6 +52,7 @@ class ChatMessageMetadata {
     this.sharedProfileName,
     this.sharedProfileAvatar,
     this.gameInviteId,
+    this.gameSessionId,
     this.quotedType,
     this.quotedItemId,
     this.quotedAuthorName,
@@ -78,6 +80,7 @@ class ChatMessageMetadata {
       longitude == null &&
       (sharedProfileId == null || sharedProfileId!.isEmpty) &&
       (gameInviteId == null || gameInviteId!.isEmpty) &&
+      (gameSessionId == null || gameSessionId!.isEmpty) &&
       (quotedType == null || quotedType!.isEmpty);
 
   bool get isStatusReply => quotedType == 'status';
@@ -111,6 +114,7 @@ class ChatMessageMetadata {
     String? sharedProfileName,
     String? sharedProfileAvatar,
     String? gameInviteId,
+    String? gameSessionId,
     String? quotedType,
     String? quotedItemId,
     String? quotedAuthorName,
@@ -138,6 +142,7 @@ class ChatMessageMetadata {
       sharedProfileName: sharedProfileName ?? this.sharedProfileName,
       sharedProfileAvatar: sharedProfileAvatar ?? this.sharedProfileAvatar,
       gameInviteId: gameInviteId ?? this.gameInviteId,
+      gameSessionId: gameSessionId ?? this.gameSessionId,
       quotedType: quotedType ?? this.quotedType,
       quotedItemId: quotedItemId ?? this.quotedItemId,
       quotedAuthorName: quotedAuthorName ?? this.quotedAuthorName,
@@ -183,6 +188,9 @@ class ChatMessageMetadata {
     }
     if (gameInviteId != null && gameInviteId!.isNotEmpty) {
       map['game_invite_id'] = gameInviteId;
+    }
+    if (gameSessionId != null && gameSessionId!.isNotEmpty) {
+      map['game_session_id'] = gameSessionId;
     }
     if (quotedType != null && quotedType!.isNotEmpty) {
       map['quoted_type'] = quotedType;
@@ -246,6 +254,7 @@ class ChatMessageMetadata {
       sharedProfileName: map['shared_profile_name'] as String?,
       sharedProfileAvatar: map['shared_profile_avatar'] as String?,
       gameInviteId: map['game_invite_id'] as String?,
+      gameSessionId: map['game_session_id'] as String?,
       quotedType: map['quoted_type'] as String?,
       quotedItemId: map['quoted_item_id'] as String?,
       quotedAuthorName: map['quoted_author_name'] as String?,

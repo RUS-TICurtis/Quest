@@ -17,7 +17,28 @@ import 'package:quest/features/society/events/data/events_provider.dart';
 typedef GlobalSearchScreen = UserSearchScreen;
 
 class UserSearchScreen extends ConsumerStatefulWidget {
-  const UserSearchScreen({super.key});
+  final String? initialTab;
+
+  const UserSearchScreen({super.key, this.initialTab});
+
+  static int resolveInitialTabIndex(String? tab) {
+    switch (tab?.toLowerCase()) {
+      case 'users':
+      case 'chats':
+        return 1;
+      case 'quests':
+        return 2;
+      case 'events':
+        return 3;
+      case 'guilds':
+      case 'communities':
+        return 4;
+      case 'radar':
+      case 'all':
+      default:
+        return 0;
+    }
+  }
 
   @override
   ConsumerState<UserSearchScreen> createState() => _UserSearchScreenState();
@@ -42,7 +63,11 @@ class _UserSearchScreenState extends ConsumerState<UserSearchScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: UserSearchScreen.resolveInitialTabIndex(widget.initialTab),
+    );
     _tabController.addListener(() {
       if (_tabController.indexIsChanging) {
         HapticFeedback.selectionClick();

@@ -12,13 +12,13 @@ import 'package:quest/core/services/push_payload.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/storage/quest_backup_service.dart';
 import 'package:quest/core/storage/quest_garbage_collector.dart';
+import 'package:quest/core/shell/widgets/home_nav_icon.dart';
 import 'package:quest/core/shell/widgets/singularity_nav_bar.dart';
 import 'package:quest/core/widgets/quest_brand_mark.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/network/network_info.dart';
 import 'package:quest/features/interaction/connect/data/connect_tab_provider.dart';
-import 'package:quest/features/interaction/connect/presentation/widgets/connect_pillar_switcher_pill.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_notification_banner.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
@@ -32,6 +32,19 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
+  // Statically analyzable const IconData constants so Flutter's release
+  // icon tree-shaker always preserves every navigation glyph.
+  static const IconData _homeIcon = CupertinoIcons.house;
+  static const IconData _homeActiveIcon = CupertinoIcons.house_fill;
+  static const IconData _exploreIcon = CupertinoIcons.compass;
+  static const IconData _exploreActiveIcon = CupertinoIcons.compass_fill;
+  static const IconData _createIcon = CupertinoIcons.camera;
+  static const IconData _createActiveIcon = CupertinoIcons.camera_fill;
+  static const IconData _connectIcon = CupertinoIcons.person_2;
+  static const IconData _connectActiveIcon = CupertinoIcons.person_2_fill;
+  static const IconData _profileIcon = CupertinoIcons.person;
+  static const IconData _profileActiveIcon = CupertinoIcons.person_fill;
+
   StreamSubscription<String>? _localTapSub;
   StreamSubscription<String>? _fcmTapSub;
   StreamSubscription<NotificationReply>? _replySub;
@@ -161,33 +174,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   void _onTap(BuildContext context, int index) {
     if (index < 0 || index >= _tabRoutes.length) return;
-    final currentIdx = _selectedIndex(context);
-
-    if (index == 3) {
-      if (currentIdx == 3) {
-        // Re-tapping Connect while already on Connect toggles the floating
-        // pillar switcher pill (Chats | Guilds | Events | Radar).
-        HapticFeedback.selectionClick();
-        ref.read(connectSwitcherPillOpenProvider.notifier).toggle();
-      } else {
-        // Return to the last active Connect pillar (Chats, Guilds, Events, or Radar).
-        ref.read(connectSwitcherPillOpenProvider.notifier).close();
-        context.go(_tabRoutes[index]);
-      }
-      return;
-    }
-
-    ref.read(connectSwitcherPillOpenProvider.notifier).close();
     context.go(_tabRoutes[index]);
-  }
-
-  void _onLongPress(BuildContext context, int index) {
-    if (index != 3) return;
-    HapticFeedback.mediumImpact();
-    if (_selectedIndex(context) != 3) {
-      context.go(_tabRoutes[3]);
-    }
-    ref.read(connectSwitcherPillOpenProvider.notifier).open();
   }
 
   void _onVerticalStep(BuildContext context, int index, int delta) {
@@ -196,7 +183,6 @@ class _MainShellState extends ConsumerState<MainShell>
       context.go(_tabRoutes[3]);
     }
     HapticFeedback.selectionClick();
-    ref.read(connectSwitcherPillOpenProvider.notifier).close();
     ref.read(connectActiveTabProvider.notifier).step(delta);
   }
 
@@ -212,75 +198,6 @@ class _MainShellState extends ConsumerState<MainShell>
     final chatState = chatStateAsync.value;
     final unreadCount =
         chatState?.threads.fold<int>(0, (sum, t) => sum + t.unreadCount) ?? 0;
-    final activeConnectTab = ref.watch(connectActiveTabProvider);
-    final isConnectPillOpen =
-        idx == 3 && ref.watch(connectSwitcherPillOpenProvider);
-
-    Widget wrapWithConnectPillOverlay(Widget content, {required bool isWide}) {
-      return Shortcuts(
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
-        },
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            DismissIntent: CallbackAction<DismissIntent>(
-              onInvoke: (_) {
-                if (isConnectPillOpen) {
-                  ref.read(connectSwitcherPillOpenProvider.notifier).close();
-                }
-                return null;
-              },
-            ),
-          },
-          child: Stack(
-        children: [
-          content,
-          if (isConnectPillOpen)
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () => ref
-                    .read(connectSwitcherPillOpenProvider.notifier)
-                    .close(),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          Positioned(
-            right: isWide ? null : 12,
-            left: isWide ? 88 : null,
-            bottom: 10,
-            child: IgnorePointer(
-              ignoring: !isConnectPillOpen,
-              child: AnimatedSlide(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                offset: isConnectPillOpen
-                    ? Offset.zero
-                    : const Offset(0, 0.35),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 160),
-                  opacity: isConnectPillOpen ? 1.0 : 0.0,
-                  child: ConnectPillarSwitcherPill(
-                    activeIndex: activeConnectTab,
-                    unreadChatsCount: unreadCount,
-                    onSelect: (pillarIdx) {
-                      ref
-                          .read(connectActiveTabProvider.notifier)
-                          .select(pillarIdx);
-                      ref
-                          .read(connectSwitcherPillOpenProvider.notifier)
-                          .close();
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-        ),
-      );
-    }
 
     Widget bodyWithOfflineBanner(Widget content) {
       return Column(
@@ -315,16 +232,39 @@ class _MainShellState extends ConsumerState<MainShell>
       );
     }
 
+    final isOnHomeRoot = idx == 0 && !GoRouter.of(context).canPop();
+
+    Widget wrapWithHomeFirstBack(Widget scaffold) {
+      return PopScope(
+        canPop: isOnHomeRoot,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          final router = GoRouter.of(context);
+          if (router.canPop()) {
+            router.pop();
+            return;
+          }
+          if (idx != 0) {
+            HapticFeedback.selectionClick();
+            context.go('/home');
+          }
+        },
+        child: scaffold,
+      );
+    }
+
     if (isWide) {
       // Desktop/tablet: side navigation rail
-      return Scaffold(
+      return wrapWithHomeFirstBack(Scaffold(
         backgroundColor: context.colors.background,
-        body: wrapWithConnectPillOverlay(
-          bodyWithOfflineBanner(
-            Row(
+        body: bodyWithOfflineBanner(
+          Row(
             children: [
               NavigationRail(
                 backgroundColor: context.colors.surface,
+                indicatorColor:
+                    context.colors.questBlue.withValues(alpha: 0.16),
+                indicatorShape: const StadiumBorder(),
                 selectedIndex: idx,
                 onDestinationSelected: (i) => _onTap(context, i),
                 labelType: NavigationRailLabelType.all,
@@ -362,18 +302,18 @@ class _MainShellState extends ConsumerState<MainShell>
                 ),
                 destinations: [
                   const NavigationRailDestination(
-                    icon: Icon(CupertinoIcons.house),
-                    selectedIcon: Icon(CupertinoIcons.house_fill),
+                    icon: HomeNavIcon(filled: false),
+                    selectedIcon: HomeNavIcon(filled: true),
                     label: Text('Home'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(CupertinoIcons.compass),
-                    selectedIcon: Icon(CupertinoIcons.compass_fill),
+                    icon: Icon(_exploreIcon),
+                    selectedIcon: Icon(_exploreActiveIcon),
                     label: Text('Explore'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(CupertinoIcons.camera, size: 26),
-                    selectedIcon: Icon(CupertinoIcons.camera_fill, size: 26),
+                    icon: Icon(_createIcon, size: 26),
+                    selectedIcon: Icon(_createActiveIcon, size: 26),
                     label: Text('Create'),
                   ),
                   NavigationRailDestination(
@@ -383,65 +323,66 @@ class _MainShellState extends ConsumerState<MainShell>
                     label: const Text('Connect'),
                   ),
                   const NavigationRailDestination(
-                    icon: Icon(CupertinoIcons.person),
-                    selectedIcon: Icon(CupertinoIcons.person_fill),
+                    icon: Icon(_profileIcon),
+                    selectedIcon: Icon(_profileActiveIcon),
                     label: Text('You'),
                   ),
                 ],
               ),
+              VerticalDivider(
+                width: 1,
+                thickness: 0.6,
+                color: context.colors.border.withValues(alpha: 0.45),
+              ),
               Expanded(child: widget.child),
             ],
           ),
-          ),
-          isWide: true,
         ),
-      );
+      ));
     }
 
     // Mobile: bottom navigation bar (hidden on Create screen for immersive camera)
-    return Scaffold(
+    return wrapWithHomeFirstBack(Scaffold(
       backgroundColor: context.colors.background,
-      body: wrapWithConnectPillOverlay(
-        bodyWithOfflineBanner(widget.child),
-        isWide: false,
-      ),
+      body: bodyWithOfflineBanner(widget.child),
       bottomNavigationBar: idx == 2
           ? null
           : SingularityNavBar(
               currentIndex: idx,
               onTap: (i) => _onTap(context, i),
-              onLongPress: (i) => _onLongPress(context, i),
               onVerticalStep: (i, delta) => _onVerticalStep(context, i, delta),
               items: [
                 const SingularityNavItem(
-                  icon: CupertinoIcons.house,
-                  activeIcon: CupertinoIcons.house_fill,
+                  icon: _homeIcon,
+                  activeIcon: _homeActiveIcon,
+                  iconWidget: HomeNavIcon(filled: false),
+                  activeIconWidget: HomeNavIcon(filled: true),
                   label: 'Home',
                 ),
                 const SingularityNavItem(
-                  icon: CupertinoIcons.compass,
-                  activeIcon: CupertinoIcons.compass_fill,
+                  icon: _exploreIcon,
+                  activeIcon: _exploreActiveIcon,
                   label: 'Explore',
                 ),
                 const SingularityNavItem(
-                  icon: CupertinoIcons.camera,
-                  activeIcon: CupertinoIcons.camera_fill,
+                  icon: _createIcon,
+                  activeIcon: _createActiveIcon,
                   label: 'Create',
                 ),
                 SingularityNavItem(
-                  icon: CupertinoIcons.person_2,
-                  activeIcon: CupertinoIcons.person_2_fill,
+                  icon: _connectIcon,
+                  activeIcon: _connectActiveIcon,
                   label: 'Connect',
                   badgeCount: unreadCount,
                 ),
                 const SingularityNavItem(
-                  icon: CupertinoIcons.person,
-                  activeIcon: CupertinoIcons.person_fill,
+                  icon: _profileIcon,
+                  activeIcon: _profileActiveIcon,
                   label: 'You',
                 ),
               ],
             ),
-    );
+    ));
   }
 
   Widget _buildConnectIcon(
@@ -452,7 +393,7 @@ class _MainShellState extends ConsumerState<MainShell>
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Icon(filled ? CupertinoIcons.person_2_fill : CupertinoIcons.person_2),
+        Icon(filled ? _connectActiveIcon : _connectIcon),
         if (unreadCount > 0)
           Positioned(
             right: -4,

@@ -10,6 +10,7 @@ import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/core/widgets/flat_section.dart';
 import 'package:quest/features/interaction/messaging/data/models/room_participant.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/admin/member_role_sheet.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/media/telegram_media_gallery_viewer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Sticky 44dp underline TabBar header delegate for `NestedScrollView`.
@@ -290,9 +291,29 @@ class RoomMediaGridTab extends StatelessWidget {
       itemBuilder: (context, i) {
         final item = valid[i];
         final isVideo = item.type.toLowerCase().contains('video');
-        return Stack(
-          fit: StackFit.expand,
-          children: [
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            final galleryEntries = valid
+                .map(
+                  (m) => SharedMediaEntry(
+                    id: m.messageId,
+                    url: m.mediaUrl!,
+                    isVideo: m.type.toLowerCase().contains('video'),
+                    caption: m.text.trim().isNotEmpty ? m.text.trim() : null,
+                  ),
+                )
+                .toList();
+            TelegramMediaGalleryViewer.open(
+              context,
+              items: galleryEntries,
+              initialIndex: i,
+              roomId: item.roomId,
+            );
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
             CachedNetworkImage(
               memCacheWidth: 360,
               imageUrl: item.mediaUrl!,
@@ -332,6 +353,7 @@ class RoomMediaGridTab extends StatelessWidget {
                 ),
               ),
           ],
+        ),
         );
       },
     );

@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-20_
+_Last Modified: 2026-12-31_
 
 # 5. Navigation & Routing
 
@@ -53,6 +53,10 @@ GoRouter is initialized via `appRouterProvider` in `lib/core/router/app_router.d
 | `/organization` | `organization` | `OrganizationDashboardScreen` | Yes (no Shell) |
 | `/stage/:id` | `stage` | `StageScreen(stageId)` | Yes (no Shell) |
 | `/radar` | `radar` | `RadarScreen` | Yes (no Shell) |
+| `/quests` | `quests_direct` | `FriendQuestChallengeScreen(initialQuest, initialThreadId, initialTab)` | Yes (no Shell) |
+| `/tod` | `tod_home` | `TruthOrDareScreen(...)` | Yes (no Shell) |
+| `/tod/:sessionId` | `tod_session` | `TruthOrDareScreen(onlineSessionId, ...)` | Yes (no Shell) |
+| `/ngl/:handle` | `ngl_send` | `AnonymousMessageScreen(initialRecipientHandle, initialRecipientUserId)` | Yes (no Shell) |
 | `/create-story` | `create_story` | `StoryCreatorScreen` | Yes (no Shell) |
 | `/leaderboard` | `leaderboard` | `LeaderboardScreen` | Yes (no Shell) |
 | `/share-experience` | `share_experience` | `ShareExperienceScreen(payload)` | Yes (no Shell, accepts `CreateSubmissionPayload`) |
@@ -75,6 +79,7 @@ else → null (no redirect)
 Navigation destinations: Home, Explore, Create, Connect, Profile.
 There is no global `AppBar` on mobile; the app relies on the `BottomNavigationBar` and custom app bars within individual screens (like the transparent `AppBar` in `ProfileScreen` for Leaderboard and Settings). Sub-routes (e.g., Chat, Search) use `parentNavigatorKey` to push above the shell and hide the navigation bar.
 - **Mission Control Gestures**: The Home tab serves as Mission Control. The Home icon on the navigation bar is wrapped in a `GestureDetector` that routes to the full-screen Experience Feed (`/feed`) on double-tap or swipe gestures.
+- **Home-First System Back Exit (2026-12-31)**: `MainShell` wraps the shell `Scaffold` in a `PopScope` (`canPop: idx == 0 && !router.canPop()`). Pressing system Back from any non-Home tab (`Explore`, `Create`, `Connect`, `You`) pops nested shell routes or routes back to `/home`; pressing system Back one more time from `/home` exits the app cleanly.
 
 ---
 ## Redirect Contract (updated 2026-10-05)
@@ -89,7 +94,17 @@ _Last Modified: 2026-10-05_
 | `member` | profile not loaded -> hold on `/` (splash shows loading / retry); onboarding incomplete -> `/onboarding`; complete + on entry/onboarding route -> `redirect` param (same-app absolute paths only) or `/home` |
 
 
+## Connect Hub Top Bar & Stories Sub-Row (2026-12-30)
+- `ConnectScreen` (`/connect`) uses `ConnectTopTabBar` with all four text-only tabs (`Chats`, `Guilds`, `Events`, `Radar` — no icons) and a right-pinned contextual Search icon (`_isSearchOpen` inline on `Chats`; `/explore/search?tab=<pillar>` on `Guilds`/`Events`/`Radar`).
+- On `Chats`, `ConnectStoriesSubRow` sits directly underneath the top bar with overlapping tiny avatars and a subtle syncing indicator (tap or pull down to expand `TelegramStoriesShelf`).
+- The floating `ConnectPillarSwitcherPill` overlay and `connectSwitcherPillOpenProvider` have been removed from both `ConnectScreen` and `MainShell`.
+
 ## Room Governance & Admin Routes (2026-12-20)
 - `/connect/room/:id/permissions` → `RoomPermissionsScreen`
 - `/connect/room/:id/invite-links` → `RoomInviteLinksScreen`
 - `/connect/room/:id/join-requests` → `RoomJoinRequestsScreen`
+
+## Quest HQ & Mini-Games Routes (2026-12-31)
+- `/explore/quests-hq` (`quests_hq`) → `FriendQuestChallengeScreen` (renamed from *Quests hub* to *Quest HQ*)
+- `/explore/games` (`mini_games`) → `MiniGamesScreen`
+- `/explore/games/connect-four`, `/explore/games/rps`, `/explore/games/word-duel`, `/explore/games/quick-draw`, `/explore/games/would-you-rather`, `/explore/games/mini-crossword` → chat-anchored `game_sessions` sub-room routes (accept `session`, `peer`, `spectator`)

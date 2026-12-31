@@ -5,12 +5,16 @@ import 'package:quest/core/theme/app_colors_extension.dart';
 class SingularityNavItem {
   final IconData icon;
   final IconData activeIcon;
+  final Widget? iconWidget;
+  final Widget? activeIconWidget;
   final String label;
   final int badgeCount;
 
   const SingularityNavItem({
     required this.icon,
     required this.activeIcon,
+    this.iconWidget,
+    this.activeIconWidget,
     required this.label,
     this.badgeCount = 0,
   });
@@ -117,14 +121,32 @@ class _SingularityNavBarState extends State<SingularityNavBar> {
                             children: [
                               AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 150),
-                                child: Icon(
-                                  isSelected ? item.activeIcon : item.icon,
-                                  key: ValueKey(isSelected),
-                                  size: 27,
-                                  color: isSelected
-                                      ? activeColor
-                                      : inactiveColor,
-                                ),
+                                child: (isSelected
+                                            ? item.activeIconWidget
+                                            : item.iconWidget) !=
+                                        null
+                                    ? IconTheme(
+                                        key: ValueKey(isSelected),
+                                        data: IconThemeData(
+                                          size: 27,
+                                          color: isSelected
+                                              ? activeColor
+                                              : inactiveColor,
+                                        ),
+                                        child: isSelected
+                                            ? item.activeIconWidget!
+                                            : item.iconWidget!,
+                                      )
+                                    : Icon(
+                                        isSelected
+                                            ? item.activeIcon
+                                            : item.icon,
+                                        key: ValueKey(isSelected),
+                                        size: 27,
+                                        color: isSelected
+                                            ? activeColor
+                                            : inactiveColor,
+                                      ),
                               ),
                               if (item.badgeCount > 0)
                                 Positioned(

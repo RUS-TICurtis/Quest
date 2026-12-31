@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/link_preview_bubble.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/media_upload_status_overlay.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/data/models/message_grouping.dart';
@@ -141,33 +142,11 @@ class TextMessageBubble extends StatelessWidget {
                       searchQuery: searchQuery,
                     ),
             if (quotedCard == null && linkPreview != null)
-              Container(
-                margin: const EdgeInsets.only(top: 6),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black12,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (linkPreview!.title != null)
-                      Text(
-                        linkPreview!.title!,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                    if (linkPreview!.desc != null)
-                      Text(
-                        linkPreview!.desc!,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isMeSender
-                              ? Colors.white70
-                              : context.colors.textMuted,
-                        ),
-                      ),
-                  ],
-                ),
+              LinkPreviewBubble(
+                title: linkPreview!.title ?? 'Open in Quest',
+                url: linkPreview!.url,
+                description: linkPreview!.desc,
+                isMe: isMeSender,
               ),
             const SizedBox(height: 2),
             Align(

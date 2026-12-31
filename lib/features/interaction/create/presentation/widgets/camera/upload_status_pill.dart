@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/create/data/background_upload_queue.dart';
@@ -33,9 +34,12 @@ class UploadStatusPill extends ConsumerWidget {
           child: Center(
             child: GestureDetector(
               onTap: uploadState.status == UploadJobStatus.failed
-                  ? () => ref
-                      .read(backgroundUploadQueueProvider.notifier)
-                      .dismiss()
+                  ? () {
+                      ref
+                          .read(backgroundUploadQueueProvider.notifier)
+                          .dismiss();
+                      context.push('/profile/videos');
+                    }
                   : null,
               child: Container(
                 margin: const EdgeInsets.only(top: 10),

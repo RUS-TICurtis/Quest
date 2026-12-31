@@ -73,7 +73,7 @@ class _MapLocationPickerSheetState
         widget.initialLocation ?? const LatLng(5.6037, -0.1870);
     _labelController = TextEditingController(text: widget.initialLabel);
     if (widget.initialLocation == null) {
-      Future.microtask(_locateMe);
+      Future.microtask(() => _locateMe(requestPermission: false));
     }
   }
 
@@ -85,13 +85,15 @@ class _MapLocationPickerSheetState
     super.dispose();
   }
 
-  Future<void> _locateMe() async {
+  Future<void> _locateMe({bool requestPermission = true}) async {
     if (_locating) return;
     setState(() => _locating = true);
     try {
       final pos = await ref
           .read(radarLocationServiceProvider)
-          .getCurrentForegroundPosition();
+          .getCurrentForegroundPosition(
+            requestPermissionIfNeeded: requestPermission,
+          );
       if (pos != null && mounted) {
         final target = LatLng(pos.latitude, pos.longitude);
         setState(() {

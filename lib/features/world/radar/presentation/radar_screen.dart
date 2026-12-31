@@ -25,7 +25,9 @@ import 'package:quest/features/world/radar/data/radar_map_models.dart';
 import 'package:quest/features/world/radar/data/radar_provider.dart';
 import 'package:quest/features/world/radar/data/radar_repository.dart';
 import 'package:quest/features/world/radar/presentation/widgets/drop_beacon_sheet.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_attribution_pill.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_bottom_sheet.dart';
+import 'package:quest/features/world/radar/presentation/widgets/radar_visibility_pill.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_cached_tile_provider.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_floating_pill_button.dart';
 import 'package:quest/features/world/radar/presentation/widgets/radar_friend_huddle_cluster.dart';
@@ -46,7 +48,8 @@ class RadarScreen extends ConsumerStatefulWidget {
   ConsumerState<RadarScreen> createState() => _RadarScreenState();
 }
 
-class _RadarScreenState extends ConsumerState<RadarScreen> {
+class _RadarScreenState extends ConsumerState<RadarScreen>
+    with WidgetsBindingObserver {
   final MapController _mapController = MapController();
   final RadarTileFallbackController _tileFallback =
       RadarTileFallbackController();
@@ -71,6 +74,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final prefs = ref.read(localStorageServiceProvider);
     _visibilityMode = RadarVisibilityMode.fromDb(prefs.radarVisibilityMode);
     final ghostMs = prefs.radarGhostUntilMs;
@@ -86,17 +90,43 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
     _statusEmoji = prefs.radarStatusEmoji;
     _statusText = prefs.radarStatusText;
 
+    _startBeaconSweepTimer();
+
+    Future.microtask(
+      () => _initLocationAndViewport(requestPermission: false),
+    );
+  }
+
+  void _startBeaconSweepTimer() {
+    _beaconSweepTimer?.cancel();
     _beaconSweepTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (!mounted) return;
       ref.read(radarProvider.notifier).pruneExpiredBeacons();
       setState(() {});
     });
+  }
 
-    Future.microtask(_initLocationAndViewport);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _positionSub?.cancel();
+      _positionSub = null;
+      _beaconSweepTimer?.cancel();
+      _beaconSweepTimer = null;
+    } else if (state == AppLifecycleState.resumed && mounted) {
+      _startBeaconSweepTimer();
+      if (_hasGpsFix && _visibilityMode != RadarVisibilityMode.ghost) {
+        _startLivePositionStream();
+      }
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _viewportDebounce?.cancel();
     _beaconSweepTimer?.cancel();
     _positionSub?.cancel();
@@ -110,41 +140,69 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
     _positionSub = ref
         .read(radarLocationServiceProvider)
         .watchForegroundPosition(distanceFilterMeters: 35)
-        .listen((pos) {
-      if (!mounted) return;
-      final fuzzed = RadarLocationService.fuzzCoordinates(
-        pos.latitude,
-        pos.longitude,
-        isFuzzy: _isFuzzy,
-        jitterSeed: Supabase.instance.client.auth.currentUser?.id,
-      );
-      setState(() {
-        _myPosition = fuzzed;
-        _hasGpsFix = true;
-      });
-      unawaited(
-        ref.read(radarRepositoryProvider).upsertUserLocation(
-              lat: fuzzed.latitude,
-              lng: fuzzed.longitude,
-              accuracyMeters: pos.accuracy,
-              heading: pos.heading,
-              speedMps: pos.speed,
-              visibilityMode: _visibilityMode,
-              ghostUntil: _ghostUntil,
-              isFuzzy: _isFuzzy,
-              statusEmoji: _statusEmoji,
-              statusText: _statusText,
-            ),
-      );
-    }, onError: (_) {});
+        .listen(
+      (pos) {
+        if (!mounted) return;
+        final fuzzed = RadarLocationService.fuzzCoordinates(
+          pos.latitude,
+          pos.longitude,
+          isFuzzy: _isFuzzy,
+          jitterSeed: Supabase.instance.client.auth.currentUser?.id,
+        );
+        setState(() {
+          _myPosition = fuzzed;
+          _hasGpsFix = true;
+        });
+        if (_visibilityMode != RadarVisibilityMode.ghost) {
+          unawaited(
+            ref.read(radarRepositoryProvider).upsertUserLocation(
+                  lat: fuzzed.latitude,
+                  lng: fuzzed.longitude,
+                  accuracyMeters: pos.accuracy,
+                  heading: pos.heading,
+                  speedMps: pos.speed,
+                  visibilityMode: _visibilityMode,
+                  ghostUntil: _ghostUntil,
+                  isFuzzy: _isFuzzy,
+                  statusEmoji: _statusEmoji,
+                  statusText: _statusText,
+                ),
+          );
+        }
+      },
+      onError: (_) {
+        _positionSub?.cancel();
+        _positionSub = null;
+        if (mounted) {
+          setState(() => _hasGpsFix = false);
+        }
+      },
+    );
   }
 
   Future<void> _initLocationAndViewport({
     bool showUnavailablePrompt = false,
+    bool requestPermission = false,
   }) async {
+    if (requestPermission && DesktopPermissionHelper.isDesktop) {
+      final granted = await DesktopPermissionHelper.requestPermission(
+        context,
+        type: DesktopPermissionType.location,
+        title: 'Enable Location',
+        message:
+            'Allow location access to center Radar on your area.',
+      );
+      if (!granted || !mounted) {
+        _fetchCurrentViewport();
+        return;
+      }
+    }
+
     final pos = await ref
         .read(radarLocationServiceProvider)
-        .getCurrentForegroundPosition();
+        .getCurrentForegroundPosition(
+          requestPermissionIfNeeded: requestPermission,
+        );
     if (pos != null && mounted) {
       final fuzzed = RadarLocationService.fuzzCoordinates(
         pos.latitude,
@@ -157,20 +215,24 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
         _hasGpsFix = true;
       });
       _mapController.move(fuzzed, 14.2);
-      _startLivePositionStream();
-
-      await ref.read(radarRepositoryProvider).upsertUserLocation(
-            lat: fuzzed.latitude,
-            lng: fuzzed.longitude,
-            accuracyMeters: pos.accuracy,
-            heading: pos.heading,
-            speedMps: pos.speed,
-            visibilityMode: _visibilityMode,
-            ghostUntil: _ghostUntil,
-            isFuzzy: _isFuzzy,
-            statusEmoji: _statusEmoji,
-            statusText: _statusText,
-          );
+      if (_visibilityMode != RadarVisibilityMode.ghost) {
+        _startLivePositionStream();
+        await ref.read(radarRepositoryProvider).upsertUserLocation(
+              lat: fuzzed.latitude,
+              lng: fuzzed.longitude,
+              accuracyMeters: pos.accuracy,
+              heading: pos.heading,
+              speedMps: pos.speed,
+              visibilityMode: _visibilityMode,
+              ghostUntil: _ghostUntil,
+              isFuzzy: _isFuzzy,
+              statusEmoji: _statusEmoji,
+              statusText: _statusText,
+            );
+      } else {
+        _positionSub?.cancel();
+        _positionSub = null;
+      }
     } else if (mounted && showUnavailablePrompt) {
       if (DesktopPermissionHelper.isDesktop) {
         await DesktopPermissionHelper.showPermissionDialog(
@@ -182,21 +244,29 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
         );
       } else {
         final locService = ref.read(radarLocationServiceProvider);
+        final serviceEnabled = await locService.isLocationServiceEnabled();
         final deniedForever = await locService.isLocationPermanentlyDenied();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              deniedForever
-                  ? 'Location access is off in Settings.'
-                  : 'Enable location services to locate yourself.',
+              !serviceEnabled
+                  ? 'Location services are turned off.'
+                  : deniedForever
+                      ? 'Location access is off in Settings.'
+                      : 'Allow location access to locate yourself.',
             ),
-            action: deniedForever
+            action: !serviceEnabled
                 ? SnackBarAction(
                     label: 'Settings',
                     onPressed: locService.openLocationSettings,
                   )
-                : null,
+                : deniedForever
+                    ? SnackBarAction(
+                        label: 'Settings',
+                        onPressed: locService.openAppSettings,
+                      )
+                    : null,
           ),
         );
       }
@@ -499,7 +569,8 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                       const SizedBox(width: 8),
                     ],
                   Expanded(
-                    child: GestureDetector(
+                    child: RadarVisibilityPill(
+                      mode: _visibilityMode,
                       onTap: () => RadarPrivacySheet.show(
                         context,
                         initialMode: _visibilityMode,
@@ -509,49 +580,6 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                         initialEmoji: _statusEmoji,
                         initialStatusText: _statusText,
                         onSave: _savePrivacy,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: 0.92),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _visibilityMode == RadarVisibilityMode.ghost
-                                  ? LucideIcons.ghost
-                                  : LucideIcons.radio,
-                              size: 15,
-                              color: _visibilityMode == RadarVisibilityMode.ghost
-                                  ? colors.textMuted
-                                  : colors.emerald,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                _visibilityMode.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              LucideIcons.chevronDown,
-                              size: 15,
-                              color: colors.textMuted,
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ),
@@ -572,7 +600,10 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
                       if (_hasGpsFix) {
                         _mapController.move(_myPosition, 14.5);
                       } else {
-                        _initLocationAndViewport(showUnavailablePrompt: true);
+                        _initLocationAndViewport(
+                          showUnavailablePrompt: true,
+                          requestPermission: true,
+                        );
                       }
                     },
                   ),
@@ -601,28 +632,7 @@ class _RadarScreenState extends ConsumerState<RadarScreen> {
           Positioned(
             right: 12,
             top: MediaQuery.paddingOf(context).top + 102,
-            child: IgnorePointer(
-              child: ListenableBuilder(
-                listenable: _tileFallback,
-                builder: (context, _) => Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.48),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _tileFallback.activeSource.attribution,
-                    style: const TextStyle(
-                      color: Colors.white60,
-                      fontSize: 9.5,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            child: RadarAttributionPill(controller: _tileFallback),
           ),
 
           // Draggable Bottom Sheet

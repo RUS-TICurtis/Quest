@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_theme.dart';
 import 'package:quest/features/interaction/connect/data/connect_tab_provider.dart';
 import 'package:quest/features/interaction/connect/presentation/widgets/connect_connection_status.dart';
-import 'package:quest/features/interaction/connect/presentation/widgets/connect_pillar_switcher_pill.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/connect_stories_sub_row.dart';
+import 'package:quest/features/interaction/connect/presentation/widgets/connect_top_tab_bar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/data/models/chat_bubble_models.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_folder_tab_bar.dart';
@@ -148,23 +150,18 @@ void main() {
     });
   });
 
-  group('ConnectPillarSwitcherPill & ConnectPillarDots', () {
-    testWidgets('renders all 4 pillars, highlights active, and fires selection', (
+  group('ConnectTopTabBar', () {
+    testWidgets('renders all 4 text-only tabs + right Search icon and fires callbacks', (
       tester,
     ) async {
       int? selected;
+      var searchTapped = false;
       await tester.pumpWidget(
         _wrap(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const ConnectPillarDots(activeIndex: 0),
-              ConnectPillarSwitcherPill(
-                activeIndex: 0,
-                unreadChatsCount: 4,
-                onSelect: (i) => selected = i,
-              ),
-            ],
+          ConnectTopTabBar(
+            activeIndex: 0,
+            onSelect: (i) => selected = i,
+            onSearchTap: () => searchTapped = true,
           ),
         ),
       );
@@ -173,13 +170,44 @@ void main() {
       expect(find.text('Guilds'), findsOneWidget);
       expect(find.text('Events'), findsOneWidget);
       expect(find.text('Radar'), findsOneWidget);
-      expect(find.text('4'), findsOneWidget);
+      expect(find.byIcon(LucideIcons.search), findsOneWidget);
+      // Only the Search icon should be present (no icons on the 4 tabs).
+      expect(find.byType(Icon), findsOneWidget);
 
       await tester.tap(find.text('Radar'));
       expect(selected, ConnectPillar.radar.index);
 
       await tester.tap(find.text('Guilds'));
       expect(selected, ConnectPillar.guilds.index);
+
+      await tester.tap(find.byIcon(LucideIcons.search));
+      expect(searchTapped, isTrue);
+    });
+
+    testWidgets('handles narrow 320px width and 1.5x text scale without overflow', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: _wrap(
+            SizedBox(
+              width: 320,
+              child: ConnectTopTabBar(
+                activeIndex: 1,
+                onSelect: (_) {},
+                onSearchTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byIcon(LucideIcons.search), findsOneWidget);
     });
 
     test('ConnectPillar.resolveRouteTab maps route params accurately', () {
@@ -189,6 +217,71 @@ void main() {
       expect(ConnectPillar.resolveRouteTab('events'), 2);
       expect(ConnectPillar.resolveRouteTab('radar'), 3);
       expect(ConnectPillar.resolveRouteTab(null), 0);
+    });
+
+    test('ConnectActiveTabNotifier.step loops seamlessly across all 4 pillars', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(connectActiveTabProvider.notifier);
+      expect(container.read(connectActiveTabProvider), 0);
+
+      // Stepping backward from Chats (0) wraps to Radar (3).
+      notifier.step(-1);
+      expect(container.read(connectActiveTabProvider), 3);
+
+      // Stepping forward from Radar (3) wraps to Chats (0).
+      notifier.step(1);
+      expect(container.read(connectActiveTabProvider), 0);
+    });
+  });
+
+  group('ConnectStoriesSubRow', () {
+    testWidgets('shows syncing indicator when updating, hides on offline/connected', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: _wrap(
+            ConnectStoriesSubRow(
+              visible: true,
+              syncStatus: ConnectSyncStatus.updating,
+              onExpandStories: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Updating…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: _wrap(
+            ConnectStoriesSubRow(
+              visible: true,
+              syncStatus: ConnectSyncStatus.waitingForNetwork,
+              onExpandStories: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Updating…'), findsNothing);
+      expect(find.text('Syncing…'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: _wrap(
+            ConnectStoriesSubRow(
+              visible: false,
+              syncStatus: ConnectSyncStatus.updating,
+              onExpandStories: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Updating…'), findsNothing);
     });
   });
 }

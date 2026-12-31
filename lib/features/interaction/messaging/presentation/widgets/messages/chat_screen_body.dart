@@ -51,6 +51,7 @@ class ChatScreenBody extends ConsumerWidget {
   final VoidCallback onSendSilently;
   final VoidCallback onScheduleCurrentMessage;
   final VoidCallback onToggleEmojiPicker;
+  final VoidCallback? onDismissEmojiPicker;
   final ValueChanged<ChatMessage> onReply;
   final ValueChanged<int> onMessageCountChanged;
   final ValueChanged<bool> onUploadingChanged;
@@ -88,6 +89,7 @@ class ChatScreenBody extends ConsumerWidget {
     required this.onSendSilently,
     required this.onScheduleCurrentMessage,
     required this.onToggleEmojiPicker,
+    this.onDismissEmojiPicker,
     required this.onReply,
     required this.onMessageCountChanged,
     required this.onUploadingChanged,
@@ -449,7 +451,7 @@ class ChatScreenBody extends ConsumerWidget {
                     scrollController,
                     -KeyboardHeightTracker.compactHeight,
                   );
-                  onToggleEmojiPicker();
+                  (onDismissEmojiPicker ?? onToggleEmojiPicker)();
                 },
                 builder: (context, expandToFullView, gridPhysics) =>
                     AppEmojiPicker(

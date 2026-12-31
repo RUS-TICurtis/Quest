@@ -90,6 +90,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     _scrollController.addListener(_onScrollPagination);
     _textController.addListener(_onTextChangedForTyping);
+    _focusNode.addListener(_onComposerFocusChanged);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _resolveAndMarkRead();
@@ -228,6 +229,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     _scrollController.removeListener(_onScrollPagination);
     _textController.removeListener(_onTextChangedForTyping);
+    _focusNode.removeListener(_onComposerFocusChanged);
     _textController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
@@ -496,7 +498,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _draftHydrated = true;
     }
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_showEmojiPicker,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showEmojiPicker) {
+          _dismissEmojiPicker();
+        }
+      },
+      child: Scaffold(
       backgroundColor: colors.background,
       appBar: ChatScreenAppBar(
         thread: thread,
@@ -572,6 +581,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         onSendSilently: _sendSilently,
         onScheduleCurrentMessage: _scheduleCurrentMessage,
         onToggleEmojiPicker: _toggleEmojiPicker,
+        onDismissEmojiPicker: _dismissEmojiPicker,
         onReply: (message) {
           setState(() => _replyingMessage = message);
           _focusNode.requestFocus();
@@ -593,7 +603,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (mounted) setState(() => _isUploadingMedia = isUploading);
         },
       ),
+      ),
     );
+  }
+
+  void _onComposerFocusChanged() {
+    if (_focusNode.hasFocus && _showEmojiPicker && mounted) {
+      setState(() => _showEmojiPicker = false);
+    }
+  }
+
+  void _dismissEmojiPicker() {
+    if (!_showEmojiPicker || !mounted) return;
+    setState(() => _showEmojiPicker = false);
   }
 
   void _toggleEmojiPicker() {

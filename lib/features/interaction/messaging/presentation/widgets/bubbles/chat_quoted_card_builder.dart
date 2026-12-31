@@ -96,11 +96,21 @@ Widget? buildChatQuotedReferenceCard({
           onTapMessage();
           return;
         }
-        final route = msg.linkTargetRoute ??
-            (meta.quotedItemId != null
-                ? '/feed?experience=${meta.quotedItemId}'
-                : '/feed');
-        context.push(route);
+        String target = msg.linkTargetRoute?.trim() ?? '';
+        final expMatch = RegExp(
+          r'(?:qwst\.run|questrun-one\.vercel\.app)/experience/([a-zA-Z0-9_-]+)',
+        ).firstMatch(target);
+        if (expMatch != null) {
+          target = '/feed?experience=${expMatch.group(1)}';
+        } else if (target.isEmpty || target.startsWith('http')) {
+          target = meta.quotedItemId != null
+              ? '/feed?experience=${meta.quotedItemId}'
+              : '/feed';
+        }
+        final router = GoRouter.of(context);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          router.push(target);
+        });
       },
     );
   }

@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// The four pillars inside the Connect hub, accessible via the bottom-nav
-/// floating switcher pill or horizontal AppBar swipe gestures.
+/// The four pillars inside the Connect hub, accessible via `ConnectTopTabBar`.
 enum ConnectPillar {
   chats(title: 'Chats', icon: LucideIcons.messageCircle),
   guilds(title: 'Guilds', icon: LucideIcons.users),
@@ -52,7 +51,8 @@ class ConnectActiveTabNotifier extends Notifier<int> {
   }
 
   void step(int delta) {
-    final next = (state + delta).clamp(0, ConnectPillar.values.length - 1);
+    final len = ConnectPillar.values.length;
+    final next = (state + delta) % len;
     if (next != state) {
       state = next;
     }
@@ -60,24 +60,8 @@ class ConnectActiveTabNotifier extends Notifier<int> {
 }
 
 /// Active pillar index (`0=Chats`, `1=Guilds`, `2=Events`, `3=Radar`) shared
-/// between `MainShell` (bottom nav pill) and `ConnectScreen` (AppBar swipe).
+/// between `MainShell` and `ConnectScreen`.
 final connectActiveTabProvider =
     NotifierProvider<ConnectActiveTabNotifier, int>(
   ConnectActiveTabNotifier.new,
-);
-
-class ConnectSwitcherPillNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void open() => state = true;
-  void close() => state = false;
-  void toggle() => state = !state;
-}
-
-/// Controls visibility of the floating Connect pillar switcher pill above the
-/// Connect nav bar button.
-final connectSwitcherPillOpenProvider =
-    NotifierProvider<ConnectSwitcherPillNotifier, bool>(
-  ConnectSwitcherPillNotifier.new,
 );

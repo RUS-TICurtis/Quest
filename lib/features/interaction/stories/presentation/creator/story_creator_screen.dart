@@ -7,10 +7,13 @@ import 'package:quest/features/society/communities/data/communities_provider.dar
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/stories/data/stories_provider.dart';
+import 'package:quest/features/interaction/stories/data/story_draft_payload.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 
 class StoryCreatorScreen extends ConsumerStatefulWidget {
-  const StoryCreatorScreen({super.key});
+  final StoryDraftPayload? initialDraft;
+
+  const StoryCreatorScreen({super.key, this.initialDraft});
 
   @override
   ConsumerState<StoryCreatorScreen> createState() => _StoryCreatorScreenState();
@@ -32,6 +35,18 @@ class _StoryCreatorScreenState extends ConsumerState<StoryCreatorScreen> {
     [Color(0xFFE11D48), Color(0xFFF43F5E), Color(0xFFFB7185)],
     [Color(0xFF0284C7), Color(0xFF0EA5E9), Color(0xFF38BDF8)],
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = widget.initialDraft;
+    if (draft != null) {
+      _titleController.text = draft.initialTitle;
+      _contentController.text = draft.initialCaption;
+      _selectedGradientIndex =
+          draft.initialGradientIndex.clamp(0, _gradientPresets.length - 1);
+    }
+  }
 
   @override
   void dispose() {

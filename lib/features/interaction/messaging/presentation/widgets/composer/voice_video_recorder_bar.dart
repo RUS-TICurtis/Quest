@@ -260,7 +260,8 @@ class _VoiceVideoRecorderBarState extends State<VoiceVideoRecorderBar> {
 
   void _endHold() {
     if (_phase == RecordingPhase.holding) {
-      final tooShort = _elapsed.inMilliseconds < 450 && widget.enablePlatformRecorder;
+      final tooShort =
+          _elapsed.inMilliseconds < 200 && widget.enablePlatformRecorder;
       HapticFeedback.lightImpact();
       _finish(cancelled: tooShort);
     }

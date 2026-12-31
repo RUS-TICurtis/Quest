@@ -30,7 +30,7 @@ class MiniGamesScreen extends ConsumerWidget {
 
     final games = [
       (
-        title: 'Quests hub',
+        title: 'Quest HQ',
         subtitle: 'Challenge friends & track quests',
         icon: LucideIcons.target,
         accent: colors.questBlue,

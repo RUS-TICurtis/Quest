@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_header_bar.dart';
 
 class _Stroke {
   final Color color;
@@ -14,7 +15,16 @@ class _Stroke {
 
 /// Pure-Flutter Quick Draw / Pictionary sketch canvas mini-game.
 class QuickDrawScreen extends ConsumerStatefulWidget {
-  const QuickDrawScreen({super.key});
+  final String? onlineSessionId;
+  final String? peerName;
+  final bool isSpectator;
+
+  const QuickDrawScreen({
+    super.key,
+    this.onlineSessionId,
+    this.peerName,
+    this.isSpectator = false,
+  });
 
   @override
   ConsumerState<QuickDrawScreen> createState() => _QuickDrawScreenState();
@@ -77,6 +87,13 @@ class _QuickDrawScreenState extends ConsumerState<QuickDrawScreen> {
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
+              GameSessionHeaderBar(
+                sessionId: widget.onlineSessionId,
+                gameTitle: 'Quick Draw',
+                gameSlug: 'quick-draw',
+                peerName: widget.peerName,
+                isSpectator: widget.isSpectator,
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

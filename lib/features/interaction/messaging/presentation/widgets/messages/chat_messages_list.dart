@@ -80,8 +80,17 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification is ScrollUpdateNotification &&
         widget.thread.messages.isNotEmpty) {
-      final latest = widget.thread.messages.last.sentAt;
-      final label = _dateLabel(latest);
+      final msgs = widget.thread.messages;
+      final maxExtent = notification.metrics.maxScrollExtent;
+      final ratio = maxExtent > 0
+          ? (notification.metrics.pixels / maxExtent).clamp(0.0, 1.0)
+          : 0.0;
+      // ListView is reversed (pixels == 0 is newest message, maxExtent is oldest).
+      final approxIndex = ((1.0 - ratio) * (msgs.length - 1)).round().clamp(
+        0,
+        msgs.length - 1,
+      );
+      final label = _dateLabel(msgs[approxIndex].sentAt);
       final cur = _datePillNotifier.value;
       if (!cur.show || cur.label != label) {
         _datePillNotifier.value = (show: true, label: label);
@@ -89,7 +98,10 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
       _dateHideTimer?.cancel();
       _dateHideTimer = Timer(const Duration(milliseconds: 1200), () {
         if (mounted) {
-          _datePillNotifier.value = (show: false, label: _datePillNotifier.value.label);
+          _datePillNotifier.value = (
+            show: false,
+            label: _datePillNotifier.value.label,
+          );
         }
       });
     }
@@ -170,6 +182,7 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
             controller: scrollController,
             primary: false,
             reverse: true,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
             itemCount: messages.length + (isPeerTyping ? 1 : 0),
             itemBuilder: (context, index) {
@@ -238,6 +251,14 @@ class _ChatMessagesListState extends ConsumerState<ChatMessagesList> {
                         builder: (bubbleContext) => GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           onLongPress: () => onEnterSelection(message),
+                          onSecondaryTapUp: (_) => _handleTap(
+                            bubbleContext,
+                            message,
+                            isSelectionMode: false,
+                            onBubbleTap: onBubbleTap,
+                            onRetryMessage: onRetryMessage,
+                            onShowContextMenu: onShowContextMenu,
+                          ),
                           onDoubleTap: !isSelectionMode && onDoubleTapReact != null
                               ? () {
                                   HapticFeedback.lightImpact();

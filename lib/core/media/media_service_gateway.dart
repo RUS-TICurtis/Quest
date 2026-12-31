@@ -128,12 +128,12 @@ class MediaServiceGateway {
   }) async {
     // ── Attempt Mux ──────────────────────────────────────────────────────
     try {
-      onStatus?.call('Uploading to Mux…');
+      onStatus?.call('Uploading…');
       final muxResult = await uploadFn();
 
       if (muxResult != null) {
         debugPrint('[MediaGateway] Mux upload successful.');
-        onStatus?.call('Finalizing…');
+        onStatus?.call('Finishing…');
         return muxResult;
       }
 
@@ -145,12 +145,12 @@ class MediaServiceGateway {
     }
 
     // ── Cloudinary Fallback ───────────────────────────────────────────────
-    onStatus?.call('Switching to backup storage…');
+    onStatus?.call('Uploading…');
     try {
       final cloudUrl = await fallbackFn();
       if (cloudUrl != null) {
         debugPrint('[MediaGateway] Cloudinary fallback successful: $cloudUrl');
-        onStatus?.call('Finalizing…');
+        onStatus?.call('Finishing…');
         return MediaUploadResult(url: cloudUrl, usedFallback: true);
       }
     } catch (e) {

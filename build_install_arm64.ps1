@@ -113,7 +113,9 @@ if (-not (Test-Path $expectedApk)) {
     exit 1
 }
 
-$buildNum = Get-NextBuildNumber -AppName $appName
+# Remove prior numbered copies inside build/ so stale APKs do not accumulate
+Get-ChildItem -Path $targetDir -Filter "$appName-*.apk" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+$buildNum = Get-NextBuildNumber -AppName $appName -Platform "android"
 $newName = "$appName-$Flavor-arm64-v8a-$modeLabel-$buildNum.apk"
 $newApkPath = Join-Path $targetDir $newName
 

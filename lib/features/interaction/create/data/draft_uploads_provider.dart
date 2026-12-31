@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Backs both Profile → Uploads and Manage Videos.
 class DraftUploadsNotifier extends Notifier<List<DraftUploadItem>> {
   static const String _storageKey = 'quest_draft_uploads_v1';
+  final Set<String> _activePublishIds = {};
 
   @override
   List<DraftUploadItem> build() {
@@ -28,12 +29,26 @@ class DraftUploadsNotifier extends Notifier<List<DraftUploadItem>> {
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! List) return;
+      var recoveredAny = false;
       final items = decoded
           .whereType<Map>()
-          .map((m) => DraftUploadItem.fromJson(Map<String, dynamic>.from(m)))
+          .map((m) {
+            final item = DraftUploadItem.fromJson(Map<String, dynamic>.from(m));
+            if (item.status == DraftUploadStatus.pending) {
+              recoveredAny = true;
+              return item.copyWith(
+                status: DraftUploadStatus.failed,
+                errorMessage: 'Upload interrupted. Tap to retry.',
+              );
+            }
+            return item;
+          })
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       state = items;
+      if (recoveredAny) {
+        await _persist(items);
+      }
     } catch (e) {
       debugPrint('[DraftUploadsNotifier] Hydrate error: $e');
     }
@@ -84,10 +99,12 @@ class DraftUploadsNotifier extends Notifier<List<DraftUploadItem>> {
   /// Attempts to upload and publish a single draft/pending item.
   /// Returns `true` when published and removed from the draft queue.
   Future<bool> publishDraft(String id) async {
+    if (_activePublishIds.contains(id)) return false;
     final idx = state.indexWhere((e) => e.id == id);
     if (idx == -1) return false;
     final item = state[idx];
 
+    _activePublishIds.add(id);
     await updateStatus(id, DraftUploadStatus.pending);
 
     String? finalMedia;
@@ -186,6 +203,8 @@ class DraftUploadsNotifier extends Notifier<List<DraftUploadItem>> {
         errorMessage: 'Waiting for connection. Tap to retry.',
       );
       return false;
+    } finally {
+      _activePublishIds.remove(id);
     }
   }
 
