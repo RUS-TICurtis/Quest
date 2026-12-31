@@ -21,7 +21,8 @@ Quest/
 │   ├── app.dart                                    # QuestApp root widget & theme configuration
 │   ├── core/
 │   │   ├── audio/
-│   │   │   └── stage_audio_service.dart            # LiveKit SFU Stage audio service (live broadcasting + volume indication)
+│   │   │   ├── livekit_room_options.dart           # Shared LiveKit RoomOptions factory (AEC/NS/AGC/DTX)
+│   │   │   └── stage_audio_service.dart            # LiveKit SFU Stage/Group/Community Voice engine + CallHardwareService
 │   │   ├── env/
 │   │   │   └── env.dart                            # Secure client env loader & forbidden-secret sanitizer
 │   │   ├── network/
@@ -238,10 +239,25 @@ Quest/
 │       │   │       └── notifications_screen.dart       # Filterable activity & system alerts inbox
 │       │   └── stage/
 │       │       ├── data/
-│       │       │   ├── stage_provider.dart             # Live room, speaker roster, mic toggle & reactions
-│       │       │   └── stage_repository.dart           # Stage room repository
+│       │       │   ├── stage_models.dart               # StageRoomKind, StageRole, StageState, ActiveRoomSummary
+│       │       │   ├── stage_provider.dart             # Presence, heartbeat, 60s host grace, moderation & 1:1 arbitration
+│       │       │   └── stage_repository.dart           # stage_rooms + stage_participants + RPCs + Presence
 │       │       └── presentation/
-│       │           └── stage_screen.dart               # Audio room with sinusoidal equalizer & physics emojis
+│       │           ├── stage_screen.dart               # Atmospheric Ambient Glow + Satin Glass Stage UI + shortcuts
+│       │           └── widgets/
+│       │               ├── active_room_mini_bar.dart   # Persistent minimized pill for Stages & Group Calls
+│       │               ├── active_stages_carousel.dart # communityId UUID-filtered discovery carousel
+│       │               ├── stage_audience_tile.dart    # Compact listener tile with raised-hand indicator
+│       │               ├── stage_control_dock.dart     # Satin Glass dock reusing audio route / device pickers
+│       │               ├── stage_moderation_sheet.dart # Host/Mod participant action sheet
+│       │               ├── stage_raised_hands_sheet.dart # Host/Mod raised-hand queue
+│       │               ├── stage_speaker_tile.dart     # Speaker tile reusing CallAvatarPulse
+│       │               └── start_stage_sheet.dart      # Member-gated stage launcher (with communityId)
+│       │   └── calls/group/
+│       │       ├── group_call_grid.dart                # Adaptive 1–32 participant grid + active-speaker filmstrip
+│       │       ├── group_call_live_banner.dart         # Telegram-style group chat live banner
+│       │       ├── group_call_provider.dart            # Drop-in Group Call controller & mini-bar provider
+│       │       └── group_call_screen.dart              # Group Voice/Video Call UI + screen share + shortcuts
 │       ├── society/
 │       │   ├── communities/
 │       │   │   ├── data/
@@ -253,6 +269,7 @@ Quest/
 │       │   │       ├── communities_screen.dart         # Explore guilds, categories, and active hubs
 │       │   │       ├── community_detail_screen.dart    # Channels, announcements, and member rosters
 │       │   │       └── widgets/
+│       │   │           └── community_voice_channels_section.dart # Discord-style persistent community voice channels
 │       │   │           └── community_post_card.dart    # Feed card for community post discussions
 │       │   ├── events/
 │       │   │   ├── data/

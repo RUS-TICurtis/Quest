@@ -150,6 +150,8 @@ class StageNotifier extends AsyncNotifier<StageState> {
       unawaited(_repository.touchStageHeartbeat(stageId));
     });
 
+    final activeStageNotifier = ref.read(activeStageIdProvider.notifier);
+
     ref.onDispose(() {
       _heartbeatTimer?.cancel();
       _hostReconnectTimer?.cancel();
@@ -162,13 +164,15 @@ class StageNotifier extends AsyncNotifier<StageState> {
       if (!_hasLeft) {
         unawaited(_audioService.leaveStage());
       }
-      if (ref.read(activeStageIdProvider) == stageId) {
-        Future.microtask(() {
-          if (ref.read(activeStageIdProvider) == stageId) {
-            ref.read(activeStageIdProvider.notifier).setActive(null);
-          }
-        });
-      }
+      try {
+        if (ref.read(activeStageIdProvider) == stageId) {
+          Future.microtask(() {
+            try {
+              activeStageNotifier.setActive(null);
+            } catch (_) {}
+          });
+        }
+      } catch (_) {}
     });
 
     return initial;

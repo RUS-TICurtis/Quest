@@ -210,7 +210,6 @@ class CommunityDetailScreen extends ConsumerWidget {
                     communityId: community.id,
                     communityName: community.name,
                     isJoined: isJoined,
-                    canManage: isJoined,
                   ),
 
                   SizedBox(height: 8),

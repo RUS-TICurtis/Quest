@@ -189,25 +189,21 @@ The Global Search architecture (`GlobalSearchScreen` / `UserSearchScreen` at `/e
 - **Pre-Search Trending**: Populates dynamic "Trending on Quest" items before query execution so the screen is never empty.
 - **Unified Videos Schema**: Centralized `videos` table in Supabase supporting multiple archetypes (`feed`, `story`, `chat`, `community`, `event`, `vlog`) with `trust_score` and hourly `pg_cron` 24h story cleanup.
 
-## Stage Audio Rooms & Live Firesides Architecture
+## Stage Audio Rooms, Group Calls & Community Voice Channels
 
-The Stage audio architecture (`lib/features/interaction/stage/`) delivers live group audio fellowship and fireside discussions:
+The real-time multi-participant room architecture (`lib/features/interaction/stage/`, `lib/features/interaction/calls/group/`, `lib/features/society/communities/`) runs on **LiveKit SFU** with shared `buildQuestLiveKitRoomOptions()` (AEC/NS/AGC + DTX):
 - **Streaming Gateway (`StageAudioService` in `lib/core/audio/stage_audio_service.dart`)**:
-  - Abstract contract and production implementation (`QuestStageAudioService`) managing RTC session tokens, microphone hardware mute/unmute, and speaker/audience audio role transitions.
-  - **Auto-Reconnection State Machine**: Emits `AudioConnectionState` (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`) with exponential backoff on dropped connections.
-  - **Audio Activity Streams**: Emits `speakerVolumeLevelsStream` to drive live sinusoidal physics waves and visual avatar speaking pulses.
+  - `QuestStageAudioService` manages LiveKit connections, `CallHardwareService` / `QuestCallForegroundService` lifecycle, `room` exposure for desktop device pickers, exponential-backoff reconnects (`_intentionalLeave` race guard), `speakerVolumeLevelsStream`, and `activeSpeakerIdsStream`.
 - **Serverless Token Authority (`stage-token` Edge Function)**:
-  - Deployed in `supabase/functions/stage-token/index.ts`.
-  - Authenticates Supabase JWT, validates room role, and generates cryptographically signed HMAC room tokens with 24h expiration.
-- **Stage State & Realtime Signaling (`StageNotifier` & `stageProvider`)**:
-  - Listens to Supabase Realtime broadcast channels (`stage_<id>`) for:
-    - Floating reaction emojis (`stage_reaction`).
-    - Hand raise toggles (`stage_hand_raise`).
-    - Speaker invitations & promotions (`stage_speaker_promotion`).
-  - Automatically joins RTC channel on mount and cleans up channels/subscriptions on `ref.onDispose`.
-- **Discovery & Room Creation**:
-  - **`ActiveStagesCarousel`**: Dynamic carousel surfaced in `CommunitiesScreen` and `CommunityDetailScreen` showcasing live rooms, speaker stacks, attendee counts, and 1-tap "Tune In".
-  - **`StartStageSheet`**: Member-gated bottom sheet enabling community members to spin up live stages with custom titles, discussion prompts, and community tags.
-  - **Top Reconnecting Indicator**: Displays an amber `RECONNECTING` badge if network drops during a live session.
+  - Deployed in `supabase/functions/stage-token/index.ts`. Validates `LIVEKIT_URL`, enforces community/chat membership and `kicked_at` checks, derives `canPublish` strictly from DB `stage_participants` role / room kind, and issues **1h TTL** tokens for Stages/Groups (2h for 1:1 calls).
+- **Stage State, Moderation & Realtime (`StageNotifier` & `StageRepository`)**:
+  - Uses `stage_rooms` + `stage_participants` with Supabase Presence (`stage_room:<id>`), `postgres_changes`, 30s heartbeats (`touch_stage_heartbeat`), 60s host-reconnect grace handover (`leave_or_handover_stage`), server-enforced moderation RPCs (`promote`, `make_co_host`, `demote`, `mute`, `kick`), and automatic leave arbitration when a 1:1 call becomes active.
+- **Modular UI & Persistent Mini-Bar**:
+  - `StageScreen` (Atmospheric Ambient Glow, `LayoutBuilder` responsive grids, focus-safe `M`/`Space`/`Esc` shortcuts), `StageSpeakerTile`, `StageAudienceTile`, `StageRaisedHandsSheet`, `StageModerationSheet`, `StageControlDock`, and global `ActiveRoomMiniBar` (shared across minimized Stages and Group Calls).
+  - **`ActiveStagesCarousel`**: Filters by real `communityId` UUID and passes `communityId` into `StartStageSheet`.
+- **Group Calls & Persistent Community Voice Channels**:
+  - `/group-call/:id` (`GroupCallNotifier`, `GroupCallScreen`, `GroupCallGrid`, `GroupCallLiveBanner`) provides Telegram-style drop-in voice/video calls with desktop screen share, `M`/`Esc` shortcuts, and `ActiveRoomMiniBar` minimize support.
+  - `CommunityVoiceChannelsSection` in `CommunityDetailScreen` lists member-gated persistent `community_voice` rooms and gates `+ New Voice Channel` to `owner` / `admin` / `moderator` roles via `canManageCommunityVoiceProvider`.
+
 
 

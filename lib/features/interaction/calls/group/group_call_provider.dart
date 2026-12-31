@@ -193,12 +193,27 @@ class GroupCallNotifier extends AsyncNotifier<GroupCallState> {
       if (sid != null) unawaited(_repository.touchStageHeartbeat(sid));
     });
 
+    final activeGroupNotifier =
+        ref.read(activeGroupCallRoomIdProvider.notifier);
+    if (uid.isNotEmpty) {
+      Future.microtask(() => activeGroupNotifier.setActive(chatRoomId));
+    }
+
     ref.onDispose(() {
       _heartbeatTimer?.cancel();
       _speakerSub?.cancel();
       final sid = _stageId;
       if (sid != null) _repository.unsubscribeFromStage(sid, channel);
       if (!_hasLeft) unawaited(_audioService.leaveStage());
+      try {
+        if (ref.read(activeGroupCallRoomIdProvider) == chatRoomId) {
+          Future.microtask(() {
+            try {
+              activeGroupNotifier.setActive(null);
+            } catch (_) {}
+          });
+        }
+      } catch (_) {}
     });
 
     final initialParticipants = _mapParticipants(room.speakers, uid);
@@ -310,11 +325,46 @@ class GroupCallNotifier extends AsyncNotifier<GroupCallState> {
     if (sid != null) {
       await _repository.leaveOrHandoverStage(sid);
     }
+    try {
+      if (ref.read(activeGroupCallRoomIdProvider) == chatRoomId) {
+        ref.read(activeGroupCallRoomIdProvider.notifier).setActive(null);
+      }
+    } catch (_) {}
     ref.invalidate(activeGroupCallForChatProvider(chatRoomId));
   }
 }
+
+class ActiveGroupCallRoomIdNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setActive(String? chatRoomId) => state = chatRoomId;
+}
+
+final activeGroupCallRoomIdProvider =
+    NotifierProvider<ActiveGroupCallRoomIdNotifier, String?>(
+  ActiveGroupCallRoomIdNotifier.new,
+);
 
 final groupCallProvider =
     AsyncNotifierProvider.family<GroupCallNotifier, GroupCallState, String>(
   (chatRoomId) => GroupCallNotifier(chatRoomId),
 );
+
+/// Watches the active minimized group call summary for [ActiveRoomMiniBar].
+final activeGroupCallMiniBarProvider = Provider<ActiveRoomSummary?>((ref) {
+  final chatRoomId = ref.watch(activeGroupCallRoomIdProvider);
+  if (chatRoomId == null) return null;
+  final call = ref.watch(groupCallProvider(chatRoomId)).value;
+  if (call == null || !call.isConnected || !call.isMinimized) return null;
+  return ActiveRoomSummary(
+    roomId: chatRoomId,
+    title: call.title,
+    kind: StageRoomKind.groupCall,
+    participantCount: call.participants.length,
+    hasActiveSpeaker: call.hasActiveSpeaker,
+    canSpeak: true,
+    isMuted: call.isMicMuted,
+    route: '/group-call/$chatRoomId',
+  );
+});

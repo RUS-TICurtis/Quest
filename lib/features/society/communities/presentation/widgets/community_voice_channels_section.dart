@@ -9,6 +9,27 @@ import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/interaction/stage/data/stage_models.dart';
 import 'package:quest/features/interaction/stage/data/stage_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Checks whether the signed-in user is an `owner`, `admin`, or `moderator`
+/// of [communityId] in `public.community_members`.
+final canManageCommunityVoiceProvider =
+    FutureProvider.family<bool, String>((ref, communityId) async {
+  final userId = ref.watch(authProvider).user?.id;
+  if (userId == null || userId.isEmpty) return false;
+  try {
+    final row = await Supabase.instance.client
+        .from('community_members')
+        .select('role')
+        .eq('community_id', communityId)
+        .eq('user_id', userId)
+        .maybeSingle();
+    final role = row?['role']?.toString();
+    return role == 'owner' || role == 'admin' || role == 'moderator';
+  } catch (_) {
+    return false;
+  }
+});
 
 /// Anti-card edge-to-edge Discord/Slack-style persistent Voice Channels list
 /// scoped to a Community (`stage_rooms` where `kind = 'community_voice'`).
@@ -16,14 +37,14 @@ class CommunityVoiceChannelsSection extends ConsumerWidget {
   final String communityId;
   final String communityName;
   final bool isJoined;
-  final bool canManage;
+  final bool? canManageOverride;
 
   const CommunityVoiceChannelsSection({
     super.key,
     required this.communityId,
     required this.communityName,
     required this.isJoined,
-    this.canManage = false,
+    this.canManageOverride,
   });
 
   static const IconData _volumeIcon = LucideIcons.volume2;
@@ -86,6 +107,9 @@ class CommunityVoiceChannelsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
+    final canManage = canManageOverride ??
+        (ref.watch(canManageCommunityVoiceProvider(communityId)).value ??
+            false);
     final asyncChannels =
         ref.watch(communityVoiceChannelsProvider(communityId));
 

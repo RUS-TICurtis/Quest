@@ -87,12 +87,44 @@ class _GroupCallScreenState extends ConsumerState<GroupCallScreen> {
     );
   }
 
+  final FocusNode _shortcutFocus = FocusNode(debugLabel: 'group_call_shortcuts');
+
+  @override
+  void dispose() {
+    _shortcutFocus.dispose();
+    super.dispose();
+  }
+
+  bool _isTextInputFocused() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    return ctx != null && ctx.widget is EditableText;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || _isTextInputFocused()) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyM) {
+      ref.read(groupCallProvider(widget.chatRoomId).notifier).toggleMic();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _minimize();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final asyncCall = ref.watch(groupCallProvider(widget.chatRoomId));
     final audioService = ref.watch(stageAudioServiceProvider);
 
-    return Scaffold(
+    return Focus(
+      focusNode: _shortcutFocus,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
       backgroundColor: const Color(0xFF070B16),
       body: asyncCall.when(
         loading: () => const Center(
@@ -272,6 +304,7 @@ class _GroupCallScreenState extends ConsumerState<GroupCallScreen> {
             ),
           );
         },
+      ),
       ),
     );
   }

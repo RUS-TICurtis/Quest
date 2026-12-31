@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/router/app_router.dart';
 import 'package:quest/core/theme/app_colors.dart';
+import 'package:quest/features/interaction/calls/group/group_call_provider.dart';
 import 'package:quest/features/interaction/stage/data/stage_provider.dart';
 
 /// Persistent Warm Satin Glass floating pill mounted globally in QuestApp
@@ -21,15 +22,17 @@ class ActiveRoomMiniBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final summary = ref.watch(activeStageMiniBarProvider);
+    final summary = ref.watch(activeStageMiniBarProvider) ??
+        ref.watch(activeGroupCallMiniBarProvider);
     if (summary == null) return const SizedBox.shrink();
 
     final router = ref.watch(appRouterProvider);
     final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
     if (currentLoc == summary.route) return const SizedBox.shrink();
 
+    final isGroupCall = summary.kind == StageRoomKind.groupCall;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final icon = summary.kind == StageRoomKind.groupCall ? _usersIcon : _radioIcon;
+    final icon = isGroupCall ? _usersIcon : _radioIcon;
     final label = switch (summary.kind) {
       StageRoomKind.groupCall => 'Group Call',
       StageRoomKind.communityVoice => 'Voice Channel',
@@ -49,9 +52,15 @@ class ActiveRoomMiniBar extends ConsumerWidget {
               child: InkWell(
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  ref
-                      .read(stageProvider(summary.roomId).notifier)
-                      .setMinimized(false);
+                  if (isGroupCall) {
+                    ref
+                        .read(groupCallProvider(summary.roomId).notifier)
+                        .setMinimized(false);
+                  } else {
+                    ref
+                        .read(stageProvider(summary.roomId).notifier)
+                        .setMinimized(false);
+                  }
                   router.push(summary.route);
                 },
                 borderRadius: BorderRadius.circular(20),
@@ -122,9 +131,17 @@ class ActiveRoomMiniBar extends ConsumerWidget {
                         IconButton(
                           onPressed: () {
                             HapticFeedback.lightImpact();
-                            ref
-                                .read(stageProvider(summary.roomId).notifier)
-                                .toggleMic();
+                            if (isGroupCall) {
+                              ref
+                                  .read(
+                                    groupCallProvider(summary.roomId).notifier,
+                                  )
+                                  .toggleMic();
+                            } else {
+                              ref
+                                  .read(stageProvider(summary.roomId).notifier)
+                                  .toggleMic();
+                            }
                           },
                           tooltip: summary.isMuted ? 'Unmute' : 'Mute',
                           constraints: const BoxConstraints(
@@ -142,9 +159,17 @@ class ActiveRoomMiniBar extends ConsumerWidget {
                       IconButton(
                         onPressed: () {
                           HapticFeedback.mediumImpact();
-                          ref
-                              .read(stageProvider(summary.roomId).notifier)
-                              .leaveStage();
+                          if (isGroupCall) {
+                            ref
+                                .read(
+                                  groupCallProvider(summary.roomId).notifier,
+                                )
+                                .leaveCall();
+                          } else {
+                            ref
+                                .read(stageProvider(summary.roomId).notifier)
+                                .leaveStage();
+                          }
                         },
                         tooltip: 'Leave',
                         constraints: const BoxConstraints(
