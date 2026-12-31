@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/satin_modal_dialog.dart';
 
 class CallTypeSheet extends StatelessWidget {
   final String peerName;
@@ -14,18 +15,33 @@ class CallTypeSheet extends StatelessWidget {
     required this.onSelect,
   });
 
+  static Future<void> show(
+    BuildContext context, {
+    required String peerName,
+    required ValueChanged<CallType> onSelect,
+  }) {
+    return showSatinModalDialog<void>(
+      context: context,
+      maxWidth: 340,
+      barrierLabel: 'Dismiss call options',
+      builder: (_) => CallTypeSheet(
+        peerName: peerName,
+        onSelect: onSelect,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Call $peerName',
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Call $peerName',
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 17,
@@ -73,8 +89,7 @@ class CallTypeSheet extends StatelessWidget {
                 onSelect(CallType.video);
               },
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

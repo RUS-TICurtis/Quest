@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/core/widgets/app_avatar.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/satin_modal_dialog.dart';
 
 enum DeleteChatActionType {
   cancel,
@@ -46,9 +47,10 @@ class DeleteChatDialog extends StatefulWidget {
     String? currentUserAvatarUrl,
   }) async {
     if (threads.isEmpty) return DeleteChatDecision.cancelled;
-    HapticFeedback.selectionClick();
-    final res = await showDialog<DeleteChatDecision>(
+    final res = await showSatinModalDialog<DeleteChatDecision>(
       context: context,
+      maxWidth: 360,
+      barrierLabel: 'Dismiss delete confirmation',
       builder: (_) => DeleteChatDialog(
         threads: threads,
         currentUserAvatarUrl: currentUserAvatarUrl,

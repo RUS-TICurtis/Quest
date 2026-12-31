@@ -10,7 +10,10 @@ class ChatListSelectionBar extends StatelessWidget {
   final bool allPinned;
   final bool allMuted;
   final bool anyUnread;
+  final bool canArchive;
+  final bool isArchivedContext;
   final VoidCallback onClearSelection;
+  final VoidCallback? onSelectAll;
   final VoidCallback onBatchPin;
   final VoidCallback onBatchMute;
   final VoidCallback onBatchToggleRead;
@@ -23,7 +26,10 @@ class ChatListSelectionBar extends StatelessWidget {
     required this.allPinned,
     required this.allMuted,
     required this.anyUnread,
+    this.canArchive = true,
+    this.isArchivedContext = false,
     required this.onClearSelection,
+    this.onSelectAll,
     required this.onBatchPin,
     required this.onBatchMute,
     required this.onBatchToggleRead,
@@ -36,7 +42,7 @@ class ChatListSelectionBar extends StatelessWidget {
     final colors = context.colors;
 
     return Container(
-      height: 50,
+      height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -54,7 +60,7 @@ class ChatListSelectionBar extends StatelessWidget {
               onClearSelection();
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           Text(
             '$selectedCount',
             style: TextStyle(
@@ -65,6 +71,19 @@ class ChatListSelectionBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          if (onSelectAll != null)
+            IconButton(
+              tooltip: 'Select all',
+              icon: Icon(
+                LucideIcons.checkCheck,
+                color: colors.textPrimary,
+                size: 19,
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                onSelectAll!();
+              },
+            ),
           IconButton(
             tooltip: allPinned ? 'Unpin' : 'Pin',
             icon: Icon(
@@ -101,18 +120,21 @@ class ChatListSelectionBar extends StatelessWidget {
               onBatchToggleRead();
             },
           ),
-          IconButton(
-            tooltip: 'Archive',
-            icon: Icon(
-              LucideIcons.archive,
-              color: colors.textPrimary,
-              size: 19,
+          if (canArchive)
+            IconButton(
+              tooltip: isArchivedContext ? 'Unarchive' : 'Archive',
+              icon: Icon(
+                isArchivedContext
+                    ? LucideIcons.archiveRestore
+                    : LucideIcons.archive,
+                color: colors.textPrimary,
+                size: 19,
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                onBatchArchive();
+              },
             ),
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              onBatchArchive();
-            },
-          ),
           IconButton(
             tooltip: 'Delete',
             icon: Icon(

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/satin_modal_dialog.dart';
 
 /// Post-call quality rating modal (1–5 stars + Telegram-style problem tags).
 class CallRatingSheet extends ConsumerStatefulWidget {
@@ -16,15 +17,12 @@ class CallRatingSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     required bool isVideoCall,
   }) {
-    return showModalBottomSheet<void>(
+    return showSatinModalDialog<void>(
       context: context,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: true,
-      backgroundColor: context.colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      barrierDismissible: true,
+      barrierLabel: 'Call rating',
+      maxWidth: 380,
+      playHaptic: false,
       builder: (_) => CallRatingSheet(isVideoCall: isVideoCall),
     );
   }
@@ -98,17 +96,7 @@ class _CallRatingSheetState extends ConsumerState<CallRatingSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: colors.textMuted.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 6),
               Text(
                 'Rate Call Quality',
                 textAlign: TextAlign.center,

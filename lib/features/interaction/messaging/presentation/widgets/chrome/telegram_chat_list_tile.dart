@@ -26,8 +26,8 @@ class TelegramChatListTile extends StatelessWidget {
   final VoidCallback? onAvatarStoryTap;
   final VoidCallback? onAvatarLongPress;
   final VoidCallback onLongPress;
-  final VoidCallback? onSwipeRightTogglePin;
-  final VoidCallback? onSwipeLeftToggleMute;
+  final VoidCallback? onSwipeRightSmartAction;
+  final VoidCallback? onSwipeLeftArchive;
 
   const TelegramChatListTile({
     super.key,
@@ -41,8 +41,8 @@ class TelegramChatListTile extends StatelessWidget {
     this.onAvatarStoryTap,
     this.onAvatarLongPress,
     required this.onLongPress,
-    this.onSwipeRightTogglePin,
-    this.onSwipeLeftToggleMute,
+    this.onSwipeRightSmartAction,
+    this.onSwipeLeftArchive,
   });
 
   @override
@@ -94,39 +94,59 @@ class TelegramChatListTile extends StatelessWidget {
       ),
     );
 
-    if (onSwipeLeftToggleMute == null && onSwipeRightTogglePin == null) {
+    final canSwipeRight = onSwipeRightSmartAction != null;
+    final canSwipeLeft = onSwipeLeftArchive != null;
+    if (!canSwipeRight && !canSwipeLeft) {
       return tile;
     }
 
+    final direction = (canSwipeRight && canSwipeLeft)
+        ? DismissDirection.horizontal
+        : (canSwipeRight
+            ? DismissDirection.startToEnd
+            : DismissDirection.endToStart);
+    final isUnread = thread.unreadCount > 0;
+    final rightIcon = isUnread
+        ? LucideIcons.mailCheck
+        : (thread.isPinned ? LucideIcons.pinOff : LucideIcons.pin);
+    final leftIcon = thread.isArchived
+        ? LucideIcons.archiveRestore
+        : LucideIcons.archive;
+
     return Dismissible(
       key: ValueKey('swipe_${thread.id}'),
-      direction: DismissDirection.horizontal,
-      confirmDismiss: (direction) async {
-        HapticFeedback.selectionClick();
-        if (direction == DismissDirection.startToEnd) {
-          onSwipeRightTogglePin?.call();
-        } else if (direction == DismissDirection.endToStart) {
-          onSwipeLeftToggleMute?.call();
+      direction: direction,
+      dismissThresholds: const {
+        DismissDirection.startToEnd: 0.25,
+        DismissDirection.endToStart: 0.25,
+      },
+      confirmDismiss: (dir) async {
+        HapticFeedback.lightImpact();
+        if (dir == DismissDirection.startToEnd) {
+          onSwipeRightSmartAction?.call();
+        } else if (dir == DismissDirection.endToStart) {
+          onSwipeLeftArchive?.call();
         }
-        return false; // Non-destructive quick toggle
+        return false; // Non-destructive quick action (archive updates list state)
       },
       background: Container(
-        color: colors.questBlue.withValues(alpha: 0.18),
+        color: (isUnread ? colors.emerald : colors.questBlue)
+            .withValues(alpha: 0.18),
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.only(left: 20),
         child: Icon(
-          thread.isPinned ? LucideIcons.pinOff : LucideIcons.pin,
-          color: colors.questBlue,
+          rightIcon,
+          color: isUnread ? colors.emerald : colors.questBlue,
           size: 20,
         ),
       ),
       secondaryBackground: Container(
-        color: colors.textMuted.withValues(alpha: 0.2),
+        color: colors.questBlue.withValues(alpha: 0.16),
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         child: Icon(
-          thread.isMuted ? LucideIcons.bell : LucideIcons.bellOff,
-          color: colors.textSecondary,
+          leftIcon,
+          color: colors.questBlue,
           size: 20,
         ),
       ),
@@ -425,64 +445,5 @@ class TelegramChatListTile extends StatelessWidget {
       default:
         return Icon(LucideIcons.check, size: 14, color: colors.textMuted);
     }
-  }
-}
-
-class _TypingMicroDots extends StatefulWidget {
-  final Color color;
-
-  const _TypingMicroDots({required this.color});
-
-  @override
-  State<_TypingMicroDots> createState() => _TypingMicroDotsState();
-}
-
-class _TypingMicroDotsState extends State<_TypingMicroDots>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, _) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(3, (i) {
-            final t = ((_ctrl.value * 3) - i).clamp(0.0, 1.0);
-            final scale = 0.65 + (0.45 * (1.0 - (t - 0.5).abs() * 2).clamp(0.0, 1.0));
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: Transform.scale(
-                scale: scale,
-                child: Container(
-                  width: 4.5,
-                  height: 4.5,
-                  decoration: BoxDecoration(
-                    color: widget.color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            );
-          }),
-        );
-      },
-    );
   }
 }

@@ -2,17 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/storage/local_storage_service.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/domain/chat_deletion_pipeline.dart';
+import 'package:quest/features/interaction/messaging/presentation/actions/chat_list_gesture_actions.dart';
 import 'package:quest/features/interaction/messaging/presentation/screens/chat_screen.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/archived_chats_banner.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_folder_tab_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_list_selection_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_peek_preview_modal.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/messages_inline_search_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/messages_list_overlays.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/telegram_chat_list_tile.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/undo_countdown_snackbar.dart';
@@ -112,8 +114,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     super.dispose();
   }
 
-  void _toggleMultiSelect(String threadId) {
-    HapticFeedback.selectionClick();
+  void _toggleMultiSelect(String threadId, {bool playHaptic = true}) {
+    if (playHaptic) {
+      HapticFeedback.selectionClick();
+    }
     setState(() {
       if (!_multiSelectedIds.remove(threadId)) {
         _multiSelectedIds.add(threadId);
@@ -151,6 +155,20 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     switch (action) {
       case ChatPeekAction.openChat:
         _openThread(thread);
+      case ChatPeekAction.voiceCall:
+        await ChatListGestureActions.startDirectCall(
+          context,
+          ref,
+          thread,
+          CallType.audio,
+        );
+      case ChatPeekAction.videoCall:
+        await ChatListGestureActions.startDirectCall(
+          context,
+          ref,
+          thread,
+          CallType.video,
+        );
       case ChatPeekAction.toggleRead:
         if (thread.unreadCount > 0) {
           await notifier.markThreadRead(thread.id);
@@ -160,9 +178,17 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
       case ChatPeekAction.togglePin:
         await notifier.togglePinThread(thread.id);
       case ChatPeekAction.toggleMute:
-        await notifier.toggleMuteThread(thread.id);
+        await ChatListGestureActions.promptAndApplyMute(
+          context,
+          ref,
+          [thread],
+        );
       case ChatPeekAction.toggleArchive:
-        await notifier.toggleArchiveThread(thread.id);
+        await ChatListGestureActions.handleArchiveWithUndo(
+          context,
+          ref,
+          thread,
+        );
       case ChatPeekAction.deleteChat:
         await _promptAndScheduleDelete([thread], currentUserAvatarUrl);
     }
@@ -289,7 +315,25 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   allMuted: selectedThreads.isNotEmpty &&
                       selectedThreads.every((t) => t.isMuted),
                   anyUnread: selectedThreads.any((t) => t.unreadCount > 0),
+                  canArchive: selectedThreads.any(
+                    (t) => !ChatListGestureActions.isSystemRoom(t),
+                  ),
                   onClearSelection: _clearMultiSelect,
+                  onSelectAll: () {
+                    final folder =
+                        ChatFolder.values[_folderTabController.index];
+                    final folderIds = visibleThreads
+                        .where((t) => folder.matches(t))
+                        .map((t) => t.id)
+                        .toList();
+                    setState(() {
+                      if (folderIds.every(_multiSelectedIds.contains)) {
+                        _multiSelectedIds.removeAll(folderIds);
+                      } else {
+                        _multiSelectedIds.addAll(folderIds);
+                      }
+                    });
+                  },
                   onBatchPin: () async {
                     final allPin = selectedThreads.every((t) => t.isPinned);
                     final notifier = ref.read(chatProvider.notifier);
@@ -301,13 +345,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                     _clearMultiSelect();
                   },
                   onBatchMute: () async {
-                    final allMute = selectedThreads.every((t) => t.isMuted);
-                    final notifier = ref.read(chatProvider.notifier);
-                    for (final t in selectedThreads) {
-                      if (t.isMuted == allMute) {
-                        await notifier.toggleMuteThread(t.id);
-                      }
-                    }
+                    await ChatListGestureActions.promptAndApplyMute(
+                      context,
+                      ref,
+                      selectedThreads,
+                    );
                     _clearMultiSelect();
                   },
                   onBatchToggleRead: () async {
@@ -326,11 +368,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                   onBatchArchive: () async {
                     final notifier = ref.read(chatProvider.notifier);
                     for (final t in selectedThreads) {
-                      if (t.id == 'pocket' ||
-                          t.id == 'ai_coach' ||
-                          t.isAiCoach) {
-                        continue;
-                      }
+                      if (ChatListGestureActions.isSystemRoom(t)) continue;
                       if (!t.isArchived) {
                         await notifier.toggleArchiveThread(t.id);
                       }
@@ -350,42 +388,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           child: widget.showSearchBar && !_isMultiSelectMode
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-                  child: Container(
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: context.colors.surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: context.colors.border),
-                    ),
-                    child: TextField(
-                      controller: _searchController,
-                      autofocus: true,
-                      textCapitalization: TextCapitalization.sentences,
-                      style: TextStyle(
-                        color: context.colors.textPrimary,
-                        fontSize: 14,
-                      ),
-                      cursorColor: context.colors.questBlue,
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                      decoration: InputDecoration(
-                        hintText: 'Search chats, channels and messages…',
-                        hintStyle: TextStyle(
-                          color: context.colors.textMuted,
-                          fontSize: 13,
-                        ),
-                        prefixIcon: Icon(
-                          LucideIcons.search,
-                          color: context.colors.textMuted,
-                          size: 18,
-                        ),
-                        border: InputBorder.none,
-                        contentPadding:
-                            const EdgeInsets.symmetric(vertical: 10),
-                      ),
-                    ),
-                  ),
+              ? MessagesInlineSearchBar(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
                 )
               : const SizedBox.shrink(),
         ),
@@ -522,17 +527,19 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
                               _openThread(thread);
                             }
                           },
-                          onLongPress: () => _toggleMultiSelect(thread.id),
-                          onSwipeRightTogglePin: _isMultiSelectMode
+                          onLongPress: () => _toggleMultiSelect(
+                            thread.id,
+                            playHaptic: false,
+                          ),
+                          onSwipeRightSmartAction: _isMultiSelectMode
                               ? null
-                              : () => ref
-                                  .read(chatProvider.notifier)
-                                  .togglePinThread(thread.id),
-                          onSwipeLeftToggleMute: _isMultiSelectMode
+                              : () => ChatListGestureActions
+                                  .handleSmartSwipeRight(ref, thread),
+                          onSwipeLeftArchive: (_isMultiSelectMode ||
+                                  ChatListGestureActions.isSystemRoom(thread))
                               ? null
-                              : () => ref
-                                  .read(chatProvider.notifier)
-                                  .toggleMuteThread(thread.id),
+                              : () => ChatListGestureActions
+                                  .handleArchiveWithUndo(context, ref, thread),
                         );
                       },
                     );

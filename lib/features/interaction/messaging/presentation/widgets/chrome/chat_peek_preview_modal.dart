@@ -9,6 +9,8 @@ import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 
 enum ChatPeekAction {
   openChat,
+  voiceCall,
+  videoCall,
   toggleRead,
   togglePin,
   toggleMute,
@@ -169,6 +171,38 @@ class ChatPeekPreviewModal extends StatelessWidget {
                                       ],
                                     ),
                                   ),
+                                  if (!isSystem &&
+                                      !thread.isChannel &&
+                                      !thread.isGroup &&
+                                      (thread.otherUserId?.isNotEmpty ??
+                                          false)) ...[
+                                    IconButton(
+                                      tooltip: 'Voice call',
+                                      icon: Icon(
+                                        LucideIcons.phone,
+                                        color: colors.questBlue,
+                                        size: 19,
+                                      ),
+                                      onPressed: () {
+                                        HapticFeedback.lightImpact();
+                                        Navigator.of(context)
+                                            .pop(ChatPeekAction.voiceCall);
+                                      },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Video call',
+                                      icon: Icon(
+                                        LucideIcons.video,
+                                        color: colors.emerald,
+                                        size: 19,
+                                      ),
+                                      onPressed: () {
+                                        HapticFeedback.lightImpact();
+                                        Navigator.of(context)
+                                            .pop(ChatPeekAction.videoCall);
+                                      },
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

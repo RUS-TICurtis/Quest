@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/satin_modal_dialog.dart';
 
 /// Desktop audio/video device selector for 1:1 calls (Microphone, Speaker,
 /// Camera) powered directly by `livekit_client`'s `Hardware.instance`.
@@ -20,12 +21,10 @@ class DesktopCallDevicesSheet extends StatefulWidget {
     required Room room,
     required bool isVideoCall,
   }) {
-    return showModalBottomSheet<void>(
+    return showSatinModalDialog<void>(
       context: context,
-      backgroundColor: context.colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      maxWidth: 380,
+      barrierLabel: 'Dismiss device selector',
       builder: (_) => DesktopCallDevicesSheet(
         room: room,
         isVideoCall: isVideoCall,

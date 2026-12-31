@@ -65,6 +65,7 @@ class LocalStorageService {
   // ── Chat Interaction keys ────────────────────────────────────────────────
   static const String keyPinnedThreadIds = 'pinned_chat_thread_ids';
   static const String keyMutedThreadIds = 'muted_chat_thread_ids';
+  static const String keyMutedUntilMap = 'muted_chat_thread_until_ms';
   static const String keyHiddenMessageIds = 'hidden_chat_message_ids';
   static const String keyMarkedUnreadThreadIds = 'marked_unread_chat_thread_ids';
   static const String keyArchivedThreadIds = 'archived_chat_thread_ids';
@@ -163,9 +164,63 @@ class LocalStorageService {
     await _prefs.setStringList(keyPinnedThreadIds, set.toList());
   }
 
+  Map<String, int> _readMutedUntilMap() {
+    final raw = _prefs.getString(keyMutedUntilMap);
+    if (raw == null || raw.isEmpty) return <String, int>{};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, (v as num).toInt()));
+    } catch (_) {
+      return <String, int>{};
+    }
+  }
+
+  Future<void> _writeMutedUntilMap(Map<String, int> map) async {
+    if (map.isEmpty) {
+      await _prefs.remove(keyMutedUntilMap);
+    } else {
+      await _prefs.setString(keyMutedUntilMap, jsonEncode(map));
+    }
+  }
+
+  int? getMutedUntilMs(String threadId) {
+    final map = _readMutedUntilMap();
+    final until = map[threadId];
+    if (until == null) return null;
+    if (until <= DateTime.now().millisecondsSinceEpoch) return null;
+    return until;
+  }
+
+  Future<void> setMutedUntilMs(String threadId, int? epochMs) async {
+    final map = _readMutedUntilMap();
+    if (epochMs == null) {
+      map.remove(threadId);
+    } else {
+      map[threadId] = epochMs;
+    }
+    await _writeMutedUntilMap(map);
+  }
+
   Set<String> getMutedThreadIds() {
     final list = _prefs.getStringList(keyMutedThreadIds) ?? [];
-    return list.toSet();
+    final set = list.toSet();
+    final map = _readMutedUntilMap();
+    if (map.isNotEmpty) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final expired = map.entries
+          .where((e) => e.value <= nowMs)
+          .map((e) => e.key)
+          .toList();
+      if (expired.isNotEmpty) {
+        for (final id in expired) {
+          set.remove(id);
+          map.remove(id);
+        }
+        _prefs.setStringList(keyMutedThreadIds, set.toList());
+        _writeMutedUntilMap(map);
+      }
+    }
+    return set;
   }
 
   Future<void> setThreadMuted(String threadId, bool isMuted) async {
@@ -174,6 +229,7 @@ class LocalStorageService {
       set.add(threadId);
     } else {
       set.remove(threadId);
+      await setMutedUntilMs(threadId, null);
     }
     await _prefs.setStringList(keyMutedThreadIds, set.toList());
   }
