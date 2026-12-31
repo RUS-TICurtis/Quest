@@ -13,15 +13,27 @@ import 'package:quest/features/interaction/stage/data/stage_repository.dart';
 /// Modal bottom sheet allowing verified members to launch a new live audio Stage.
 class StartStageSheet extends ConsumerStatefulWidget {
   final String? defaultCommunity;
+  final String? communityId;
 
-  const StartStageSheet({super.key, this.defaultCommunity});
+  const StartStageSheet({
+    super.key,
+    this.defaultCommunity,
+    this.communityId,
+  });
 
-  static Future<void> show(BuildContext context, {String? defaultCommunity}) {
+  static Future<void> show(
+    BuildContext context, {
+    String? defaultCommunity,
+    String? communityId,
+  }) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StartStageSheet(defaultCommunity: defaultCommunity),
+      builder: (ctx) => StartStageSheet(
+        defaultCommunity: defaultCommunity,
+        communityId: communityId,
+      ),
     );
   }
 
@@ -85,12 +97,11 @@ class _StartStageSheetState extends ConsumerState<StartStageSheet> {
       final host = StageSpeaker(
         id: user.id,
         name: profile?.name ?? 'Host',
-        role: 'Host • Creator',
-        avatar: (profile?.avatarUrl != null && profile!.avatarUrl!.isNotEmpty)
-            ? profile.avatarUrl!
-            : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-        isMuted: false,
-        isSpeaking: true,
+        role: 'Host',
+        stageRole: StageRole.host,
+        avatar: profile?.avatarUrl ?? '',
+        isMuted: true,
+        isSpeaking: false,
         archetype: profile?.archetypes.firstOrNull ?? 'Visionary',
       );
 
@@ -98,6 +109,7 @@ class _StartStageSheetState extends ConsumerState<StartStageSheet> {
             title: _titleController.text.trim(),
             topic: _topicController.text.trim(),
             communityName: _communityController.text.trim(),
+            communityId: widget.communityId,
             host: host,
           );
 
@@ -170,25 +182,31 @@ class _StartStageSheetState extends ConsumerState<StartStageSheet> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Host a Live Stage',
-                          style: TextStyle(
-                            color: context.colors.textPrimary,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Host a Live Stage',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.colors.textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Broadcast live audio fellowship to your community',
-                          style: TextStyle(
-                            color: context.colors.textMuted,
-                            fontSize: 12,
+                          Text(
+                            'Broadcast live audio fellowship to your community',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: context.colors.textMuted,
+                              fontSize: 12,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),

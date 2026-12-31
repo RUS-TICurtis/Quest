@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/calls/group/group_call_live_banner.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_media_actions.dart';
 import 'package:quest/features/interaction/messaging/presentation/actions/chat_message_actions.dart';
@@ -121,6 +122,7 @@ class ChatScreenBody extends ConsumerWidget {
       isDark: isDark,
       child: Column(
         children: [
+          if (thread.isGroup) GroupCallLiveBanner(chatRoomId: threadId),
           ChatV2PinnedBanner(
             pinnedMessages: pinnedMessages,
             activeIndex: activePinnedIndex,

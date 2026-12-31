@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
+import 'package:quest/core/audio/livekit_room_options.dart';
 
 /// Event callbacks emitted by [CallRtcGateway] during a LiveKit call.
 class CallRtcCallbacks {
@@ -74,20 +75,9 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
     await release();
 
     final room = Room(
-      roomOptions: RoomOptions(
-        adaptiveStream: true,
-        dynacast: true,
-        defaultAudioCaptureOptions: const AudioCaptureOptions(
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        ),
-        defaultAudioPublishOptions: const AudioPublishOptions(dtx: true),
-        defaultCameraCaptureOptions: const CameraCaptureOptions(
-          params: VideoParametersPresets.h540_169,
-        ),
-        defaultVideoPublishOptions: const VideoPublishOptions(simulcast: true),
+      roomOptions: buildQuestLiveKitRoomOptions(
         e2eeOptions: e2eeOptions,
+        enableVideoSimulcast: true,
       ),
     );
 

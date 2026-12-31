@@ -169,11 +169,13 @@ class ChatScreenAppBar extends ConsumerWidget implements PreferredSizeWidget {
     WidgetRef ref,
     CallType callType,
   ) async {
+    if (thread.isChannel) return;
+    if (thread.isGroup) {
+      context.push('/group-call/$threadId');
+      return;
+    }
     final calleeId = thread.otherUserId;
-    if (thread.isGroup ||
-        thread.isChannel ||
-        calleeId == null ||
-        calleeId.isEmpty) {
+    if (calleeId == null || calleeId.isEmpty) {
       return;
     }
 

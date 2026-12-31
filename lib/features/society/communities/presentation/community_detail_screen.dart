@@ -10,6 +10,7 @@ import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/society/communities/data/communities_provider.dart';
 import 'package:quest/features/society/communities/data/community_posts_provider.dart';
 import 'package:quest/features/society/communities/presentation/widgets/community_post_card.dart';
+import 'package:quest/features/society/communities/presentation/widgets/community_voice_channels_section.dart';
 import 'package:quest/features/interaction/stage/presentation/widgets/active_stages_carousel.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -197,7 +198,20 @@ class CommunityDetailScreen extends ConsumerWidget {
                   SizedBox(height: 16),
 
                   // Live Stages in this Community
-                  ActiveStagesCarousel(communityFilter: community.name),
+                  ActiveStagesCarousel(
+                    communityFilter: community.name,
+                    communityId: community.id,
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  // Persistent Community Voice Channels
+                  CommunityVoiceChannelsSection(
+                    communityId: community.id,
+                    communityName: community.name,
+                    isJoined: isJoined,
+                    canManage: isJoined,
+                  ),
 
                   SizedBox(height: 8),
 

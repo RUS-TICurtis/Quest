@@ -7,6 +7,7 @@ import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/active_call_banner.dart';
 import 'package:quest/features/interaction/calls/presentation/widgets/incoming_call_overlay.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/active_room_mini_bar.dart';
 import 'core/router/app_router.dart';
 import 'core/services/app_launcher_service.dart';
 import 'core/services/app_notification_service.dart';
@@ -104,6 +105,7 @@ class QuestApp extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           ActiveCallBanner(),
+                          ActiveRoomMiniBar(),
                           IncomingCallOverlay(),
                         ],
                       ),

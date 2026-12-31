@@ -9,6 +9,5 @@
 ## 3. Proximity Sensor Earpiece Switching
 - **Automatic Earpiece Routing**: On mobile, switch voice note playback from speaker to earpiece when the proximity sensor detects the phone is held to the ear.
 
-## 4. Group Voice Chats & Livestreams
-- **Scalable Audio Rooms**: Extend Agora calling to support large group voice chats / livestreams with raised-hand speaker queues and listener counts.
-- **Call Links & Screen Sharing**: Shareable join links for group calls (up to 32 participants) with audio-enabled screen sharing.
+## 4. Group Voice Chats & Livestreams _(Shipped 2026-12-31 on LiveKit SFU)_
+- **Scalable Audio Rooms**: Live Stages (`stage`), Telegram-style drop-in Group Voice/Video Calls (`group_call`), and persistent Community Voice Channels (`community_voice`) are live on LiveKit SFU with `stage_participants`, server-enforced moderation RPCs, raised-hand queues, and desktop screen sharing. See `docs/architecture/15_calling_architecture.md`.

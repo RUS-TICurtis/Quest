@@ -32,6 +32,7 @@ import 'package:quest/features/identity/profile/presentation/member_profile_scre
 import 'package:quest/features/identity/settings/presentation/screens/settings_screen.dart';
 import 'package:quest/features/identity/settings/presentation/screens/storage_manager_screen.dart';
 import 'package:quest/features/interaction/stage/presentation/stage_screen.dart';
+import 'package:quest/features/interaction/calls/group/group_call_screen.dart';
 import 'package:quest/features/interaction/calls/presentation/call_history_screen.dart';
 import 'package:quest/features/interaction/calls/presentation/call_screen.dart';
 import 'package:quest/features/identity/leaderboard/presentation/leaderboard_screen.dart';
@@ -622,6 +623,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           launchAction: CallScreen.parseLaunchAction(
             state.uri.queryParameters['action'],
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/group-call/:id',
+        name: 'group_call',
+        builder: (context, state) => GroupCallScreen(
+          chatRoomId: state.pathParameters['id'] ?? '',
         ),
       ),
       GoRoute(

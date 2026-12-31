@@ -1,329 +1,303 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/audio/stage_audio_service.dart';
+import 'package:quest/core/services/call_hardware_service.dart';
 import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
-import 'stage_repository.dart';
+import 'package:quest/features/interaction/calls/data/call_provider.dart';
+import 'package:quest/features/interaction/stage/data/stage_models.dart';
+import 'package:quest/features/interaction/stage/data/stage_repository.dart';
 
-class StageSpeaker {
-  final String id;
-  final String name;
-  final String role;
-  final String avatar;
-  final bool isMuted;
-  final bool isSpeaking;
-  final String archetype;
+export 'package:quest/features/interaction/stage/data/stage_models.dart';
 
-  StageSpeaker({
-    required this.id,
-    required this.name,
-    required this.role,
-    required this.avatar,
-    this.isMuted = false,
-    this.isSpeaking = false,
-    this.archetype = 'Builder',
-  });
+/// Tracks the currently joined Stage / Community Voice Channel ID for the
+/// persistent [ActiveRoomMiniBar].
+class ActiveStageIdNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
 
-  StageSpeaker copyWith({
-    String? id,
-    String? name,
-    String? role,
-    String? avatar,
-    bool? isMuted,
-    bool? isSpeaking,
-    String? archetype,
-  }) {
-    return StageSpeaker(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      role: role ?? this.role,
-      avatar: avatar ?? this.avatar,
-      isMuted: isMuted ?? this.isMuted,
-      isSpeaking: isSpeaking ?? this.isSpeaking,
-      archetype: archetype ?? this.archetype,
-    );
-  }
-
-  factory StageSpeaker.fromJson(Map<String, dynamic> json) {
-    return StageSpeaker(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      role: json['role'] as String,
-      avatar: json['avatar'] as String,
-      isMuted: json['isMuted'] as bool? ?? false,
-      isSpeaking: json['isSpeaking'] as bool? ?? false,
-      archetype: json['archetype'] as String? ?? 'Builder',
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'role': role,
-      'avatar': avatar,
-      'isMuted': isMuted,
-      'isSpeaking': isSpeaking,
-      'archetype': archetype,
-    };
-  }
+  void setActive(String? stageId) => state = stageId;
 }
 
-class StageParticipant {
-  final String id;
-  final String name;
-  final String avatar;
-  final bool hasHandRaised;
+final activeStageIdProvider =
+    NotifierProvider<ActiveStageIdNotifier, String?>(ActiveStageIdNotifier.new);
 
-  StageParticipant({
-    required this.id,
-    required this.name,
-    required this.avatar,
-    this.hasHandRaised = false,
-  });
-
-  StageParticipant copyWith({
-    String? id,
-    String? name,
-    String? avatar,
-    bool? hasHandRaised,
-  }) {
-    return StageParticipant(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      avatar: avatar ?? this.avatar,
-      hasHandRaised: hasHandRaised ?? this.hasHandRaised,
-    );
-  }
-
-  factory StageParticipant.fromJson(Map<String, dynamic> json) {
-    return StageParticipant(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      avatar: json['avatar'] as String,
-      hasHandRaised: json['hasHandRaised'] as bool? ?? false,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'avatar': avatar,
-      'hasHandRaised': hasHandRaised,
-    };
-  }
-}
-
-class StageReaction {
-  final String id;
-  final String emoji;
-  final double xOffset;
-
-  StageReaction({required this.id, required this.emoji, required this.xOffset});
-
-  factory StageReaction.fromJson(Map<String, dynamic> json) {
-    return StageReaction(
-      id: json['id'] as String,
-      emoji: json['emoji'] as String,
-      xOffset: (json['xOffset'] as num?)?.toDouble() ?? 0.5,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {'id': id, 'emoji': emoji, 'xOffset': xOffset};
-  }
-}
-
-class StageState {
-  final String stageId;
-  final String title;
-  final String topic;
-  final String communityName;
-  final bool isMicMuted;
-  final bool isHandRaised;
-  final List<StageSpeaker> speakers;
-  final List<StageParticipant> audience;
-  final List<StageReaction> activeReactions;
-
-  StageState({
-    required this.stageId,
-    required this.title,
-    required this.topic,
-    required this.communityName,
-    this.isMicMuted = true,
-    this.isHandRaised = false,
-    required this.speakers,
-    required this.audience,
-    this.activeReactions = const [],
-  });
-
-  StageState copyWith({
-    String? stageId,
-    String? title,
-    String? topic,
-    String? communityName,
-    bool? isMicMuted,
-    bool? isHandRaised,
-    List<StageSpeaker>? speakers,
-    List<StageParticipant>? audience,
-    List<StageReaction>? activeReactions,
-  }) {
-    return StageState(
-      stageId: stageId ?? this.stageId,
-      title: title ?? this.title,
-      topic: topic ?? this.topic,
-      communityName: communityName ?? this.communityName,
-      isMicMuted: isMicMuted ?? this.isMicMuted,
-      isHandRaised: isHandRaised ?? this.isHandRaised,
-      speakers: speakers ?? this.speakers,
-      audience: audience ?? this.audience,
-      activeReactions: activeReactions ?? this.activeReactions,
-    );
-  }
-
-  factory StageState.fromJson(Map<String, dynamic> json) {
-    return StageState(
-      stageId: json['stageId'] as String,
-      title: json['title'] as String,
-      topic: json['topic'] as String,
-      communityName: json['communityName'] as String,
-      isMicMuted: json['isMicMuted'] as bool? ?? true,
-      isHandRaised: json['isHandRaised'] as bool? ?? false,
-      speakers:
-          (json['speakers'] as List<dynamic>?)
-              ?.map((e) => StageSpeaker.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      audience:
-          (json['audience'] as List<dynamic>?)
-              ?.map((e) => StageParticipant.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      activeReactions:
-          (json['activeReactions'] as List<dynamic>?)
-              ?.map((e) => StageReaction.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'stageId': stageId,
-      'title': title,
-      'topic': topic,
-      'communityName': communityName,
-      'isMicMuted': isMicMuted,
-      'isHandRaised': isHandRaised,
-      'speakers': speakers.map((e) => e.toJson()).toList(),
-      'audience': audience.map((e) => e.toJson()).toList(),
-      'activeReactions': activeReactions.map((e) => e.toJson()).toList(),
-    };
-  }
-}
-
-/// Parameterized by [stageId] via constructor injection (Riverpod 3.x pattern).
-/// Each unique [stageId] gets its own isolated notifier instance.
+/// Family notifier managing a single Stage or persistent Community Voice Channel.
+///
+/// Features:
+/// - Real Supabase `stage_rooms` + `stage_participants` + Presence sync
+/// - 30s heartbeat (`touch_stage_heartbeat`)
+/// - 60s host-reconnect grace timer → `leave_or_handover_stage`
+/// - Server-enforced moderation actions (`promote`, `make_co_host`, `demote`, `mute`, `kick`)
+/// - Automatic leave when a 1:1 call enters `connecting` / `connected`
+/// - `isMinimized` state driving [ActiveRoomMiniBar]
 class StageNotifier extends AsyncNotifier<StageState> {
-  /// The stage to load. Set at construction time for family provider usage.
   final String stageId;
-
   StageNotifier(this.stageId);
 
-  /// Tracks reaction cleanup timers so we can cancel on disposal.
   final List<Timer> _reactionTimers = [];
+  Timer? _heartbeatTimer;
+  Timer? _hostReconnectTimer;
 
   late StageRepository _repository;
   late StageAudioService _audioService;
   StreamSubscription<Map<String, double>>? _volumeSubscription;
+  bool _hasLeft = false;
+
+  static const Duration _heartbeatInterval = Duration(seconds: 30);
+  static const Duration _hostGraceDuration = Duration(seconds: 60);
 
   @override
   Future<StageState> build() async {
     _repository = ref.watch(stageRepositoryProvider);
     _audioService = ref.watch(stageAudioServiceProvider);
+    _hasLeft = false;
+
+    final user = ref.read(authProvider).user;
+    final profile = ref.read(userProvider).value;
+    final currentUserId = user?.id ?? '';
+
+    // 1:1 Call Arbitration: automatically leave Stage if a 1:1 call becomes active.
+    ref.listen<ActiveCallState>(callControllerProvider, (prev, next) {
+      final enteringCall =
+          next.phase == CallPhase.connecting || next.phase == CallPhase.connected;
+      final wasInCall =
+          prev?.phase == CallPhase.connecting || prev?.phase == CallPhase.connected;
+      if (enteringCall && !wasInCall && !_hasLeft) {
+        unawaited(leaveStage());
+      }
+    });
+
+    StageRole? joinedRole;
+    try {
+      joinedRole = await _repository.joinStageParticipant(stageId);
+    } on StateError catch (e) {
+      if (e.message == 'kicked') {
+        return StageState(
+          stageId: stageId,
+          title: 'Stage',
+          topic: '',
+          communityName: 'Quest',
+          isActive: false,
+          isKicked: true,
+          speakers: const [],
+          audience: const [],
+          errorMessage: 'You were removed from this stage.',
+        );
+      }
+      rethrow;
+    }
+
+    final details = await _repository.getStageDetails(stageId);
+    final localRole = joinedRole ?? _inferLocalRole(details, currentUserId);
+    final canSpeak = localRole.canSpeak ||
+        details.kind == StageRoomKind.groupCall ||
+        details.kind == StageRoomKind.communityVoice;
+
+    final initial = details.copyWith(
+      localRole: localRole,
+      isMicMuted: true,
+    );
 
     final channel = _repository.subscribeToStage(
       stageId,
-      onReaction: (emoji, xOffset) {
-        _handleIncomingReaction(emoji, xOffset);
-      },
-      onHandRaise: (userId, userName, userAvatar, hasRaised) {
-        _handleIncomingHandRaise(userId, userName, userAvatar, hasRaised);
-      },
-      onSpeakerPromotion: (participantId, name, avatar) {
-        _handleIncomingSpeakerPromotion(participantId, name, avatar);
-      },
+      currentUserId: currentUserId,
+      currentUserName: profile?.name ?? 'Member',
+      currentUserAvatar: profile?.avatarUrl ?? '',
+      onReaction: _handleIncomingReaction,
+      onParticipantsChanged: () => unawaited(_refreshParticipants()),
+      onRoomChanged: _handleRoomChanged,
+      onPresenceSync: _handlePresenceSync,
     );
 
-    final details = await _repository.getStageDetails(stageId);
-    final user = ref.read(authProvider).user;
-    final isSpeaker = user != null && details.speakers.any((s) => s.id == user.id);
+    if (currentUserId.isNotEmpty) {
+      Future.microtask(() {
+        ref.read(activeStageIdProvider.notifier).setActive(stageId);
+      });
+    }
 
     unawaited(
       _audioService.joinStage(
         stageId: stageId,
-        userId: user?.id ?? 'guest_${DateTime.now().millisecondsSinceEpoch}',
-        isSpeaker: isSpeaker,
+        userId: currentUserId,
+        isSpeaker: canSpeak,
+        roomTitle: details.title,
       ),
     );
 
-    _volumeSubscription = _audioService.speakerVolumeLevelsStream.listen((volumes) {
-      if (state.value == null || volumes.isEmpty) return;
-      final currentSpeakers = state.value!.speakers;
+    _volumeSubscription =
+        _audioService.speakerVolumeLevelsStream.listen((volumes) {
+      final current = state.value;
+      if (current == null || volumes.isEmpty) return;
       bool hasChanges = false;
-      final updatedSpeakers = currentSpeakers.map((s) {
-        final vol = volumes[s.id] ?? 0.0;
-        final isSpeakingNow = vol > 0.05;
+      final updatedSpeakers = current.speakers.map((s) {
+        final isSpeakingNow = (volumes[s.id] ?? 0.0) > 0.05;
         if (s.isSpeaking != isSpeakingNow) {
           hasChanges = true;
           return s.copyWith(isSpeaking: isSpeakingNow);
         }
         return s;
-      }).toList();
+      }).toList(growable: false);
 
       if (hasChanges) {
-        state = AsyncData(state.value!.copyWith(speakers: updatedSpeakers));
+        state = AsyncData(current.copyWith(speakers: updatedSpeakers));
       }
     });
 
-    // Cancel all pending reaction timers, audio streaming, and unsubscribe from channel on dispose.
+    _heartbeatTimer = Timer.periodic(_heartbeatInterval, (_) {
+      unawaited(_repository.touchStageHeartbeat(stageId));
+    });
+
     ref.onDispose(() {
+      _heartbeatTimer?.cancel();
+      _hostReconnectTimer?.cancel();
       _volumeSubscription?.cancel();
-      _audioService.leaveStage();
-      _repository.unsubscribeFromStage(channel);
       for (final t in _reactionTimers) {
         t.cancel();
       }
       _reactionTimers.clear();
+      _repository.unsubscribeFromStage(stageId, channel);
+      if (!_hasLeft) {
+        unawaited(_audioService.leaveStage());
+      }
+      if (ref.read(activeStageIdProvider) == stageId) {
+        Future.microtask(() {
+          if (ref.read(activeStageIdProvider) == stageId) {
+            ref.read(activeStageIdProvider.notifier).setActive(null);
+          }
+        });
+      }
     });
 
-    return details;
+    return initial;
+  }
+
+  StageRole _inferLocalRole(StageState details, String userId) {
+    if (userId.isEmpty) return StageRole.listener;
+    if (details.hostId == userId) return StageRole.host;
+    final speaker = details.speakers.where((s) => s.id == userId).firstOrNull;
+    if (speaker != null) return speaker.stageRole;
+    return StageRole.listener;
+  }
+
+  Future<void> _refreshParticipants() async {
+    final current = state.value;
+    if (current == null || _hasLeft) return;
+    try {
+      final latest = await _repository.getStageDetails(stageId);
+      final currentUserId = ref.read(authProvider).user?.id ?? '';
+      final prevRole = current.localRole;
+      final newRole = _inferLocalRole(latest, currentUserId);
+      final meSpeaker =
+          latest.speakers.where((s) => s.id == currentUserId).firstOrNull;
+      final mutedByMod = meSpeaker?.isMutedByMod ?? false;
+
+      if (newRole.canSpeak && !prevRole.canSpeak) {
+        final granted = await _audioService.setSpeakerRole(true);
+        if (!granted) {
+          state = AsyncData(
+            current.copyWith(
+              speakers: latest.speakers,
+              audience: latest.audience,
+              localRole: newRole,
+              isMicMuted: true,
+              errorMessage: 'Microphone permission is required to speak.',
+            ),
+          );
+          return;
+        }
+      } else if (!newRole.canSpeak && prevRole.canSpeak) {
+        await _audioService.setSpeakerRole(false);
+      } else if (mutedByMod && !current.isMicMuted) {
+        await _audioService.setMicrophoneMuted(true);
+      }
+
+      state = AsyncData(
+        current.copyWith(
+          hostId: latest.hostId,
+          isActive: latest.isActive,
+          localRole: newRole,
+          isMutedByMod: mutedByMod,
+          isMicMuted: mutedByMod ? true : current.isMicMuted,
+          speakers: latest.speakers,
+          audience: latest.audience,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  void _handleRoomChanged(Map<String, dynamic> row) {
+    final current = state.value;
+    if (current == null) return;
+    final isActive = row['isActive'] as bool? ?? current.isActive;
+    final newHostId = row['hostId']?.toString() ?? current.hostId;
+    final currentUserId = ref.read(authProvider).user?.id ?? '';
+    final newRole =
+        newHostId == currentUserId ? StageRole.host : current.localRole;
+
+    state = AsyncData(
+      current.copyWith(
+        isActive: isActive,
+        hostId: newHostId,
+        localRole: newRole,
+        isHostReconnecting: false,
+      ),
+    );
+    if (!isActive) {
+      unawaited(leaveStage());
+    }
+  }
+
+  void _handlePresenceSync(Set<String> presentUserIds) {
+    final current = state.value;
+    if (current == null || current.kind == StageRoomKind.communityVoice) return;
+    final hostId = current.hostId;
+    if (hostId.isEmpty) return;
+
+    if (presentUserIds.contains(hostId)) {
+      _hostReconnectTimer?.cancel();
+      _hostReconnectTimer = null;
+      if (current.isHostReconnecting) {
+        state = AsyncData(current.copyWith(isHostReconnecting: false));
+      }
+      return;
+    }
+
+    // Host dropped unexpectedly: start 60s grace window before auto-handover.
+    if (_hostReconnectTimer == null && !current.isHostReconnecting) {
+      state = AsyncData(current.copyWith(isHostReconnecting: true));
+      _hostReconnectTimer = Timer(_hostGraceDuration, () async {
+        _hostReconnectTimer = null;
+        if (!_hasLeft) {
+          await _repository.leaveOrHandoverStage(stageId);
+        }
+      });
+    }
   }
 
   void _handleIncomingReaction(String emoji, double xOffset) {
-    if (state.value == null) return;
+    final current = state.value;
+    if (current == null) return;
     final reaction = StageReaction(
       id: 'rt_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1000)}',
       emoji: emoji,
       xOffset: xOffset,
     );
-
     state = AsyncData(
-      state.value!.copyWith(
-        activeReactions: [...state.value!.activeReactions, reaction],
-      ),
+      current.copyWith(activeReactions: [...current.activeReactions, reaction]),
     );
 
     late final Timer timer;
     timer = Timer(const Duration(seconds: 2), () {
-      if (state.value != null) {
+      final latest = state.value;
+      if (latest != null) {
         state = AsyncData(
-          state.value!.copyWith(
-            activeReactions: state.value!.activeReactions
+          latest.copyWith(
+            activeReactions: latest.activeReactions
                 .where((r) => r.id != reaction.id)
-                .toList(),
+                .toList(growable: false),
           ),
         );
       }
@@ -332,198 +306,142 @@ class StageNotifier extends AsyncNotifier<StageState> {
     _reactionTimers.add(timer);
   }
 
-  void _handleIncomingHandRaise(
-    String userId,
-    String userName,
-    String userAvatar,
-    bool hasRaised,
-  ) {
-    if (state.value == null) return;
-    final current = state.value!;
-    final index = current.audience.indexWhere((p) => p.id == userId);
-
-    List<StageParticipant> updatedAudience;
-    if (index != -1) {
-      updatedAudience = current.audience.map((p) {
-        if (p.id == userId) {
-          return p.copyWith(hasHandRaised: hasRaised);
-        }
-        return p;
-      }).toList();
-    } else {
-      updatedAudience = [
-        ...current.audience,
-        StageParticipant(
-          id: userId,
-          name: userName,
-          avatar: userAvatar,
-          hasHandRaised: hasRaised,
-        ),
-      ];
-    }
-
-    state = AsyncData(current.copyWith(audience: updatedAudience));
+  void setMinimized(bool minimized) {
+    final current = state.value;
+    if (current == null) return;
+    state = AsyncData(current.copyWith(isMinimized: minimized));
   }
 
-  void _handleIncomingSpeakerPromotion(
-    String participantId,
-    String name,
-    String avatar,
-  ) {
-    if (state.value == null) return;
-    final current = state.value!;
-    final updatedAudience =
-        current.audience.where((p) => p.id != participantId).toList();
+  Future<void> setAudioRoute(CallAudioRoute route) async {
+    await _audioService.setAudioRoute(route);
+  }
 
+  Future<void> toggleMic() async {
+    final current = state.value;
+    if (current == null || !current.canLocalSpeak) return;
+    final targetMuted = !current.isMicMuted;
+    await _audioService.setMicrophoneMuted(targetMuted);
     final currentUserId = ref.read(authProvider).user?.id;
-    if (participantId == currentUserId) {
-      _audioService.setSpeakerRole(true);
-    }
-
-    if (!current.speakers.any((s) => s.id == participantId)) {
-      final newSpeaker = StageSpeaker(
-        id: participantId,
-        name: name,
-        role: 'Speaker • Invited',
-        avatar: avatar,
-        isMuted: false,
-        isSpeaking: false,
-        archetype: 'Seeker',
-      );
-
-      state = AsyncData(
-        current.copyWith(
-          audience: updatedAudience,
-          speakers: [...current.speakers, newSpeaker],
-        ),
-      );
-    }
-  }
-
-  void toggleMic() {
-    if (state.value != null) {
-      final current = state.value!;
-      final newMicMuted = !current.isMicMuted;
-      _audioService.setMicrophoneMuted(newMicMuted);
-      final currentUserId = ref.read(authProvider).user?.id;
-      final updatedSpeakers = currentUserId == null
-          ? current.speakers
-          : current.speakers
-              .map((s) => s.id == currentUserId
-                  ? s.copyWith(isMuted: newMicMuted)
-                  : s)
-              .toList();
-      state = AsyncData(
-        current.copyWith(
-          isMicMuted: newMicMuted,
-          speakers: updatedSpeakers,
-        ),
-      );
-    }
-  }
-
-  void toggleHandRaise() {
-    if (state.value != null) {
-      final newHandState = !state.value!.isHandRaised;
-      state = AsyncData(
-        state.value!.copyWith(isHandRaised: newHandState),
-      );
-
-      final user = ref.read(authProvider).user;
-      final profile = ref.read(userProvider).value;
-      if (user != null) {
-        _repository.broadcastHandRaise(
-          stageId,
-          user.id,
-          profile?.name ?? 'Builder',
-          profile?.avatarUrl ?? '',
-          newHandState,
-        );
-      }
-    }
-  }
-
-  void promoteToSpeaker(String participantId) {
-    if (state.value == null) return;
-    final current = state.value!;
-    final participantIndex =
-        current.audience.indexWhere((p) => p.id == participantId);
-    if (participantIndex == -1) return;
-
-    final participant = current.audience[participantIndex];
-    final updatedAudience = current.audience
-        .where((p) => p.id != participantId)
-        .toList();
-
-    final currentUserId = ref.read(authProvider).user?.id;
-    if (participantId == currentUserId) {
-      _audioService.setSpeakerRole(true);
-    }
-
-    final newSpeaker = StageSpeaker(
-      id: participant.id,
-      name: participant.name,
-      role: 'Speaker • Invited',
-      avatar: participant.avatar,
-      isMuted: false,
-      isSpeaking: false,
-      archetype: 'Seeker',
-    );
-
+    final updatedSpeakers = currentUserId == null
+        ? current.speakers
+        : current.speakers
+            .map((s) =>
+                s.id == currentUserId ? s.copyWith(isMuted: targetMuted) : s)
+            .toList(growable: false);
     state = AsyncData(
       current.copyWith(
-        audience: updatedAudience,
-        speakers: [...current.speakers, newSpeaker],
+        isMicMuted: targetMuted,
+        speakers: updatedSpeakers,
       ),
-    );
-
-    _repository.broadcastSpeakerPromotion(
-      stageId,
-      participant.id,
-      participant.name,
-      participant.avatar,
     );
   }
 
-  void sendReaction(String emoji) {
-    if (state.value == null) return;
+  Future<void> setPushToTalk(bool active) async {
+    final current = state.value;
+    if (current == null || !current.canLocalSpeak) return;
+    final muted = !active;
+    if (current.isMicMuted == muted) return;
+    await toggleMic();
+  }
 
+  Future<void> toggleHandRaise() async {
+    final current = state.value;
+    if (current == null) return;
+    final userId = ref.read(authProvider).user?.id;
+    if (userId == null) return;
+    final next = !current.isHandRaised;
+    state = AsyncData(current.copyWith(isHandRaised: next));
+    await _repository.setHandRaised(stageId, userId, next);
+  }
+
+  Future<void> promoteToSpeaker(String participantId) =>
+      _moderate(participantId, 'promote');
+
+  Future<void> makeCoHost(String participantId) =>
+      _moderate(participantId, 'make_co_host');
+
+  Future<void> demoteToListener(String participantId) =>
+      _moderate(participantId, 'demote');
+
+  Future<void> muteParticipant(String participantId) =>
+      _moderate(participantId, 'mute');
+
+  Future<void> kickParticipant(String participantId) =>
+      _moderate(participantId, 'kick');
+
+  Future<void> _moderate(String participantId, String action) async {
+    final current = state.value;
+    if (current == null || !current.canLocalModerate) return;
+    final res = await _repository.moderateParticipant(
+      stageId,
+      participantId,
+      action,
+    );
+    if (res['ok'] == true) {
+      await _refreshParticipants();
+    } else {
+      state = AsyncData(
+        current.copyWith(
+          errorMessage: res['error']?.toString() ?? 'Action failed.',
+        ),
+      );
+    }
+  }
+
+  Future<void> sendReaction(String emoji) async {
+    final current = state.value;
+    if (current == null) return;
     final randomX = 0.2 + (Random().nextDouble() * 0.6);
-    final reaction = StageReaction(
-      id: '${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1000)}',
-      emoji: emoji,
-      xOffset: randomX,
-    );
+    _handleIncomingReaction(emoji, randomX);
+    await _repository.sendReaction(stageId, emoji, randomX);
+  }
 
-    _repository.sendReaction(state.value!.stageId, emoji, randomX);
+  Future<void> leaveStage() async {
+    if (_hasLeft) return;
+    _hasLeft = true;
+    _heartbeatTimer?.cancel();
+    _hostReconnectTimer?.cancel();
+    await _audioService.leaveStage();
+    await _repository.leaveOrHandoverStage(stageId);
+    if (ref.read(activeStageIdProvider) == stageId) {
+      ref.read(activeStageIdProvider.notifier).setActive(null);
+    }
+  }
 
-    state = AsyncData(
-      state.value!.copyWith(
-        activeReactions: [...state.value!.activeReactions, reaction],
-      ),
-    );
-
-    // Auto cleanup after 2 seconds — stored so it can be cancelled on dispose.
-    late final Timer timer;
-    timer = Timer(const Duration(seconds: 2), () {
-      if (state.value != null) {
-        state = AsyncData(
-          state.value!.copyWith(
-            activeReactions: state.value!.activeReactions
-                .where((r) => r.id != reaction.id)
-                .toList(),
-          ),
-        );
-      }
-      _reactionTimers.remove(timer);
-    });
-    _reactionTimers.add(timer);
+  Future<void> endStage() async {
+    _hasLeft = true;
+    _heartbeatTimer?.cancel();
+    _hostReconnectTimer?.cancel();
+    await _audioService.leaveStage();
+    await _repository.endStage(stageId);
+    if (ref.read(activeStageIdProvider) == stageId) {
+      ref.read(activeStageIdProvider.notifier).setActive(null);
+    }
   }
 }
 
-/// Family provider — call [stageProvider('stage_1')] to get a specific stage.
-/// Each unique stageId gets its own isolated notifier.
 final stageProvider =
     AsyncNotifierProvider.family<StageNotifier, StageState, String>(
-      (stageId) => StageNotifier(stageId),
-    );
+  (stageId) => StageNotifier(stageId),
+);
+
+/// Watches the active minimized room summary for [ActiveRoomMiniBar].
+final activeStageMiniBarProvider = Provider<ActiveRoomSummary?>((ref) {
+  final id = ref.watch(activeStageIdProvider);
+  if (id == null) return null;
+  final asyncStage = ref.watch(stageProvider(id));
+  final stage = asyncStage.value;
+  if (stage == null || !stage.isActive || !stage.isMinimized) return null;
+  return ActiveRoomSummary(
+    roomId: stage.stageId,
+    title: stage.title,
+    kind: stage.kind,
+    participantCount: stage.participantCount,
+    hasActiveSpeaker: stage.hasActiveSpeaker,
+    canSpeak: stage.canLocalSpeak,
+    isMuted: stage.isMicMuted,
+    route: stage.kind == StageRoomKind.groupCall
+        ? '/group-call/${stage.chatRoomId ?? stage.stageId}'
+        : '/stage/${stage.stageId}',
+  );
+});

@@ -1,450 +1,520 @@
-import 'package:quest/core/widgets/app_avatar.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:quest/core/audio/stage_audio_service.dart';
-import 'package:quest/core/theme/quest_icons.dart';
-import 'package:quest/features/identity/auth/data/auth_provider.dart';
+import 'package:quest/core/theme/app_colors.dart';
+import 'package:quest/features/interaction/calls/data/active_call_state.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/call_ambient_backdrop.dart';
 import 'package:quest/features/interaction/stage/data/stage_provider.dart';
-import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/stage/data/stage_repository.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/stage_audience_tile.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/stage_control_dock.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/stage_moderation_sheet.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/stage_raised_hands_sheet.dart';
+import 'package:quest/features/interaction/stage/presentation/widgets/stage_speaker_tile.dart';
 
-part 'parts/stage_tiles_part.dart';
-
+/// Atmospheric Ambient Glow + Warm Satin Glass Live Stage & Voice Channel Screen.
+///
+/// Features:
+/// - Adaptive speaker/audience grid via [LayoutBuilder]
+/// - Host / Co-Host Raised-Hand Queue & server-enforced Moderation sheets
+/// - Minimize to persistent [ActiveRoomMiniBar] without dropping audio
+/// - Focus-safe desktop shortcuts: `M` (mute), `Space` (push-to-talk), `Esc` (minimize)
 class StageScreen extends ConsumerStatefulWidget {
   final String stageId;
-
   const StageScreen({super.key, required this.stageId});
 
   @override
   ConsumerState<StageScreen> createState() => _StageScreenState();
 }
 
-class _StageScreenState extends ConsumerState<StageScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _pulseController;
+class _StageScreenState extends ConsumerState<StageScreen> {
+  static const IconData _chevronDownIcon = LucideIcons.chevronDown;
+  static const IconData _handIcon = LucideIcons.hand;
+  static const IconData _moreIcon = LucideIcons.ellipsisVertical;
+  static const IconData _radioIcon = LucideIcons.radio;
 
-  @override
-  void initState() {
-    super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-  }
+  final FocusNode _shortcutFocus = FocusNode(debugLabel: 'stage_shortcuts');
 
   @override
   void dispose() {
-    _pulseController.dispose();
+    _shortcutFocus.dispose();
     super.dispose();
+  }
+
+  bool _isTextInputFocused() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (_isTextInputFocused()) return KeyEventResult.ignored;
+    final notifier = ref.read(stageProvider(widget.stageId).notifier);
+
+    if (event is KeyDownEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.keyM) {
+        notifier.toggleMic();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        _minimize();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.space) {
+        notifier.setPushToTalk(true);
+        return KeyEventResult.handled;
+      }
+    } else if (event is KeyUpEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.space) {
+        notifier.setPushToTalk(false);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _minimize() {
+    HapticFeedback.selectionClick();
+    ref.read(stageProvider(widget.stageId).notifier).setMinimized(true);
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
+  }
+
+  Future<void> _leave() async {
+    await ref.read(stageProvider(widget.stageId).notifier).leaveStage();
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
+  }
+
+  Future<void> _endStage() async {
+    await ref.read(stageProvider(widget.stageId).notifier).endStage();
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/home');
+    }
+  }
+
+  int _columnsFor(double width, {required bool isSpeakers}) {
+    if (width < 360) return isSpeakers ? 2 : 3;
+    if (width < 680) return isSpeakers ? 3 : 4;
+    if (width < 1100) return isSpeakers ? 4 : 6;
+    return isSpeakers ? 6 : 8;
   }
 
   @override
   Widget build(BuildContext context) {
-    final stageStateAsync = ref.watch(stageProvider(widget.stageId));
-    final stageState = stageStateAsync.value;
-    final stageNotifier = ref.read(stageProvider(widget.stageId).notifier);
+    final asyncStage = ref.watch(stageProvider(widget.stageId));
+    final audioService = ref.watch(stageAudioServiceProvider);
 
-    if (stageState == null) {
-      return Scaffold(
-        backgroundColor: context.colors.background,
-        body: Center(
-          child: stageStateAsync.hasError
-              ? Column(
+    return Focus(
+      focusNode: _shortcutFocus,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF070B16),
+        body: asyncStage.when(
+          loading: () => const Center(
+            child: CircularProgressIndicator(color: AppColors.emerald),
+          ),
+          error: (err, _) => SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(LucideIcons.circleAlert,
-                        color: context.colors.crimson, size: 42),
+                    const Icon(
+                      _radioIcon,
+                      size: 40,
+                      color: AppColors.coral,
+                    ),
                     const SizedBox(height: 12),
+                    const Text(
+                      'Could not join this room',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     Text(
-                      'Could not load stage room',
-                      style: TextStyle(color: context.colors.textPrimary),
+                      err.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white60, fontSize: 13),
                     ),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: () =>
-                          ref.invalidate(stageProvider(widget.stageId)),
-                      child: const Text('Retry'),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: () {
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go('/home');
+                        }
+                      },
+                      child: const Text('Go Back'),
                     ),
-                  ],
-                )
-              : CircularProgressIndicator(color: context.colors.questBlue),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: context.colors.background,
-      body: Stack(
-        children: [
-          // Background Gradient Mesh
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.6),
-                  radius: 1.2,
-                  colors: [
-                    context.colors.auroraPurple.withValues(alpha: 0.25),
-                    context.colors.background,
                   ],
                 ),
               ),
             ),
           ),
-
-          SafeArea(
-            child: Column(
-              children: [
-                // Top Navigation Bar
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Minimize',
-                        icon: Icon(
-                          LucideIcons.chevronDown,
-                          color: context.colors.textPrimary,
-                          size: 28,
+          data: (stage) {
+            if (stage.isKicked) {
+              return SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Removed from stage',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          if (context.canPop()) {
-                            context.pop();
-                          } else {
-                            context.go('/events');
-                          }
-                        },
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: _leave,
+                          child: const Text('Return'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            final hostAvatar =
+                stage.speakers.isNotEmpty ? stage.speakers.first.avatar : null;
+            final notifier = ref.read(stageProvider(widget.stageId).notifier);
+            final raisedCount = stage.raisedHands.length;
+
+            return CallAmbientBackdrop(
+              avatarUrl: hostAvatar,
+              phase: stage.isHostReconnecting
+                  ? CallPhase.reconnecting
+                  : CallPhase.connected,
+              isPeerSpeaking: stage.hasActiveSpeaker,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    // Overflow-safe top bar
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
                       ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                      child: Row(
+                        children: [
+                          IconButton(
+                            onPressed: _minimize,
+                            tooltip: 'Minimize',
+                            icon: const Icon(
+                              _chevronDownIcon,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: context.colors.crimson.withValues(
-                                      alpha: 0.2,
-                                    ),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: context.colors.crimson.withValues(
-                                        alpha: 0.5,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      AnimatedBuilder(
-                                        animation: _pulseController,
-                                        builder: (context, child) {
-                                          return Container(
-                                            width: 7,
-                                            height: 7,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: context.colors.crimson
-                                                  .withValues(
-                                                    alpha:
-                                                        0.5 +
-                                                        (_pulseController
-                                                                .value *
-                                                            0.5),
-                                                  ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      SizedBox(width: 5),
-                                      Text(
-                                        'LIVE STAGE',
-                                        style: TextStyle(
-                                          color: context.colors.crimson,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                StreamBuilder<AudioConnectionState>(
-                                  stream: ref
-                                      .watch(stageAudioServiceProvider)
-                                      .connectionStateStream,
-                                  initialData: ref
-                                      .watch(stageAudioServiceProvider)
-                                      .connectionState,
-                                  builder: (context, snapshot) {
-                                    final conn = snapshot.data ??
-                                        AudioConnectionState.connected;
-                                    if (conn ==
-                                        AudioConnectionState.reconnecting) {
-                                      return Container(
-                                        margin: const EdgeInsets.only(left: 6),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.amber.withValues(
-                                            alpha: 0.2,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                          border: Border.all(
-                                            color: Colors.amber.withValues(
-                                              alpha: 0.5,
-                                            ),
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          'RECONNECTING',
-                                          style: TextStyle(
-                                            color: Colors.amber,
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                    return const SizedBox.shrink();
-                                  },
-                                ),
-                                SizedBox(width: 8),
                                 Text(
-                                  stageState.communityName,
-                                  style: TextStyle(
-                                    color: context.colors.textMuted,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                  stage.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
                                   ),
+                                ),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        stage.communityName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.72),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      ' · ${stage.participantCount}',
+                                      style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.72),
+                                        fontSize: 12,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                            SizedBox(height: 2),
-                            Text(
-                              stageState.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.colors.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.colors.card,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: context.colors.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              LucideIcons.users,
-                              color: context.colors.questBlue,
-                              size: 16,
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              '${stageState.speakers.length + stageState.audience.length}',
-                              style: TextStyle(
-                                color: context.colors.textPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: 'Share',
-                        icon: Icon(
-                          LucideIcons.share2,
-                          color: context.colors.textPrimary,
-                          size: 20,
-                        ),
-                        onPressed: () async {
-                          HapticFeedback.lightImpact();
-                          await Clipboard.setData(
-                            ClipboardData(
-                              text: 'https://qwst.run/stage/${widget.stageId}',
-                            ),
-                          );
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: const Text(
-                                '📋 Stage link copied to clipboard!',
-                              ),
-                              backgroundColor: context.colors.emerald,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-
-                Divider(color: context.colors.border, height: 1),
-
-                // Main Stage Area
-                Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                    children: [
-                      // Topic Card
-                      Container(
-                        padding: EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: context.colors.card.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: context.colors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.sparkles,
-                              color: context.colors.gold,
-                              size: 20,
-                            ),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                stageState.topic,
-                                style: TextStyle(
-                                  color: context.colors.textPrimary70,
-                                  fontSize: 13,
-                                  height: 1.3,
+                          ),
+                          if (stage.canLocalModerate)
+                            IconButton(
+                              onPressed: () {
+                                StageRaisedHandsSheet.show(
+                                  context,
+                                  raisedHands: stage.raisedHands,
+                                  onInvite: notifier.promoteToSpeaker,
+                                  onDismiss: (uid) => ref
+                                      .read(stageRepositoryProvider)
+                                      .setHandRaised(stage.stageId, uid, false),
+                                );
+                              },
+                              tooltip: 'Raised hands',
+                              icon: Badge(
+                                isLabelVisible: raisedCount > 0,
+                                label: Text(
+                                  '$raisedCount',
+                                  style: const TextStyle(
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                backgroundColor: AppColors.amber,
+                                child: const Icon(
+                                  _handIcon,
+                                  color: Colors.white,
+                                  size: 20,
                                 ),
                               ),
                             ),
-                          ],
+                          if (stage.localRole == StageRole.host)
+                            PopupMenuButton<String>(
+                              icon: const Icon(_moreIcon, color: Colors.white),
+                              onSelected: (v) {
+                                if (v == 'end') _endStage();
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: 'end',
+                                  child: Text('End Stage for Everyone'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (stage.isHostReconnecting)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 6,
+                          horizontal: 16,
+                        ),
+                        color: AppColors.amber.withValues(alpha: 0.22),
+                        child: const Text(
+                          'Host reconnecting…',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.amber,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      SizedBox(height: 24),
-
-                      // Speakers Section
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'SPEAKERS ON STAGE',
-                            style: TextStyle(
-                              color: context.colors.textMuted,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                            ),
+                    if (stage.topic.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: Text(
+                          stage.topic,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: 13,
                           ),
-                          Text(
-                            '${stageState.speakers.length}',
-                            style: TextStyle(
-                              color: context.colors.questBlue,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    // Adaptive speaker & audience grid
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final spCols = _columnsFor(
+                                constraints.maxWidth,
+                                isSpeakers: true,
+                              );
+                              final audCols = _columnsFor(
+                                constraints.maxWidth,
+                                isSpeakers: false,
+                              );
+                              return ListView(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                                children: [
+                                  Text(
+                                    'Speakers',
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.7),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  GridView.builder(
+                                    shrinkWrap: true,
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: spCols,
+                                      childAspectRatio: 0.80,
+                                      crossAxisSpacing: 8,
+                                      mainAxisSpacing: 8,
+                                    ),
+                                    itemCount: stage.speakers.length,
+                                    itemBuilder: (ctx, i) {
+                                      final sp = stage.speakers[i];
+                                      final canMod = stage.canLocalModerate &&
+                                          sp.stageRole != StageRole.host;
+                                      return StageSpeakerTile(
+                                        speaker: sp,
+                                        canModerate: canMod,
+                                        onTap: !canMod
+                                            ? null
+                                            : () => StageModerationSheet.show(
+                                                  ctx,
+                                                  displayName: sp.name,
+                                                  isSpeaker: true,
+                                                  isCoHost: sp.stageRole ==
+                                                      StageRole.coHost,
+                                                  onMakeCoHost: () =>
+                                                      notifier.makeCoHost(sp.id),
+                                                  onMute: () => notifier
+                                                      .muteParticipant(sp.id),
+                                                  onDemote: () => notifier
+                                                      .demoteToListener(sp.id),
+                                                  onKick: () => notifier
+                                                      .kickParticipant(sp.id),
+                                                ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 20),
+                                  if (stage.audience.isNotEmpty) ...[
+                                    Text(
+                                      'Audience · ${stage.audience.length}',
+                                      style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.7),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.4,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    GridView.builder(
+                                      shrinkWrap: true,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      gridDelegate:
+                                          SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: audCols,
+                                        childAspectRatio: 0.84,
+                                        crossAxisSpacing: 8,
+                                        mainAxisSpacing: 8,
+                                      ),
+                                      itemCount: stage.audience.length,
+                                      itemBuilder: (ctx, i) {
+                                        final p = stage.audience[i];
+                                        return StageAudienceTile(
+                                          participant: p,
+                                          onTap: !stage.canLocalModerate
+                                              ? null
+                                              : () => StageModerationSheet.show(
+                                                    ctx,
+                                                    displayName: p.name,
+                                                    isSpeaker: false,
+                                                    onPromote: () => notifier
+                                                        .promoteToSpeaker(p.id),
+                                                    onMakeCoHost: () => notifier
+                                                        .makeCoHost(p.id),
+                                                    onKick: () => notifier
+                                                        .kickParticipant(p.id),
+                                                  ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                          // Floating reactions overlay
+                          IgnorePointer(
+                            child: Stack(
+                              children: stage.activeReactions.map((r) {
+                                return Align(
+                                  alignment: Alignment(
+                                    (r.xOffset * 2) - 1,
+                                    0.72,
+                                  ),
+                                  child: Text(
+                                    r.emoji,
+                                    style: const TextStyle(fontSize: 28),
+                                  ),
+                                );
+                              }).toList(),
                             ),
                           ),
                         ],
                       ),
-                      SizedBox(height: 14),
-
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          childAspectRatio: 0.75,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                        ),
-                        itemCount: stageState.speakers.length,
-                        itemBuilder: (context, index) {
-                          final speaker = stageState.speakers[index];
-                          return _buildSpeakerTile(speaker);
-                        },
-                      ),
-                      SizedBox(height: 32),
-
-                      // Audience & Raised Hands
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'AUDIENCE & LISTENERS',
-                            style: TextStyle(
-                              color: context.colors.textMuted,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                          Text(
-                            '${stageState.audience.length}',
-                            style: TextStyle(
-                              color: context.colors.textPrimary54,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 14),
-
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          childAspectRatio: 0.85,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
-                        ),
-                        itemCount: stageState.audience.length,
-                        itemBuilder: (context, index) {
-                          final listener = stageState.audience[index];
-                          return _buildAudienceTile(listener);
-                        },
-                      ),
-                      SizedBox(height: 80),
-                    ],
-                  ),
+                    ),
+                    StageControlDock(
+                      canSpeak: stage.canLocalSpeak,
+                      isMuted: stage.isMicMuted,
+                      isHandRaised: stage.isHandRaised,
+                      room: audioService.room,
+                      activeRoute: audioService.activeAudioRoute,
+                      onToggleMic: notifier.toggleMic,
+                      onToggleHand: notifier.toggleHandRaise,
+                      onReaction: notifier.sendReaction,
+                      onSelectRoute: notifier.setAudioRoute,
+                      onLeave: _leave,
+                    ),
+                  ],
                 ),
-
-                // Bottom Stage Controls
-                _buildBottomControls(stageState, stageNotifier),
-              ],
-            ),
-          ),
-
-          // Floating Reactions Overlay
-          ...stageState.activeReactions.map(
-            (reaction) => _buildFloatingReaction(reaction),
-          ),
-        ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
-
 }

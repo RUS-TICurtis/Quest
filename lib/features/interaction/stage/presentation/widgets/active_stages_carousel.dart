@@ -12,8 +12,13 @@ import 'start_stage_sheet.dart';
 /// Interactive discovery carousel for active live audio Stages & Firesides.
 class ActiveStagesCarousel extends ConsumerWidget {
   final String? communityFilter;
+  final String? communityId;
 
-  const ActiveStagesCarousel({super.key, this.communityFilter});
+  const ActiveStagesCarousel({
+    super.key,
+    this.communityFilter,
+    this.communityId,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,13 +28,15 @@ class ActiveStagesCarousel extends ConsumerWidget {
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
       data: (stages) {
-        final filteredStages = communityFilter != null
-            ? stages
-                .where((s) =>
-                    s.communityName.toLowerCase() ==
-                    communityFilter!.toLowerCase())
-                .toList()
-            : stages;
+        final filteredStages = (communityId != null && communityId!.isNotEmpty)
+            ? stages.where((s) => s.communityId == communityId).toList()
+            : communityFilter != null
+                ? stages
+                    .where((s) =>
+                        s.communityName.toLowerCase() ==
+                        communityFilter!.toLowerCase())
+                    .toList()
+                : stages;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,6 +94,7 @@ class ActiveStagesCarousel extends ConsumerWidget {
                       StartStageSheet.show(
                         context,
                         defaultCommunity: communityFilter,
+                        communityId: communityId,
                       );
                     },
                   ),

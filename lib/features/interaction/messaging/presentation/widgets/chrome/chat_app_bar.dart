@@ -388,18 +388,17 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
             },
           ),
         if (!isAi &&
-            !thread.isGroup &&
             !thread.isChannel &&
-            (thread.otherUserId?.isNotEmpty ?? false)) ...[
+            (thread.isGroup || (thread.otherUserId?.isNotEmpty ?? false))) ...[
           IconButton(
             icon: Icon(LucideIcons.phone, color: colors.textPrimary, size: 20),
-            tooltip: 'Voice call',
+            tooltip: thread.isGroup ? 'Group call' : 'Voice call',
             onPressed: () {
               HapticFeedback.lightImpact();
               onCallPressed();
             },
           ),
-          if (onVideoCallPressed != null)
+          if (!thread.isGroup && onVideoCallPressed != null)
             IconButton(
               icon: Icon(LucideIcons.video, color: colors.textPrimary, size: 21),
               tooltip: 'Video call',
