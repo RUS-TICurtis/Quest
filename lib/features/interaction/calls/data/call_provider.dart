@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
-import 'package:livekit_client/livekit_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:quest/core/services/app_notification_service.dart';
 import 'package:quest/core/services/call_hardware_service.dart';
@@ -12,6 +12,7 @@ import 'package:quest/features/identity/auth/data/auth_provider.dart';
 import 'package:quest/features/interaction/calls/data/active_call_state.dart';
 import 'package:quest/features/interaction/calls/data/call_crypto_service.dart';
 import 'package:quest/features/interaction/calls/data/call_debug_collector.dart';
+import 'package:quest/features/interaction/calls/data/call_log_repository.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_repository.dart';
 import 'package:quest/features/interaction/calls/data/call_rtc_gateway.dart';
@@ -20,16 +21,19 @@ export 'package:quest/features/interaction/calls/data/active_call_state.dart';
 export 'package:quest/features/interaction/calls/data/call_rtc_gateway.dart';
 
 part 'parts/call_crypto_signaling_part.dart';
+part 'parts/call_media_actions_part.dart';
 part 'parts/call_rtc_lifecycle_part.dart';
 
 Future<bool> _defaultCallPermissionChecker(bool isVideo) async {
   if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
     return true;
   }
-  final perms = await [
+  final requests = <Permission>[
     Permission.microphone,
     if (isVideo) Permission.camera,
-  ].request();
+    if (Platform.isAndroid) Permission.bluetoothConnect,
+  ];
+  final perms = await requests.request();
   return perms[Permission.microphone]?.isGranted == true;
 }
 
@@ -60,20 +64,29 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
   CallRtcGateway? _rtcGateway;
   StreamSubscription<CallSession?>? _sessionSub;
   StreamSubscription<List<CallSignal>>? _signalSub;
+  StreamSubscription<CallAudioRoute>? _audioRouteSub;
+  StreamSubscription<CallAudioFocusEvent>? _audioFocusSub;
+  StreamSubscription<CallTelecomEvent>? _telecomSub;
+  StreamSubscription<bool>? _osPipSub;
   final StreamController<Uint8List> _signalingController =
       StreamController<Uint8List>.broadcast();
   final Set<String> _seenSignalIds = <String>{};
   final Set<String> _ackedCallIds = <String>{};
+  final Map<String, E2eKeyMaterial> _activeKeyMaterialByCallId =
+      <String, E2eKeyMaterial>{};
 
   Timer? _ringTimeoutTimer;
   Timer? _peerDropGraceTimer;
   Timer? _reconnectTimeoutTimer;
+  Timer? _heartbeatTimer;
   DhKeyPair? _localKeyPair;
   bool _isCaller = false;
   bool _dhCompleted = false;
   bool _rtcJoined = false;
   bool _terminalHandled = false;
   bool _disposed = false;
+  bool _hadQualityDegradation = false;
+  bool _mutedBeforeSystemHold = false;
   Future<void>? _prepareFuture;
   RtcCallCredentials? _pendingCredentials;
   CallDebugCollector? _debugCollector;
@@ -85,7 +98,11 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
   bool get _hasLiveActiveCall {
     final current = state.session;
-    return current != null && !current.isTerminal && !state.awaitingPostCallRating;
+    return current != null &&
+        !current.isTerminal &&
+        state.phase != CallPhase.idle &&
+        state.phase != CallPhase.ended &&
+        !state.awaitingPostCallRating;
   }
 
   String? _resolveCurrentUserId() {
@@ -96,18 +113,23 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
   @override
   ActiveCallState build() {
     _disposed = false;
+    _bindHardwareEventStreams();
     ref.onDispose(() {
       _disposed = true;
-      _ringTimeoutTimer?.cancel();
-      _ringTimeoutTimer = null;
-      _peerDropGraceTimer?.cancel();
-      _peerDropGraceTimer = null;
-      _reconnectTimeoutTimer?.cancel();
-      _reconnectTimeoutTimer = null;
+      _cancelTimers();
       _sessionSub?.cancel();
       _sessionSub = null;
       _signalSub?.cancel();
       _signalSub = null;
+      _audioRouteSub?.cancel();
+      _audioRouteSub = null;
+      _audioFocusSub?.cancel();
+      _audioFocusSub = null;
+      _telecomSub?.cancel();
+      _telecomSub = null;
+      _osPipSub?.cancel();
+      _osPipSub = null;
+      _activeKeyMaterialByCallId.clear();
       unawaited(AppNotificationService().cancelCallNotification());
       unawaited(CallHardwareService.instance.resetAll());
       unawaited(_releaseGateway());
@@ -132,6 +154,7 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
     final isCalleeBusy = await repo.hasActiveCallForUser(calleeId);
     if (isCalleeBusy) {
+      unawaited(CallHardwareService.instance.playTone(CallCueTone.busy));
       throw Exception('User is busy in another call');
     }
 
@@ -159,14 +182,27 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
     final peer = await repo.fetchPeerInfo(calleeId);
     final isVideo = callType == CallType.video;
+    final routes = await CallHardwareService.instance.getAvailableAudioRoutes();
+    final defaultRoute = _pickInitialAudioRoute(isVideo: isVideo, routes: routes);
 
     state = ActiveCallState(
+      phase: CallPhase.outgoingRinging,
       session: session,
       peer: peer,
-      isConnecting: true,
-      isSpeakerOn: isVideo,
+      activeAudioRoute: defaultRoute,
+      availableAudioRoutes: routes,
       isLocalVideoEnabled: isVideo,
     );
+
+    unawaited(
+      CallHardwareService.instance.reportOutgoingCall(
+        callId: session.id,
+        peerName: peer.displayName,
+        isVideo: isVideo,
+      ),
+    );
+    unawaited(CallHardwareService.instance.playTone(CallCueTone.ringback));
+    unawaited(_syncHardwareState());
 
     _startRingTimeout(session.id);
     _subscribeToSessionAndSignals(session.id);
@@ -181,7 +217,32 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     }
     _ackedCallIds.add(session.id);
 
-    if (_hasLiveActiveCall && state.session?.id != session.id) {
+    final current = state.session;
+    final currentUserId = _resolveCurrentUserId();
+
+    // Deterministic glare tie-breaker when two users call each other simultaneously
+    if (state.phase == CallPhase.outgoingRinging &&
+        current != null &&
+        current.calleeId == session.callerId &&
+        currentUserId != null) {
+      if (currentUserId.compareTo(session.callerId) > 0) {
+        // Yield our outgoing call and seamlessly accept the peer's call
+        final outgoingId = current.id;
+        unawaited(
+          ref.read(callRepositoryProvider).discardCall(
+                outgoingId,
+                status: CallStatus.ended,
+                reason: CallDiscardReason.hangup,
+              ),
+        );
+        await acceptIncomingCall(session);
+        return;
+      }
+      // Lower UUID keeps its outgoing call; peer will yield and accept ours
+      return;
+    }
+
+    if (_hasLiveActiveCall && current?.id != session.id) {
       await declineIncomingCall(session, reason: CallDiscardReason.busy);
       return;
     }
@@ -193,14 +254,26 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     }
   }
 
+  void silenceIncomingRing() {
+    unawaited(CallHardwareService.instance.silenceRingtone());
+    if (!_disposed && state.phase == CallPhase.incomingRinging) {
+      state = state.copyWith(phase: CallPhase.incomingSilenced);
+    }
+  }
+
   Future<void> acceptIncomingCall(CallSession session) async {
-    if (_hasLiveActiveCall && state.session?.id != session.id) {
+    if (_hasLiveActiveCall &&
+        state.session?.id != session.id &&
+        !state.isIncomingRinging) {
       await declineIncomingCall(session, reason: CallDiscardReason.busy);
       return;
     }
 
     final repo = ref.read(callRepositoryProvider);
     final crypto = ref.read(callCryptoServiceProvider);
+
+    unawaited(CallHardwareService.instance.silenceRingtone());
+    unawaited(AppNotificationService().cancelCallNotification());
 
     await _resetCallRuntimeState();
     _isCaller = false;
@@ -221,11 +294,29 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
     if (session.gAHash != null) {
       _localKeyPair = crypto.generateKeyPair();
-      await repo.acceptCallWithKey(
+      final result = await repo.acceptCallWithKey(
         session.id,
         gB: _localKeyPair!.publicHex,
         protocol: protocol,
       );
+      if (result.outcome == AcceptCallOutcome.alreadyAnsweredElsewhere) {
+        if (!_disposed) {
+          state = const ActiveCallState(
+            phase: CallPhase.ended,
+            errorMessage: 'Call answered on another device',
+          );
+        }
+        return;
+      }
+      if (result.outcome != AcceptCallOutcome.accepted) {
+        if (!_disposed) {
+          state = const ActiveCallState(
+            phase: CallPhase.ended,
+            errorMessage: 'Call is no longer active',
+          );
+        }
+        return;
+      }
       _debugCollector!.markAnswered();
       _debugCollector!.updateE2eState(dhStage: 'g_b_sent');
     } else {
@@ -245,13 +336,18 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       protocol: protocol,
     );
 
+    final routes = await CallHardwareService.instance.getAvailableAudioRoutes();
+    final defaultRoute = _pickInitialAudioRoute(isVideo: isVideo, routes: routes);
+
     state = ActiveCallState(
+      phase: CallPhase.connecting,
       session: updatedLocal,
       peer: peer,
-      isConnecting: true,
-      isSpeakerOn: isVideo,
+      activeAudioRoute: defaultRoute,
+      availableAudioRoutes: routes,
       isLocalVideoEnabled: isVideo,
     );
+    unawaited(_syncHardwareState());
 
     _subscribeToSessionAndSignals(session.id);
     _prepareFuture = _prepareRtcGateway(updatedLocal);
@@ -269,51 +365,39 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
   Future<void> declineIncomingCall(
     Object sessionOrCallId, {
     CallDiscardReason reason = CallDiscardReason.hangup,
+  });
+
+  Future<void> joinCallSession(
+    String callId, {
+    CallLaunchAction action = CallLaunchAction.inspect,
   }) async {
-    final String callId;
-    if (sessionOrCallId is CallSession) {
-      callId = sessionOrCallId.id;
-    } else if (sessionOrCallId is String) {
-      callId = sessionOrCallId;
-    } else {
-      throw ArgumentError.value(
-        sessionOrCallId,
-        'sessionOrCallId',
-        'Expected CallSession or String call ID',
-      );
+    if (action == CallLaunchAction.decline) {
+      await declineIncomingCall(callId);
+      return;
     }
 
-    final status = reason == CallDiscardReason.missed
-        ? CallStatus.missed
-        : CallStatus.declined;
-
-    await ref.read(callRepositoryProvider).discardCall(
-          callId,
-          status: status,
-          reason: reason,
-          durationSeconds: 0,
-          needRating: false,
-          needDebug: reason == CallDiscardReason.disconnect,
-        );
-  }
-
-  Future<void> joinCallSession(String callId) async {
     if (state.session?.id == callId &&
-        (_rtcJoined || state.isConnecting || state.isConnected)) {
+        (_rtcJoined ||
+            state.phase == CallPhase.connecting ||
+            state.phase == CallPhase.connected ||
+            state.phase == CallPhase.outgoingRinging)) {
+      if (state.isMinimized && !_disposed) {
+        state = state.copyWith(isMinimized: false);
+      }
       return;
     }
 
     final repo = ref.read(callRepositoryProvider);
     final currentUserId = _resolveCurrentUserId();
 
-    state = state.copyWith(isConnecting: true, clearError: true);
+    state = state.copyWith(phase: CallPhase.connecting, clearError: true);
 
     try {
       final session = await repo.getCallSession(callId);
       if (_disposed) return;
       if (session == null) {
         state = state.copyWith(
-          isConnecting: false,
+          phase: CallPhase.ended,
           errorMessage: 'Call not found',
         );
         return;
@@ -326,23 +410,50 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 
       if (session.isTerminal) {
         state = state.copyWith(
+          phase: CallPhase.ended,
           session: session,
           peer: peer,
-          isConnecting: false,
-          isConnected: false,
           lastDiscardReason: session.discardReason,
-          awaitingPostCallRating: session.needRating,
+          awaitingPostCallRating: false,
         );
         return;
       }
 
-      // If callee deep-linked directly into /call/:id (e.g. from push notification)
-      // while the call is still ringing or awaiting callee's DH g_b, run full accept flow.
       final isCallee = session.callerId != currentUserId;
-      if (isCallee &&
-          (session.status == CallStatus.ringing ||
-              (session.gAHash != null && session.gB == null))) {
-        await acceptIncomingCall(session);
+      if (isCallee && session.status == CallStatus.ringing) {
+        if (action == CallLaunchAction.accept) {
+          await acceptIncomingCall(session);
+          return;
+        }
+        // Inspecting an incoming call (e.g. notification body tap) MUST show
+        // the incoming call UI and NEVER auto-answer.
+        await _resetCallRuntimeState();
+        _isCaller = false;
+        state = ActiveCallState(
+          phase: CallPhase.incomingRinging,
+          session: session,
+          peer: peer,
+          isLocalVideoEnabled: session.callType == CallType.video,
+        );
+        _subscribeToSessionAndSignals(session.id);
+        _startCalleeRingTimeout(session.id);
+        unawaited(acknowledgeIncomingCall(session));
+        unawaited(
+          CallHardwareService.instance
+              .setSideKeyInterceptMode(CallSideKeyMode.ringing),
+        );
+        return;
+      }
+
+      // Rejoin guard for already-accepted E2EE calls
+      final cachedMaterial = _activeKeyMaterialByCallId[session.id];
+      if (session.gAHash != null && cachedMaterial == null) {
+        state = ActiveCallState(
+          phase: CallPhase.ended,
+          session: session,
+          peer: peer,
+          errorMessage: 'This encrypted call is active on another device',
+        );
         return;
       }
 
@@ -356,32 +467,33 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
       );
 
       final isVideo = session.callType == CallType.video;
+      final routes = await CallHardwareService.instance.getAvailableAudioRoutes();
+      final defaultRoute =
+          _pickInitialAudioRoute(isVideo: isVideo, routes: routes);
+
       state = ActiveCallState(
+        phase: CallPhase.connecting,
         session: session,
         peer: peer,
-        isConnecting: true,
-        isSpeakerOn: isVideo,
+        activeAudioRoute: defaultRoute,
+        availableAudioRoutes: routes,
         isLocalVideoEnabled: isVideo,
+        emojiFingerprint: cachedMaterial?.emojiFingerprint ?? const [],
+        keyFingerprint: cachedMaterial?.keyFingerprint,
+        isE2eVerified: cachedMaterial != null,
       );
 
       _subscribeToSessionAndSignals(session.id);
       _prepareFuture = _prepareRtcGateway(session);
 
-      if (session.gAHash == null) {
-        _dhCompleted = true;
-        _debugCollector?.updateE2eState(
-          dhStage: 'legacy_unencrypted',
-          agoraEncryptionEnabled: false,
-          encryptionMode: 'none',
-        );
-        await _joinRtcWithMaterial(session, null);
-      }
+      _dhCompleted = true;
+      await _joinRtcWithMaterial(session, cachedMaterial);
     } catch (e) {
       debugPrint('[CallController] joinCallSession failed: $e');
       _debugCollector?.recordError(e.toString());
       if (!_disposed) {
         state = state.copyWith(
-          isConnecting: false,
+          phase: CallPhase.ended,
           errorMessage: e.toString(),
         );
       }
@@ -401,210 +513,82 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     );
   }
 
-  Future<void> toggleMute() async {
-    final next = !state.isMuted;
-    await _rtcGateway?.setMicrophoneEnabled(!next);
-    state = state.copyWith(isMuted: next);
-  }
-
-  Future<void> toggleSpeaker() async {
-    if (!CallHardwareService.isMobile) return;
-    final next = !state.isSpeakerOn;
-    await _rtcGateway?.setSpeakerphoneOn(next);
-    state = state.copyWith(isSpeakerOn: next);
-    // Near-ear proximity screen-off applies ONLY on earpiece voice calls
-    final isVideo = state.session?.callType == CallType.video;
-    await CallHardwareService.instance.setProximityEnabled(!isVideo && !next);
-  }
-
-  Future<void> toggleCamera() async {
-    final next = !state.isLocalVideoEnabled;
-    if (next && CallHardwareService.isMobile) {
-      var camStatus = await Permission.camera.status;
-      if (!camStatus.isGranted) {
-        camStatus = await Permission.camera.request();
-      }
-      if (!camStatus.isGranted) return;
+  bool _shouldSampleRating({
+    required String? callId,
+    required bool wasConnected,
+    required CallDiscardReason reason,
+  }) {
+    if (!wasConnected ||
+        reason == CallDiscardReason.missed ||
+        reason == CallDiscardReason.busy) {
+      return false;
     }
-    await _rtcGateway?.setCameraEnabled(next);
-    state = state.copyWith(isLocalVideoEnabled: next);
-  }
-
-  Future<void> toggleScreenShare() async {
-    if (CallHardwareService.isMobile) return;
-    final next = !state.isScreenSharing;
-    await _rtcGateway?.setScreenShareEnabled(next);
-    state = state.copyWith(isScreenSharing: next);
-  }
-
-  Future<void> switchCamera() async {
-    if (!CallHardwareService.isMobile) return;
-    await _rtcGateway?.switchCamera();
-  }
-
-  Future<void> endCall({
-    CallDiscardReason reason = CallDiscardReason.hangup,
-  }) async {
-    if (_terminalHandled) {
-      return;
+    if (_hadQualityDegradation || reason == CallDiscardReason.disconnect) {
+      return true;
     }
-    _terminalHandled = true;
+    if (callId == null || callId.isEmpty) return false;
+    return callId.hashCode.abs() % 5 == 0; // ~20% sampling like Telegram
+  }
+
+  CallAudioRoute _pickInitialAudioRoute({
+    required bool isVideo,
+    required List<CallAudioRouteInfo> routes,
+  }) {
+    if (routes.any((r) => r.route == CallAudioRoute.bluetooth)) {
+      return CallAudioRoute.bluetooth;
+    }
+    if (routes.any((r) => r.route == CallAudioRoute.wiredHeadset)) {
+      return CallAudioRoute.wiredHeadset;
+    }
+    return isVideo ? CallAudioRoute.speaker : CallAudioRoute.earpiece;
+  }
+
+  Future<void> _sendControlSignal(Map<String, dynamic> payload) async {
+    try {
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      await sendSignalingData(bytes);
+    } catch (e) {
+      debugPrint('[CallController] control signal notice: $e');
+    }
+  }
+
+  void _cancelTimers() {
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
     _peerDropGraceTimer?.cancel();
     _peerDropGraceTimer = null;
     _reconnectTimeoutTimer?.cancel();
     _reconnectTimeoutTimer = null;
-
-    final session = state.session;
-    final callId = session?.id;
-    final durationSeconds = _computeDurationSeconds(session, reason);
-    final status = switch (reason) {
-      CallDiscardReason.missed => CallStatus.missed,
-      CallDiscardReason.busy => CallStatus.declined,
-      CallDiscardReason.hangup || CallDiscardReason.disconnect => CallStatus.ended,
-    };
-
-    final wasConnected =
-        _connectedAt != null || state.isConnected || durationSeconds > 0;
-    final needRating = wasConnected &&
-        reason != CallDiscardReason.missed &&
-        reason != CallDiscardReason.busy;
-    final needDebug = reason == CallDiscardReason.disconnect ||
-        state.errorMessage != null ||
-        session?.needDebug == true;
-
-    _debugCollector?.markDiscarded(
-      status: status,
-      reason: reason,
-      durationSeconds: durationSeconds,
-    );
-
-    _sessionSub?.cancel();
-    _sessionSub = null;
-    _signalSub?.cancel();
-    _signalSub = null;
-    unawaited(AppNotificationService().cancelCallNotification());
-    unawaited(CallHardwareService.instance.resetAll());
-    await _releaseGateway();
-
-    if (callId != null) {
-      try {
-        await ref.read(callRepositoryProvider).discardCall(
-              callId,
-              status: status,
-              reason: reason,
-              durationSeconds: durationSeconds,
-              needRating: needRating,
-              needDebug: needDebug,
-            );
-      } catch (e) {
-        debugPrint('[CallController] discardCall notice: $e');
-      }
-    }
-
-    if (needDebug) {
-      await uploadDebugLogs();
-    }
-
-    if (_disposed) return;
-
-    final terminalSession = session?.copyWith(
-      status: status,
-      discardReason: reason,
-      durationSeconds: durationSeconds,
-      needRating: needRating,
-      needDebug: needDebug,
-      endedAt: DateTime.now().toUtc(),
-    );
-
-    state = state.copyWith(
-      session: terminalSession,
-      isConnecting: false,
-      isConnected: false,
-      isReconnecting: false,
-      isPeerReconnecting: false,
-      isScreenSharing: false,
-      connectionQuality: ConnectionQuality.unknown,
-      clearRoom: true,
-      clearRemoteParticipantId: true,
-      clearConnectedAt: true,
-      lastDiscardReason: reason,
-      awaitingPostCallRating: needRating,
-    );
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
   }
 
+  void _bindHardwareEventStreams();
+  Future<void> toggleMute();
+  Future<void> setAudioRoute(CallAudioRoute route);
+  Future<void> toggleSpeaker();
+  Future<void> refreshAudioRoutes();
+  Future<void> toggleCamera();
+  Future<void> requestVideoUpgrade();
+  Future<void> acceptVideoUpgrade();
+  Future<void> declineVideoUpgrade();
+  Future<void> downgradeToVoice();
+  Future<void> toggleScreenShare();
+  Future<void> switchCamera();
+  void setMinimized(bool minimized);
+  void setOsPipActive(bool inPip);
+  Future<void> endCall({CallDiscardReason reason = CallDiscardReason.hangup});
   Future<void> submitPostCallRating({
     required int rating,
     required List<String> problemTags,
     String? comment,
     bool userInitiative = false,
-  }) async {
-    if (rating < 1 || rating > 5) {
-      throw ArgumentError.value(rating, 'rating', 'Rating must be between 1 and 5');
-    }
-    final callId = state.session?.id;
-    final raterId = _resolveCurrentUserId();
-    if (callId == null || raterId == null) {
-      throw StateError('Missing call session or authenticated user for rating');
-    }
-
-    state = state.copyWith(isSubmittingRating: true, clearError: true);
-    try {
-      final repo = ref.read(callRepositoryProvider);
-      await repo.submitCallRating(
-        CallRating(
-          callId: callId,
-          raterId: raterId,
-          rating: rating,
-          problemTags: problemTags,
-          comment: comment,
-          userInitiative: userInitiative,
-        ),
-      );
-      if ((problemTags.isNotEmpty || rating <= 3) && !state.debugUploaded) {
-        await uploadDebugLogs();
-      }
-      await dismissPostCallSummary();
-    } catch (e) {
-      if (!_disposed) {
-        state = state.copyWith(
-          isSubmittingRating: false,
-          errorMessage: e.toString(),
-        );
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> dismissPostCallSummary() async {
-    await _resetCallRuntimeState();
-    if (!_disposed) {
-      state = const ActiveCallState();
-    }
-  }
-
-  Future<void> uploadDebugLogs() async {
-    final callId = state.session?.id;
-    final collector = _debugCollector;
-    if (callId == null || collector == null || state.debugUploaded) {
-      return;
-    }
-    try {
-      await ref.read(callRepositoryProvider).uploadCallDebugLog(
-            callId: callId,
-            debugData: collector.toRedactedJson(),
-          );
-      if (!_disposed) {
-        state = state.copyWith(debugUploaded: true);
-      }
-    } catch (e) {
-      debugPrint('[CallController] uploadDebugLogs notice: $e');
-    }
-  }
-
+  });
+  Future<void> dismissPostCallSummary();
+  Future<void> uploadDebugLogs();
 
   void _startRingTimeout(String callId);
+  void _startCalleeRingTimeout(String callId);
   void _startHandshakeTimeout(String callId);
   void _subscribeToSessionAndSignals(String callId);
   Future<void> _completeCalleeDh(CallSession updated);
@@ -613,6 +597,7 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
     CallSession session,
     E2eKeyMaterial? material,
   );
+  Future<void> _syncHardwareState();
   Future<void> _handleRemoteTerminal(CallSession updated);
   Future<void> _releaseGateway();
   Future<void> _resetCallRuntimeState();
@@ -620,7 +605,7 @@ abstract class _CallControllerBase extends Notifier<ActiveCallState> {
 }
 
 class CallController extends _CallControllerBase
-    with _CallCryptoSignalingPart, _CallRtcLifecyclePart {}
+    with _CallCryptoSignalingPart, _CallMediaActionsPart, _CallRtcLifecyclePart {}
 
 final callControllerProvider =
     NotifierProvider<CallController, ActiveCallState>(CallController.new);

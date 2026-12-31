@@ -30,6 +30,8 @@ enum PushNotificationType {
   messageMuted('MESSAGE_MUTED'),
   sessionRevoke('SESSION_REVOKE'),
   phoneCallRequest('PHONE_CALL_REQUEST'),
+  phoneCallCancel('PHONE_CALL_CANCEL'),
+  phoneCallAnsweredElsewhere('PHONE_CALL_ANSWERED_ELSEWHERE'),
   gameInvite('GAME_INVITE'),
   messageAnnouncement('MESSAGE_ANNOUNCEMENT'),
   unknown('UNKNOWN');
@@ -43,6 +45,8 @@ enum PushNotificationType {
       case PushNotificationType.messageDeleted:
       case PushNotificationType.messageMuted:
       case PushNotificationType.sessionRevoke:
+      case PushNotificationType.phoneCallCancel:
+      case PushNotificationType.phoneCallAnsweredElsewhere:
         return true;
       case PushNotificationType.messageNew:
       case PushNotificationType.phoneCallRequest:
@@ -75,6 +79,7 @@ class PushPayload {
   final String? roomId;
   final String? senderId;
   final String? senderName;
+  final String? senderAvatarUrl;
   final String? messageId;
   final String? messagePreview;
   final String? callId;
@@ -93,6 +98,7 @@ class PushPayload {
     this.roomId,
     this.senderId,
     this.senderName,
+    this.senderAvatarUrl,
     this.messageId,
     this.messagePreview,
     this.callId,
@@ -171,6 +177,11 @@ class PushPayload {
       roomId: _pickString(normalized, 'roomId', 'room_id'),
       senderId: _pickString(normalized, 'senderId', 'sender_id'),
       senderName: _pickString(normalized, 'senderName', 'sender_name'),
+      senderAvatarUrl: _pickString(
+        normalized,
+        'senderAvatarUrl',
+        'caller_avatar_url',
+      ),
       messageId: _pickString(normalized, 'messageId', 'message_id'),
       messagePreview: _pickText(
         normalized,
@@ -234,7 +245,7 @@ class PushPayload {
         return null;
       case PushNotificationType.phoneCallRequest:
         if (callId != null && callId!.isNotEmpty) {
-          return '/call/$callId';
+          return '/call/$callId?action=incoming';
         }
         return null;
       case PushNotificationType.messageAnnouncement:
@@ -245,6 +256,8 @@ class PushPayload {
       case PushNotificationType.readHistory:
       case PushNotificationType.messageMuted:
       case PushNotificationType.sessionRevoke:
+      case PushNotificationType.phoneCallCancel:
+      case PushNotificationType.phoneCallAnsweredElsewhere:
       case PushNotificationType.unknown:
         return null;
     }
@@ -257,6 +270,7 @@ class PushPayload {
       'roomId': ?roomId,
       'senderId': ?senderId,
       'senderName': ?senderName,
+      'senderAvatarUrl': ?senderAvatarUrl,
       'messageId': ?messageId,
       'messagePreview': ?messagePreview,
       'callId': ?callId,
@@ -305,6 +319,8 @@ class PushTemplateFormatter {
       case PushNotificationType.readHistory:
       case PushNotificationType.messageMuted:
       case PushNotificationType.sessionRevoke:
+      case PushNotificationType.phoneCallCancel:
+      case PushNotificationType.phoneCallAnsweredElsewhere:
       case PushNotificationType.unknown:
         final title = payload.title ?? 'Quest';
         final body = payload.body ?? payload.messagePreview ?? '';

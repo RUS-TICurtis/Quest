@@ -19,6 +19,8 @@ type PushEventType =
   | "MESSAGE_MUTED"
   | "SESSION_REVOKE"
   | "PHONE_CALL_REQUEST"
+  | "PHONE_CALL_CANCEL"
+  | "PHONE_CALL_ANSWERED_ELSEWHERE"
   | "GAME_INVITE"
   | "MESSAGE_ANNOUNCEMENT";
 
@@ -30,6 +32,7 @@ interface PushDeviceRow {
 interface OutboundDispatchItem {
   userId: string;
   silent: boolean;
+  dataOnlyAndroid?: boolean;
   title?: string;
   body?: string;
   ttl?: string;
@@ -134,6 +137,7 @@ function buildFcmTokenPayload(token: string, item: OutboundDispatchItem) {
         data: coerceFcmData({ ...item.data, silent: "true" }),
         android: {
           priority: "high",
+          ...(item.ttl ? { ttl: item.ttl } : {}),
         },
         apns: {
           headers: {
@@ -143,6 +147,38 @@ function buildFcmTokenPayload(token: string, item: OutboundDispatchItem) {
           payload: {
             aps: {
               "content-available": 1,
+            },
+          },
+        },
+      },
+    };
+  }
+
+  if (item.dataOnlyAndroid) {
+    // Data-only on Android (no top-level notification block) so FirebaseMessagingService
+    // always invokes our background handler / TelecomManager full-screen call stack even when terminated.
+    return {
+      message: {
+        token,
+        data: coerceFcmData(item.data),
+        android: {
+          priority: "high",
+          ...(item.ttl ? { ttl: item.ttl } : {}),
+        },
+        apns: {
+          headers: {
+            "apns-priority": "10",
+          },
+          payload: {
+            aps: {
+              alert: {
+                title: item.title ?? "",
+                body: item.body ?? "",
+              },
+              sound: "default",
+              "mutable-content": 1,
+              "content-available": 1,
+              ...(item.threadId ? { "thread-id": item.threadId } : {}),
             },
           },
         },
@@ -741,19 +777,28 @@ async function handlePhoneCallRequest(
     });
   }
 
-  const callerName = await resolveProfileName(admin, callerId);
+  const [callerName, callerProfileRes] = await Promise.all([
+    resolveProfileName(admin, callerId),
+    admin
+      .from("profiles")
+      .select("avatar_url")
+      .eq("id", callerId)
+      .maybeSingle(),
+  ]);
+  const callerAvatarUrl = optStr(callerProfileRes.data?.avatar_url);
   const title = callerName;
   const body =
-    callType === "video" ? "Incoming video call" : "Incoming audio call";
-  const route = `/call/${callId}`;
+    callType === "video" ? "Incoming video call" : "Incoming voice call";
+  const route = `/call/${callId}?action=incoming`;
 
   const item: OutboundDispatchItem = {
     userId: calleeId,
     silent: false,
+    dataOnlyAndroid: true,
     title,
     body,
-    ttl: "30s",
-    channelId: "quest_chat",
+    ttl: "45s",
+    channelId: "quest_calls",
     tag: `call_${callId}`,
     threadId: roomId ?? callId,
     data: {
@@ -763,6 +808,7 @@ async function handlePhoneCallRequest(
       callType,
       senderId: callerId,
       senderName: callerName,
+      ...(callerAvatarUrl ? { senderAvatarUrl: callerAvatarUrl } : {}),
       ...(roomId ? { roomId } : {}),
       title,
       body,
@@ -774,6 +820,59 @@ async function handlePhoneCallRequest(
   return jsonResponse({
     ok: true,
     eventType: "PHONE_CALL_REQUEST",
+    ...stats,
+  });
+}
+
+async function handlePhoneCallUpdate(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  rec: Record<string, unknown>,
+  oldRec: Record<string, unknown> | null
+): Promise<Response> {
+  const prevStatus = optStr(oldRec?.status);
+  const nextStatus = optStr(rec.status);
+  const callId = optStr(rec.id ?? rec.callId);
+  const calleeId = optStr(rec.callee_id ?? rec.calleeId);
+  const roomId = optStr(rec.room_id ?? rec.roomId);
+
+  if (!callId || !calleeId || !nextStatus) {
+    return jsonResponse({ ok: true, skipped: true, reason: "missing_call_update_fields" });
+  }
+  if (prevStatus && prevStatus !== "ringing") {
+    return jsonResponse({ ok: true, skipped: true, reason: "previous_status_not_ringing" });
+  }
+
+  const eventType: PushEventType | null =
+    nextStatus === "accepted"
+      ? "PHONE_CALL_ANSWERED_ELSEWHERE"
+      : nextStatus === "ended" || nextStatus === "missed" || nextStatus === "declined"
+      ? "PHONE_CALL_CANCEL"
+      : null;
+
+  if (!eventType) {
+    return jsonResponse({ ok: true, skipped: true, reason: `ignored_call_status:${nextStatus}` });
+  }
+
+  const item: OutboundDispatchItem = {
+    userId: calleeId,
+    silent: true,
+    ttl: "30s",
+    channelId: "quest_calls",
+    tag: `call_${callId}`,
+    threadId: roomId ?? callId,
+    data: {
+      type: eventType,
+      userId: calleeId,
+      callId,
+      status: nextStatus,
+      ...(roomId ? { roomId } : {}),
+    },
+  };
+
+  const stats = await dispatchItemsToDevices(admin, [item]);
+  return jsonResponse({
+    ok: true,
+    eventType,
     ...stats,
   });
 }
@@ -1116,6 +1215,10 @@ serve(async (req: Request) => {
         return await handlePhoneCallRequest(admin, record, true);
       }
 
+      if (table === "call_sessions" && webhookOp === "UPDATE" && record) {
+        return await handlePhoneCallUpdate(admin, record, oldRecord);
+      }
+
       if (
         table === "game_invites" &&
         (webhookOp === "INSERT" || webhookOp === "UPDATE") &&
@@ -1166,6 +1269,13 @@ serve(async (req: Request) => {
           admin,
           isPlainObject(rawBody.record) ? rawBody.record : rawBody,
           false
+        );
+      case "PHONE_CALL_CANCEL":
+      case "PHONE_CALL_ANSWERED_ELSEWHERE":
+        return await handlePhoneCallUpdate(
+          admin,
+          isPlainObject(rawBody.record) ? rawBody.record : rawBody,
+          isPlainObject(rawBody.old_record) ? rawBody.old_record : null
         );
       default:
         return jsonResponse(

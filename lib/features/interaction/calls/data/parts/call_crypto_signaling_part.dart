@@ -17,6 +17,21 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
   }
 
   @override
+  void _startCalleeRingTimeout(String callId) {
+    _ringTimeoutTimer?.cancel();
+    final timeout = ref.read(callRingTimeoutProvider);
+    _ringTimeoutTimer = Timer(timeout, () {
+      if (_disposed || _terminalHandled) return;
+      final current = state.session;
+      if (current != null &&
+          current.id == callId &&
+          state.isIncomingRinging) {
+        unawaited(declineIncomingCall(current, reason: CallDiscardReason.missed));
+      }
+    });
+  }
+
+  @override
   void _startHandshakeTimeout(String callId) {
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = Timer(const Duration(seconds: 20), () {
@@ -67,6 +82,7 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
             'signaling_received',
             {'byte_length': decoded.length},
           );
+          _handleControlSignalIfApplicable(decoded);
           if (!_signalingController.isClosed) {
             _signalingController.add(decoded);
           }
@@ -76,6 +92,61 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
         debugPrint('[CallController] signaling stream error: $err');
       },
     );
+  }
+
+  void _handleControlSignalIfApplicable(Uint8List decoded) {
+    try {
+      final raw = utf8.decode(decoded);
+      if (!raw.startsWith('{')) return;
+      final parsed = jsonDecode(raw);
+      if (parsed is! Map) return;
+      final kind = parsed['kind']?.toString();
+      switch (kind) {
+        case 'video_upgrade_request':
+          if (!_disposed && state.phase == CallPhase.connected) {
+            state = state.copyWith(incomingVideoUpgradeRequest: true);
+          }
+        case 'video_upgrade_accept':
+          if (!_disposed && state.phase == CallPhase.connected) {
+            unawaited(() async {
+              await _rtcGateway?.setCameraEnabled(true);
+              if (state.activeAudioRoute == CallAudioRoute.earpiece) {
+                await CallHardwareService.instance
+                    .setAudioRoute(CallAudioRoute.speaker);
+                await _rtcGateway?.setSpeakerphoneOn(true);
+              }
+              if (!_disposed) {
+                state = state.copyWith(
+                  isVideoUpgradePending: false,
+                  isLocalVideoEnabled: true,
+                  activeAudioRoute:
+                      state.activeAudioRoute == CallAudioRoute.earpiece
+                          ? CallAudioRoute.speaker
+                          : state.activeAudioRoute,
+                );
+              }
+              await _syncHardwareState();
+            }());
+          }
+        case 'video_upgrade_decline':
+          if (!_disposed) {
+            state = state.copyWith(
+              isVideoUpgradePending: false,
+              errorMessage: 'Peer declined video switch',
+            );
+          }
+        case 'video_downgrade':
+          if (!_disposed) {
+            state = state.copyWith(
+              incomingVideoUpgradeRequest: false,
+              isRemoteVideoEnabled: false,
+            );
+            unawaited(_syncHardwareState());
+          }
+      }
+    } catch (_) {
+      // Non-JSON signaling payloads pass through untouched
+    }
   }
 
   Future<void> _handleSessionUpdate(CallSession updated) async {
@@ -93,10 +164,27 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
       return;
     }
 
+    // If callee was viewing incoming ringing screen and answered on another device
+    if (state.isIncomingRinging && updated.status == CallStatus.accepted) {
+      unawaited(CallHardwareService.instance.silenceRingtone());
+      unawaited(AppNotificationService().cancelCallNotification());
+      if (!_disposed) {
+        state = state.copyWith(
+          phase: CallPhase.ended,
+          errorMessage: 'Call answered on another device',
+        );
+      }
+      return;
+    }
+
     if (updated.status == CallStatus.accepted) {
       _ringTimeoutTimer?.cancel();
       _ringTimeoutTimer = null;
+      unawaited(CallHardwareService.instance.stopTones());
       _debugCollector?.markAnswered(updated.answeredAt);
+      if (!_disposed && state.phase == CallPhase.outgoingRinging) {
+        state = state.copyWith(phase: CallPhase.connecting);
+      }
 
       if (_isCaller && !_dhCompleted) {
         if (updated.gB != null && _localKeyPair != null) {
@@ -134,6 +222,7 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
         gABytes: _localKeyPair!.publicBytes256,
         callId: updated.id,
       );
+      _activeKeyMaterialByCallId[updated.id] = material;
 
       _debugCollector?.updateE2eState(
         dhStage: 'verified',
@@ -204,6 +293,7 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
         gABytes: gABytes,
         callId: updated.id,
       );
+      _activeKeyMaterialByCallId[updated.id] = material;
 
       if (updated.keyFingerprint != null &&
           updated.keyFingerprint != material.keyFingerprint) {
@@ -257,5 +347,4 @@ mixin _CallCryptoSignalingPart on _CallControllerBase {
     }
     await endCall(reason: CallDiscardReason.disconnect);
   }
-
 }

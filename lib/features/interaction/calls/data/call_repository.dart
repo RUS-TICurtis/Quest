@@ -7,6 +7,23 @@ import 'package:quest/core/env/env.dart';
 import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+enum AcceptCallOutcome {
+  accepted,
+  alreadyAnsweredElsewhere,
+  alreadyEnded,
+  notFound,
+}
+
+class AcceptCallResult {
+  final AcceptCallOutcome outcome;
+  final CallSession? session;
+
+  const AcceptCallResult({
+    required this.outcome,
+    this.session,
+  });
+}
+
 abstract class CallRepository {
   factory CallRepository(SupabaseClient supabase) = SupabaseCallRepository;
 
@@ -28,7 +45,7 @@ abstract class CallRepository {
 
   Future<bool> hasActiveCallForUser(String userId);
 
-  Future<void> acceptCallWithKey(
+  Future<AcceptCallResult> acceptCallWithKey(
     String callId, {
     required String gB,
     CallProtocol? protocol,
@@ -39,6 +56,8 @@ abstract class CallRepository {
     required String gA,
     required String keyFingerprint,
   });
+
+  Future<void> touchCallHeartbeat(String callId);
 
   Future<void> discardCall(
     String callId, {
@@ -98,6 +117,7 @@ class SupabaseCallRepository implements CallRepository {
             .replaceAll('-', '');
     final channelId = rawChannelId.substring(0, min(32, rawChannelId.length));
 
+    // Push delivery is triggered automatically server-side via DB trigger `trg_push_call_sessions`.
     final row = await _supabase
         .from('call_sessions')
         .insert({
@@ -113,22 +133,7 @@ class SupabaseCallRepository implements CallRepository {
         .select()
         .single();
 
-    final session = CallSession.fromJson(row);
-
-    // Fire non-blocking push notification so backgrounded/killed callees ring
-    unawaited(
-      _supabase.functions
-          .invoke(
-            'dispatch-push-notification',
-            body: {
-              'type': 'PHONE_CALL_REQUEST',
-              'record': row,
-            },
-          )
-          .catchError((_) => FunctionResponse(status: 200)),
-    );
-
-    return session;
+    return CallSession.fromJson(row);
   }
 
   @override
@@ -175,17 +180,80 @@ class SupabaseCallRepository implements CallRepository {
   }
 
   @override
-  Future<void> acceptCallWithKey(
+  Future<AcceptCallResult> acceptCallWithKey(
     String callId, {
     required String gB,
     CallProtocol? protocol,
   }) async {
-    await _supabase.from('call_sessions').update({
-      'status': CallStatus.accepted.name,
-      'answered_at': DateTime.now().toUtc().toIso8601String(),
-      'g_b': gB,
-      if (protocol != null) 'protocol': protocol.toJson(),
-    }).eq('id', callId);
+    try {
+      final raw = await _supabase.rpc(
+        'accept_call_atomic',
+        params: {
+          'p_call_id': callId,
+          'p_g_b': gB,
+          'p_protocol': protocol?.toJson(),
+        },
+      );
+      if (raw is Map) {
+        final map = Map<String, dynamic>.from(raw);
+        final outcomeStr = map['outcome']?.toString();
+        final sessionMap = map['session'] is Map
+            ? Map<String, dynamic>.from(map['session'] as Map)
+            : null;
+        final session =
+            sessionMap != null ? CallSession.fromJson(sessionMap) : null;
+        return switch (outcomeStr) {
+          'accepted' => AcceptCallResult(
+              outcome: AcceptCallOutcome.accepted,
+              session: session,
+            ),
+          'already_answered' => AcceptCallResult(
+              outcome: AcceptCallOutcome.alreadyAnsweredElsewhere,
+              session: session,
+            ),
+          'already_ended' => AcceptCallResult(
+              outcome: AcceptCallOutcome.alreadyEnded,
+              session: session,
+            ),
+          _ => AcceptCallResult(
+              outcome: AcceptCallOutcome.notFound,
+              session: session,
+            ),
+        };
+      }
+    } catch (_) {
+      // Fallback CAS update when migration has not yet been applied
+    }
+
+    final rows = await _supabase
+        .from('call_sessions')
+        .update({
+          'status': CallStatus.accepted.name,
+          'answered_at': DateTime.now().toUtc().toIso8601String(),
+          'g_b': gB,
+          if (protocol != null) 'protocol': protocol.toJson(),
+        })
+        .eq('id', callId)
+        .eq('status', CallStatus.ringing.name)
+        .select();
+    if ((rows as List).isNotEmpty) {
+      return AcceptCallResult(
+        outcome: AcceptCallOutcome.accepted,
+        session: CallSession.fromJson(
+          Map<String, dynamic>.from(rows.first as Map),
+        ),
+      );
+    }
+    final latest = await getCallSession(callId);
+    if (latest == null) {
+      return const AcceptCallResult(outcome: AcceptCallOutcome.notFound);
+    }
+    return AcceptCallResult(
+      outcome: latest.status == CallStatus.accepted
+          ? AcceptCallOutcome.alreadyAnsweredElsewhere
+          : AcceptCallOutcome.alreadyEnded,
+      session: latest,
+    );
   }
 
   @override
@@ -198,6 +266,16 @@ class SupabaseCallRepository implements CallRepository {
       'g_a': gA,
       'key_fingerprint': keyFingerprint,
     }).eq('id', callId);
+  }
+
+  @override
+  Future<void> touchCallHeartbeat(String callId) async {
+    try {
+      await _supabase.rpc(
+        'touch_call_heartbeat',
+        params: {'p_call_id': callId},
+      );
+    } catch (_) {}
   }
 
   @override

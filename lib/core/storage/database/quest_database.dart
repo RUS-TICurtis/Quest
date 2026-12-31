@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quest/core/storage/database/quest_database_connection.dart';
 import 'package:quest/core/storage/database/tables/cache_tables.dart';
+import 'package:quest/core/storage/database/tables/call_tables.dart';
 import 'package:quest/core/storage/database/tables/chat_tables.dart';
 import 'package:quest/core/storage/database/tables/media_tables.dart';
 
@@ -24,6 +25,7 @@ final questDatabaseProvider = Provider<QuestDatabase>((ref) {
   tables: [
     ChatRooms,
     ChatMessages,
+    CallLogs,
     FeedVideos,
     MemberProfiles,
     Stories,
@@ -36,7 +38,7 @@ class QuestDatabase extends _$QuestDatabase {
       : super(executor ?? openQuestDatabaseConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -52,6 +54,9 @@ class QuestDatabase extends _$QuestDatabase {
           if (from < 3) {
             await _addColumnIfMissing(m, chatMessages, chatMessages.clientId);
             await _addColumnIfMissing(m, chatMessages, chatMessages.transferStatus);
+          }
+          if (from < 4) {
+            await m.createTable(callLogs);
           }
         },
         beforeOpen: (details) async {
@@ -179,6 +184,45 @@ class QuestDatabase extends _$QuestDatabase {
           ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
           ..limit(limit, offset: offset))
         .watch();
+  }
+
+  // ── Call Logs DAO Helpers ────────────────────────────────────────────────
+
+  Stream<List<CallLog>> watchCallLogs({
+    bool missedOnly = false,
+    int limit = 100,
+  }) {
+    final query = select(callLogs)
+      ..orderBy([(c) => OrderingTerm.desc(c.createdAt)])
+      ..limit(limit);
+    if (missedOnly) {
+      query.where((c) => c.status.equals('missed'));
+    }
+    return query.watch();
+  }
+
+  Stream<int> watchUnreadMissedCallCount() {
+    final countExp = callLogs.callId.count();
+    final query = selectOnly(callLogs)
+      ..addColumns([countExp])
+      ..where(callLogs.status.equals('missed') & callLogs.isRead.equals(false));
+    return query
+        .watchSingle()
+        .map((row) => row.read(countExp) ?? 0);
+  }
+
+  Future<void> upsertCallLog(CallLogsCompanion entry) async {
+    await into(callLogs).insertOnConflictUpdate(entry);
+  }
+
+  Future<void> markMissedCallsRead() async {
+    await (update(callLogs)
+          ..where((c) => c.status.equals('missed') & c.isRead.equals(false)))
+        .write(const CallLogsCompanion(isRead: Value(true)));
+  }
+
+  Future<void> deleteCallLog(String callId) async {
+    await (delete(callLogs)..where((c) => c.callId.equals(callId))).go();
   }
 
   // ── WAL Backup Helper ────────────────────────────────────────────────────

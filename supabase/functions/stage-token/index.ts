@@ -82,11 +82,11 @@ serve(async (req: Request) => {
 
     const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY");
     const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET");
-    const livekitUrl = Deno.env.get("LIVEKIT_URL") ?? "";
-    const livekitFallbackUrl = Deno.env.get("LIVEKIT_FALLBACK_URL") ?? "";
-    if (!livekitApiKey || !livekitApiSecret) {
+    const livekitUrl = (Deno.env.get("LIVEKIT_URL") ?? "").trim();
+    const livekitFallbackUrl = (Deno.env.get("LIVEKIT_FALLBACK_URL") ?? "").trim();
+    if (!livekitApiKey || !livekitApiSecret || !livekitUrl) {
       return new Response(
-        JSON.stringify({ error: "LiveKit RTC credentials are not configured on server" }),
+        JSON.stringify({ error: "LiveKit RTC credentials or URL are not configured on server" }),
         { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -126,10 +126,10 @@ serve(async (req: Request) => {
       channelId = callSession.channel_id;
       effectiveRole = "speaker"; // Both parties publish audio/video in a 1:1 call
     } else {
-      // Stage room: verify stage exists and is active
+      // Stage / Group Call / Community Voice room: verify room, membership, kick state & DB role
       const { data: stageRoom, error: stageErr } = await supabase
         .from("stage_rooms")
-        .select("id, hostId, isActive")
+        .select("id, hostId, isActive, kind, community_id, chat_room_id")
         .eq("id", stageId!)
         .maybeSingle();
 
@@ -148,6 +148,54 @@ serve(async (req: Request) => {
       }
 
       const isHost = stageRoom.hostId === user.id;
+
+      // Enforce community membership for guild-scoped rooms
+      if (stageRoom.community_id && !isHost) {
+        const { data: membership } = await supabase
+          .from("community_members")
+          .select("user_id")
+          .eq("community_id", stageRoom.community_id)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (!membership) {
+          return new Response(
+            JSON.stringify({ error: "Forbidden: community membership required" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      }
+
+      // Enforce chat membership for group_call rooms
+      if (stageRoom.chat_room_id && !isHost) {
+        const { data: chatMember } = await supabase
+          .from("chat_participants")
+          .select("user_id")
+          .eq("room_id", stageRoom.chat_room_id)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (!chatMember) {
+          return new Response(
+            JSON.stringify({ error: "Forbidden: group chat membership required" }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      }
+
+      // Check authoritative stage_participants row for kick status & verified speaker role
+      const { data: participant } = await supabase
+        .from("stage_participants")
+        .select("role, kicked_at")
+        .eq("stage_id", stageId!)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (participant?.kicked_at) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden: removed from this stage" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
       if (requestedRole === "host" && !isHost) {
         return new Response(
           JSON.stringify({ error: "Forbidden: only the stage host can request host role" }),
@@ -156,15 +204,28 @@ serve(async (req: Request) => {
       }
 
       channelId = stageId!;
-      effectiveRole = requestedRole === "host"
-        ? "host"
-        : requestedRole === "speaker"
-        ? "speaker"
-        : "audience";
+      const roomKind = stageRoom.kind ?? "stage";
+      const dbRole = participant?.role;
+      const isOpenSpeakRoom =
+        roomKind === "group_call" || roomKind === "community_voice";
+
+      if (isHost) {
+        effectiveRole = "host";
+      } else if (
+        dbRole === "host" ||
+        dbRole === "co_host" ||
+        dbRole === "speaker" ||
+        isOpenSpeakRoom
+      ) {
+        effectiveRole = "speaker";
+      } else {
+        // Untrusted client cannot self-elevate to speaker without DB promotion
+        effectiveRole = "audience";
+      }
     }
 
     const canPublish = effectiveRole !== "audience";
-    const expirationTimeInSeconds = 86400; // 24 hours
+    const expirationTimeInSeconds = callId ? 7200 : 3600; // 2h 1:1 call, 1h stage/group
     const currentTimestamp = Math.floor(Date.now() / 1000);
     const privilegeExpiredTs = currentTimestamp + expirationTimeInSeconds;
 

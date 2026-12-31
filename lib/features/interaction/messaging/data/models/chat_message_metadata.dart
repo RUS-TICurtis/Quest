@@ -33,6 +33,11 @@ class ChatMessageMetadata {
   final String? quotedText;
   final String? quotedBgColorHex;
   final String? quotedExpiresAt;
+  // Inline call event bubble metadata
+  final String? callId;
+  final String? callType;
+  final String? callStatus;
+  final int? callDurationSeconds;
 
   const ChatMessageMetadata({
     this.isHd = false,
@@ -61,6 +66,10 @@ class ChatMessageMetadata {
     this.quotedText,
     this.quotedBgColorHex,
     this.quotedExpiresAt,
+    this.callId,
+    this.callType,
+    this.callStatus,
+    this.callDurationSeconds,
   });
 
   static const ChatMessageMetadata empty = ChatMessageMetadata();
@@ -81,7 +90,8 @@ class ChatMessageMetadata {
       (sharedProfileId == null || sharedProfileId!.isEmpty) &&
       (gameInviteId == null || gameInviteId!.isEmpty) &&
       (gameSessionId == null || gameSessionId!.isEmpty) &&
-      (quotedType == null || quotedType!.isEmpty);
+      (quotedType == null || quotedType!.isEmpty) &&
+      (callId == null || callId!.isEmpty);
 
   bool get isStatusReply => quotedType == 'status';
   bool get isFeedShare => quotedType == 'feed';
@@ -216,6 +226,18 @@ class ChatMessageMetadata {
     if (quotedExpiresAt != null && quotedExpiresAt!.isNotEmpty) {
       map['quoted_expires_at'] = quotedExpiresAt;
     }
+    if (callId != null && callId!.isNotEmpty) {
+      map['call_id'] = callId;
+    }
+    if (callType != null && callType!.isNotEmpty) {
+      map['call_type'] = callType;
+    }
+    if (callStatus != null && callStatus!.isNotEmpty) {
+      map['status'] = callStatus;
+    }
+    if (callDurationSeconds != null) {
+      map['duration_seconds'] = callDurationSeconds;
+    }
     return map;
   }
 
@@ -263,6 +285,12 @@ class ChatMessageMetadata {
       quotedText: map['quoted_text'] as String?,
       quotedBgColorHex: map['quoted_bg_color'] as String?,
       quotedExpiresAt: map['quoted_expires_at'] as String?,
+      callId: map['call_id'] as String?,
+      callType: map['call_type'] as String?,
+      callStatus: (map['status'] ?? map['call_status']) as String?,
+      callDurationSeconds:
+          ((map['duration_seconds'] ?? map['call_duration_seconds']) as num?)
+              ?.toInt(),
     );
   }
 

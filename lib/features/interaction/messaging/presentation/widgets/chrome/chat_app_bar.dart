@@ -22,6 +22,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onDeleteSelected;
   final VoidCallback onSearchPressed;
   final VoidCallback onCallPressed;
+  final VoidCallback? onVideoCallPressed;
   final VoidCallback onMutePressed;
   final VoidCallback onClearHistoryPressed;
   final VoidCallback onDeleteChatPressed;
@@ -47,6 +48,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onDeleteSelected,
     required this.onSearchPressed,
     required this.onCallPressed,
+    this.onVideoCallPressed,
     required this.onMutePressed,
     required this.onClearHistoryPressed,
     required this.onDeleteChatPressed,
@@ -385,15 +387,28 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
               onSearchPressed();
             },
           ),
-        if (!isAi)
+        if (!isAi &&
+            !thread.isGroup &&
+            !thread.isChannel &&
+            (thread.otherUserId?.isNotEmpty ?? false)) ...[
           IconButton(
-            icon: Icon(LucideIcons.phone, color: colors.textPrimary),
-            tooltip: 'Audio Call',
+            icon: Icon(LucideIcons.phone, color: colors.textPrimary, size: 20),
+            tooltip: 'Voice call',
             onPressed: () {
               HapticFeedback.lightImpact();
               onCallPressed();
             },
           ),
+          if (onVideoCallPressed != null)
+            IconButton(
+              icon: Icon(LucideIcons.video, color: colors.textPrimary, size: 21),
+              tooltip: 'Video call',
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                onVideoCallPressed!();
+              },
+            ),
+        ],
         PopupMenuButton<String>(
           icon: Icon(LucideIcons.ellipsisVertical, color: colors.textPrimary),
           color: colors.surface,

@@ -12,6 +12,8 @@ import 'package:quest/features/identity/profile/data/user_provider.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_badges_section.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_profile_header.dart';
 import 'package:quest/features/identity/profile/presentation/widgets/member_stats_card.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
+import 'package:quest/features/interaction/calls/data/call_provider.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/info/pocket_telemetry_card.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/info/room_info_shared_tabs.dart';
@@ -197,6 +199,18 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
                 }
               },
             ),
+            actions: [
+              IconButton(
+                tooltip: 'Voice call',
+                icon: Icon(LucideIcons.phone, color: colors.textPrimary, size: 20),
+                onPressed: () => _startDirectCall(CallType.audio, dmThread?.id),
+              ),
+              IconButton(
+                tooltip: 'Video call',
+                icon: Icon(LucideIcons.video, color: colors.textPrimary, size: 21),
+                onPressed: () => _startDirectCall(CallType.video, dmThread?.id),
+              ),
+            ],
           ),
           SliverToBoxAdapter(
             child: Padding(
@@ -280,5 +294,26 @@ class _MemberProfileScreenState extends ConsumerState<MemberProfileScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _startDirectCall(CallType callType, String? roomId) async {
+    HapticFeedback.lightImpact();
+    try {
+      final session = await ref.read(callControllerProvider.notifier).startCall(
+            calleeId: widget.memberId,
+            callType: callType,
+            roomId: roomId,
+          );
+      if (mounted) {
+        context.push('/call/${session.id}');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    }
   }
 }

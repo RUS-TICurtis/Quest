@@ -23,6 +23,7 @@ enum MessageType {
   roundVideo,
   location,
   profileCard,
+  call,
   system,
 }
 

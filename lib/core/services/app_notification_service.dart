@@ -66,6 +66,7 @@ class AppNotificationService {
       StreamController<CallNotificationAction>.broadcast();
   final List<NotificationReply> _pendingReplies = [];
   final List<String> _pendingMarkReads = [];
+  final List<CallNotificationAction> _pendingCallActions = [];
   final NotificationStackStore _store = NotificationStackStore.instance;
   String? _pendingLaunchRoute;
   GoRouter? _boundRouter;
@@ -92,6 +93,12 @@ class AppNotificationService {
     return out;
   }
 
+  List<CallNotificationAction> consumePendingCallActions() {
+    final out = List<CallNotificationAction>.of(_pendingCallActions);
+    _pendingCallActions.clear();
+    return out;
+  }
+
   /// Call notification actions (Answer / Decline / Mute / End).
   Stream<CallNotificationAction> get callActionStream =>
       _callActionController.stream;
@@ -107,6 +114,17 @@ class AppNotificationService {
     final route = _pendingLaunchRoute;
     _pendingLaunchRoute = null;
     return route;
+  }
+
+  static String? _extractCallIdFromRoute(String? route) {
+    if (route == null || !route.startsWith('/call/')) return null;
+    final uri = Uri.tryParse(route);
+    if (uri != null && uri.pathSegments.length >= 2 && uri.pathSegments[0] == 'call') {
+      return uri.pathSegments[1].trim();
+    }
+    final withoutPrefix = route.substring('/call/'.length);
+    final qIdx = withoutPrefix.indexOf('?');
+    return (qIdx >= 0 ? withoutPrefix.substring(0, qIdx) : withoutPrefix).trim();
   }
 
   /// Normalizes a raw local-notification payload into a safe GoRouter route.
@@ -178,21 +196,27 @@ class AppNotificationService {
         response.actionId == _callDeclineActionId ||
         response.actionId == _callEndActionId ||
         response.actionId == _callMuteActionId) {
-      final callId = route != null && route.startsWith('/call/')
-          ? route.substring('/call/'.length)
-          : '';
-      if (callId.isNotEmpty && !_callActionController.isClosed) {
-        _callActionController.add(
-          CallNotificationAction(
-            callId: callId,
-            action: response.actionId!,
-          ),
+      final callId = _extractCallIdFromRoute(route) ?? '';
+      if (callId.isNotEmpty) {
+        final callAction = CallNotificationAction(
+          callId: callId,
+          action: response.actionId!,
         );
+        if (_callActionController.hasListener &&
+            !_callActionController.isClosed) {
+          _callActionController.add(callAction);
+        } else {
+          _pendingCallActions.add(callAction);
+        }
       }
-      if (response.actionId == _callAcceptActionId &&
-          route != null &&
-          !_notificationTapController.isClosed) {
-        _notificationTapController.add(route);
+      if (response.actionId == _callAcceptActionId && callId.isNotEmpty) {
+        final acceptRoute = '/call/$callId?action=accept';
+        if (_notificationTapController.hasListener &&
+            !_notificationTapController.isClosed) {
+          _notificationTapController.add(acceptRoute);
+        } else {
+          _pendingLaunchRoute = acceptRoute;
+        }
       }
       return;
     }
@@ -262,7 +286,14 @@ class AppNotificationService {
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true) {
       final launchResponse = launchDetails?.notificationResponse;
-      if (launchResponse?.actionId == _replyActionId) {
+      final actionId = launchResponse?.actionId;
+      if (actionId == _replyActionId ||
+          actionId == _markReadActionId ||
+          actionId == _dismissActionId ||
+          actionId == _callAcceptActionId ||
+          actionId == _callDeclineActionId ||
+          actionId == _callEndActionId ||
+          actionId == _callMuteActionId) {
         handleNotificationResponse(launchResponse!);
       } else {
         final launchRoute = normalizeTapPayload(launchResponse?.payload);
@@ -416,7 +447,7 @@ class AppNotificationService {
         callerName,
         subtitle,
         details,
-        payload: '/call/$callId',
+        payload: '/call/$callId?action=incoming',
       );
     } catch (e) {
       debugPrint('[AppNotificationService] showIncomingCallNotification: $e');

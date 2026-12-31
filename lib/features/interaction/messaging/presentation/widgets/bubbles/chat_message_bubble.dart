@@ -25,6 +25,9 @@ import 'package:quest/features/interaction/messaging/presentation/widgets/bubble
 import 'package:quest/features/interaction/messaging/presentation/widgets/bubbles/voice_note_bubble.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/forward_target_sheet.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/reaction_details_sheet.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
+import 'package:quest/features/interaction/calls/data/call_provider.dart';
+import 'package:quest/features/interaction/calls/presentation/widgets/call_event_message_bubble.dart';
 import 'package:quest/features/interaction/explore/presentation/games/friend_quest_bubble.dart';
 import 'package:quest/features/interaction/explore/presentation/games/game_invite_bubble.dart';
 import 'package:quest/features/interaction/explore/presentation/games/widgets/game_session_bubble.dart';
@@ -284,6 +287,41 @@ class ChatMessageBubble extends ConsumerWidget {
         isMe: isMe,
         time: displayTime,
         onTap: () => context.go('/connect'),
+      );
+    }
+
+    if (msg.type == MessageType.call) {
+      final isVideoCall = msg.metadata.callType == 'video';
+      final callStatus = msg.metadata.callStatus ?? 'completed';
+      final peerId = (ref.read(chatProvider).value?.threads ?? const <ChatThread>[])
+          .where((t) => t.id == threadId)
+          .firstOrNull
+          ?.otherUserId;
+      return CallEventMessageBubble(
+        summaryText: msg.text.isNotEmpty
+            ? msg.text
+            : (isVideoCall ? 'Video call' : 'Voice call'),
+        isVideo: isVideoCall,
+        isMissed: callStatus == 'missed',
+        isDeclined: callStatus == 'declined' || callStatus == 'busy',
+        isOutgoing: isMe,
+        time: displayTime,
+        onCallBack: (peerId == null || peerId.isEmpty)
+            ? null
+            : () async {
+                try {
+                  final session =
+                      await ref.read(callControllerProvider.notifier).startCall(
+                            calleeId: peerId,
+                            callType:
+                                isVideoCall ? CallType.video : CallType.audio,
+                            roomId: threadId,
+                          );
+                  if (context.mounted) {
+                    context.push('/call/${session.id}');
+                  }
+                } catch (_) {}
+              },
       );
     }
 

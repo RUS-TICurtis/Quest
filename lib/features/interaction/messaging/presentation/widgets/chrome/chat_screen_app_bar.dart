@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:quest/core/theme/app_colors_extension.dart';
 import 'package:quest/features/intelligence/cortex/presentation/widgets/cortex_history_sheet.dart';
 import 'package:quest/features/identity/profile/data/user_provider.dart';
+import 'package:quest/features/interaction/calls/data/call_models.dart';
 import 'package:quest/features/interaction/calls/data/call_provider.dart';
-import 'package:quest/features/interaction/calls/presentation/widgets/call_type_sheet.dart';
 import 'package:quest/features/interaction/messaging/data/chat_provider.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/chrome/chat_app_bar.dart';
 import 'package:quest/features/interaction/messaging/presentation/widgets/sheets/delete_message_dialog.dart';
@@ -110,7 +109,8 @@ class ChatScreenAppBar extends ConsumerWidget implements PreferredSizeWidget {
       onForwardSelected: () => _forwardSelected(context),
       onDeleteSelected: () => _deleteSelected(context, ref),
       onSearchPressed: onSearchPressed,
-      onCallPressed: () => _startCall(context, ref),
+      onCallPressed: () => _startCall(context, ref, CallType.audio),
+      onVideoCallPressed: () => _startCall(context, ref, CallType.video),
       onMutePressed: () =>
           ref.read(chatProvider.notifier).toggleMuteThread(threadId),
       onClearHistoryPressed: onClearHistoryPressed,
@@ -164,49 +164,40 @@ class ChatScreenAppBar extends ConsumerWidget implements PreferredSizeWidget {
     if (context.mounted) onCloseSelection();
   }
 
-  void _startCall(BuildContext context, WidgetRef ref) {
+  Future<void> _startCall(
+    BuildContext context,
+    WidgetRef ref,
+    CallType callType,
+  ) async {
     final calleeId = thread.otherUserId;
     if (thread.isGroup ||
         thread.isChannel ||
         calleeId == null ||
         calleeId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('1:1 calls are available in direct messages'),
-        ),
-      );
       return;
     }
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: context.colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => CallTypeSheet(
-        peerName: thread.name,
-        onSelect: (callType) async {
-          final router = GoRouter.of(context);
-          final messenger = ScaffoldMessenger.of(context);
-          try {
-            final session = await ref
-                .read(callControllerProvider.notifier)
-                .startCall(
-                  calleeId: calleeId,
-                  callType: callType,
-                  roomId: threadId,
-                );
-            if (context.mounted) router.push('/call/${session.id}');
-          } catch (error) {
-            if (context.mounted) {
-              messenger.showSnackBar(
-                SnackBar(content: Text('Could not start call: $error')),
-              );
-            }
-          }
-        },
-      ),
-    );
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final session = await ref
+          .read(callControllerProvider.notifier)
+          .startCall(
+            calleeId: calleeId,
+            callType: callType,
+            roomId: threadId,
+          );
+      if (context.mounted) router.push('/call/${session.id}');
+    } catch (error) {
+      if (context.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              error.toString().replaceFirst('Exception: ', ''),
+            ),
+          ),
+        );
+      }
+    }
   }
 }

@@ -32,6 +32,7 @@ import 'package:quest/features/identity/profile/presentation/member_profile_scre
 import 'package:quest/features/identity/settings/presentation/screens/settings_screen.dart';
 import 'package:quest/features/identity/settings/presentation/screens/storage_manager_screen.dart';
 import 'package:quest/features/interaction/stage/presentation/stage_screen.dart';
+import 'package:quest/features/interaction/calls/presentation/call_history_screen.dart';
 import 'package:quest/features/interaction/calls/presentation/call_screen.dart';
 import 'package:quest/features/identity/leaderboard/presentation/leaderboard_screen.dart';
 import 'package:quest/features/interaction/explore/presentation/explore_screen.dart';
@@ -609,10 +610,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             StageScreen(stageId: state.pathParameters['id'] ?? 'stage_1'),
       ),
       GoRoute(
+        path: '/calls',
+        name: 'calls',
+        builder: (context, state) => const CallHistoryScreen(),
+      ),
+      GoRoute(
         path: '/call/:id',
         name: 'call',
-        builder: (context, state) =>
-            CallScreen(callId: state.pathParameters['id'] ?? ''),
+        builder: (context, state) => CallScreen(
+          callId: state.pathParameters['id'] ?? '',
+          launchAction: CallScreen.parseLaunchAction(
+            state.uri.queryParameters['action'],
+          ),
+        ),
       ),
       GoRoute(
         path: '/radar',

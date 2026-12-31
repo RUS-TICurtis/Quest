@@ -1,5 +1,5 @@
 # 11. Database Schema Reference
-_Last Modified: 2026-12-22_
+_Last Modified: 2026-12-31_
 
 ## The Schema Rule
 When interacting with the database from Dart or Edge Functions, **only use what has already been created in the Supabase schema migrations**. Supabase accepts what is defined in its tables. Our schemas feature a mix of `camelCase` (e.g. `createdAt`) and `snake_case` (e.g. `avatar_url`). Do not attempt to enforce a single naming convention in Dart; use the exact column names as defined in the DB.
@@ -10,9 +10,10 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 
 ## Caching Layer Assignment
 - **SharedPreferences** (`local_storage_service.dart`): Lightweight settings and UI preferences, global/per-chat Gallery visibility, push throttle state, migration flags, Tic-Tac-Toe state/history, and the anonymous inbox's local snapshot.
-- **Drift / SQLite (`queststore.db`, WAL + FTS5)** (`quest_database.dart` + `local_database_service.dart`): All structured local data (retired stalled Hive/Isar):
+- **Drift / SQLite (`queststore.db`, WAL + FTS5, `schemaVersion = 4`)** (`quest_database.dart` + `local_database_service.dart`): All structured local data (retired stalled Hive/Isar):
   - `chat_rooms` — ChatRoom metadata with reactive `.watch()` streams
-  - `chat_messages` + `chat_messages_fts` (FTS5) — Indexed chat history, cursor pagination, and instant full-text keyword search
+  - `chat_messages` + `chat_messages_fts` (FTS5) — Indexed chat history, cursor pagination, inline `MessageType.call` bubbles, and instant full-text keyword search
+  - `call_logs` (`tables/call_tables.dart`) — Offline-first 1:1 voice/video call history (`call_id`, `peer_id`, `peer_name`, `peer_avatar_url`, `room_id`, `call_type`, `direction`, `status`, `duration_seconds`, `created_at`, `ended_at`, `is_read`) with reactive missed-call badge streams
   - `feed_videos` — Lightweight Mux metadata (`muxPlaybackId`, `aspectRatio`, `watchProgressMs`, `hasSeen`; never stores video binaries), capped at 100 entries
   - `member_profiles` — 15-min stale-while-revalidate profile cache
   - `stories` — 24h TTL cache linked to `Quest/Media/.Stories/`
@@ -24,11 +25,13 @@ Historically, `profiles` had both `avatarUrl` and `avatar_url`.
 - `get-feed`: Takes `seed`, `cursor`, `limit`, `seen_ids`, `recent_genres`. Returns feed videos.
 - `interact-video`: Takes `video_id`, `action`. Increments counts on the `videos` table.
 - `update-profile`: Takes `username`, `full_name`, `avatar_url`, `bio`.
-- `stage-token`: Takes `stage_id`, `role`, `uid`. Authenticates caller JWT and returns cryptographically signed RTC room tokens.
+- `stage-token`: Authenticates caller JWT, validates `call_sessions` membership/stage access, and returns LiveKit room JWT + `url` + `fallback_url`.
+- `dispatch-push-notification`: Handles DB webhooks for chat, game invites, and `call_sessions` (`INSERT` → data-only Android FCM `PHONE_CALL_REQUEST` on `quest_calls`; `UPDATE` from `ringing` → silent `PHONE_CALL_CANCEL` / `PHONE_CALL_ANSWERED_ELSEWHERE`).
 
-## Supabase Realtime
+## Supabase Realtime & Calling Reliability (`20261231010000_call_reliability_and_cancel_push.sql`)
 - **Chat**: Channel name `chat_messages_for_$userId`, listening to `INSERT` on `chat_messages` in `public` schema.
-- **Stage (Audio Rooms)**: Broadcast channel `stage_$stageId` for `stage_reaction`, `stage_hand_raise`, and `stage_speaker_promotion`.
+- **Calls**: `public.call_sessions` (`last_heartbeat_at`, `g_a_hash`, `g_a`, `g_b`, `key_fingerprint`), `public.call_signals`, `public.call_ratings`, `public.call_debug_logs`, plus RPCs `is_user_busy_in_call(p_user_id)` (staleness TTL + zombie reaper), `accept_call_atomic(p_call_id, p_g_b, p_protocol)`, and `touch_call_heartbeat(p_call_id)`.
+- **Stage & Group/Community Calls (`20261231020000_stages_and_group_calls.sql`)**: `public.stage_rooms` (`kind`: `stage`/`group_call`/`community_voice`, `community_id`, `chat_room_id`, `topic`, `max_speakers`, `last_heartbeat_at`, `ended_at`) + `public.stage_participants` (`role`, `hand_raised`, `is_muted_by_mod`, `kicked_at`) + RPCs `can_moderate_stage`, `join_stage_participant`, `moderate_stage_participant`, `touch_stage_heartbeat`, `leave_or_handover_stage`; `stage-token` strictly derives `canPublish` from DB role (1h TTL) and enforces membership/kick gates.
 - **Anonymous inbox**: Recipient-filtered `INSERT` changes on `public.anonymous_inbox_notes`; notes are persisted before the sender sees a success state.
 
 ## Anonymous Inbox Notes (`20261222000000_mini_game_pipelines.sql`)

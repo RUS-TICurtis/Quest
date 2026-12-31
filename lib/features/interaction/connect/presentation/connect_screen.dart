@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quest/core/theme/app_colors_extension.dart';
+import 'package:quest/features/interaction/calls/data/call_log_repository.dart';
 import 'package:quest/features/interaction/connect/data/connect_tab_provider.dart';
 import 'package:quest/features/interaction/connect/presentation/widgets/collapsible_stories_header.dart';
 import 'package:quest/features/interaction/connect/presentation/widgets/connect_connection_status.dart';
@@ -97,6 +98,8 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
     final colors = context.colors;
     final activeIndex = ref.watch(connectActiveTabProvider);
     final syncStatus = ref.watch(connectSyncStatusProvider);
+    final unreadMissedCalls =
+        ref.watch(unreadMissedCallsCountProvider).value ?? 0;
 
     ref.listen<int>(connectActiveTabProvider, (_, next) {
       _syncControllerTo(next);
@@ -112,13 +115,15 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         // 1. Pinned 4-Tab Text-Only Top Bar (Chats | Guilds | Events | Radar)
-        //    with contextual Search icon pinned on the extreme right.
+        //    with Calls history badge + contextual Search icon on the right.
         ConnectTopTabBar(
           activeIndex: activeIndex,
           isSearchActive: isOnChats && _isSearchOpen,
+          unreadMissedCalls: unreadMissedCalls,
           onSelect: (index) {
             ref.read(connectActiveTabProvider.notifier).select(index);
           },
+          onCallsTap: () => context.push('/calls'),
           onSearchTap: () => _handleSearchTap(activePillar),
         ),
 

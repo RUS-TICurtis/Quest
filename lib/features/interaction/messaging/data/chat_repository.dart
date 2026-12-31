@@ -543,6 +543,7 @@ abstract class _ChatRepoBase implements ChatRepository {
                   MessageType.poll => '📊 Poll',
                   MessageType.location => '📍 Location',
                   MessageType.profileCard => '👤 Profile',
+                  MessageType.call => '📞 Call',
                   _ => localRoom.lastMessageText,
                 }
               : localRoom.lastMessageText;

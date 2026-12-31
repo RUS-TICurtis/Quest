@@ -12,6 +12,8 @@ class CallRtcCallbacks {
   final void Function(String reason) onDisconnected;
   final void Function(String message) onError;
   final void Function(ConnectionQuality quality)? onConnectionQualityChanged;
+  final void Function(bool localSpeaking, bool peerSpeaking)?
+      onActiveSpeakersChanged;
 
   const CallRtcCallbacks({
     required this.onConnected,
@@ -23,6 +25,7 @@ class CallRtcCallbacks {
     required this.onDisconnected,
     required this.onError,
     this.onConnectionQualityChanged,
+    this.onActiveSpeakersChanged,
   });
 }
 
@@ -117,6 +120,13 @@ class LiveKitCallRtcGateway implements CallRtcGateway {
             event.participant is RemoteParticipant) {
           callbacks.onRemoteVideoChanged(true);
         }
+      })
+      ..on<ActiveSpeakersChangedEvent>((event) {
+        final localSpeaking =
+            event.speakers.any((p) => p is LocalParticipant);
+        final peerSpeaking =
+            event.speakers.any((p) => p is RemoteParticipant);
+        callbacks.onActiveSpeakersChanged?.call(localSpeaking, peerSpeaking);
       })
       ..on<RoomReconnectingEvent>((_) => callbacks.onReconnecting())
       ..on<RoomReconnectedEvent>((_) => callbacks.onReconnected())

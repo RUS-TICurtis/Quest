@@ -10,6 +10,8 @@ class ConnectTopTabBar extends StatelessWidget {
   final int activeIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onSearchTap;
+  final VoidCallback? onCallsTap;
+  final int unreadMissedCalls;
   final bool isSearchActive;
 
   const ConnectTopTabBar({
@@ -17,8 +19,14 @@ class ConnectTopTabBar extends StatelessWidget {
     required this.activeIndex,
     required this.onSelect,
     required this.onSearchTap,
+    this.onCallsTap,
+    this.unreadMissedCalls = 0,
     this.isSearchActive = false,
   });
+
+  static const IconData _phoneIcon = LucideIcons.phone;
+  static const IconData _searchIcon = LucideIcons.search;
+  static const IconData _closeIcon = LucideIcons.x;
 
   @override
   Widget build(BuildContext context) {
@@ -104,11 +112,57 @@ class ConnectTopTabBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
+            if (onCallsTap != null)
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    tooltip: 'Calls',
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    icon: Icon(
+                      _phoneIcon,
+                      color: colors.textPrimary,
+                      size: 19,
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      onCallsTap!();
+                    },
+                  ),
+                  if (unreadMissedCalls > 0)
+                    Positioned(
+                      right: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          unreadMissedCalls > 9 ? '9+' : '$unreadMissedCalls',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             IconButton(
               tooltip: 'Search ${activePillar.title}',
               constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               icon: Icon(
-                isSearchActive ? LucideIcons.x : LucideIcons.search,
+                isSearchActive ? _closeIcon : _searchIcon,
                 color: isSearchActive ? colors.questBlue : colors.textPrimary,
                 size: 20,
               ),

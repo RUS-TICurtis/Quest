@@ -1,4 +1,4 @@
-_Last Modified: 2026-12-24_
+_Last Modified: 2026-12-31_
 
 ## 3. Directory & File Inventory (Exhaustive)
 
@@ -21,7 +21,7 @@ Quest/
 │   ├── app.dart                                    # QuestApp root widget & theme configuration
 │   ├── core/
 │   │   ├── audio/
-│   │   │   └── stage_audio_service.dart            # Agora RTC Stage audio service (live broadcasting + volume indication)
+│   │   │   └── stage_audio_service.dart            # LiveKit SFU Stage audio service (live broadcasting + volume indication)
 │   │   ├── env/
 │   │   │   └── env.dart                            # Secure client env loader & forbidden-secret sanitizer
 │   │   ├── network/
@@ -103,18 +103,42 @@ Quest/
 │       ├── interaction/
 │       │   ├── calls/
 │       │   │   ├── data/
-│       │   │   │   ├── call_crypto_service.dart        # RFC 3526 2048-bit MODP DH, 4-emoji fingerprint & Agora E2E key derivation
+│       │   │   │   ├── active_call_state.dart          # CallPhase state machine, CallLaunchAction, audio routes, speaking & PiP state
+│       │   │   │   ├── call_crypto_service.dart        # RFC 3526 2048-bit MODP DH, 4-emoji fingerprint & AES-GCM E2EE key derivation
 │       │   │   │   ├── call_debug_collector.dart       # Redacted call telemetry collector for post-call debug upload
+│       │   │   │   ├── call_log_repository.dart        # Offline-first Drift CallLogs repository, Supabase sync & chat call bubbles
 │       │   │   │   ├── call_models.dart                # CallSession, CallDiscardReason, CallSignal, CallRating, CallProtocol
-│       │   │   │   ├── call_provider.dart              # CallController (Agora E2E audio/video, DH handshake, rating) & incomingCallProvider
-│       │   │   │   └── call_repository.dart            # Supabase call_sessions/signals/ratings/debug_logs & stage-token fetch
+│       │   │   │   ├── call_provider.dart              # CallController (LiveKit E2EE, glare/CAS, video upgrade, hardware sync) & incomingCallProvider
+│       │   │   │   ├── call_repository.dart            # Supabase call_sessions/signals/ratings/debug_logs, accept_call_atomic & heartbeat RPCs
+│       │   │   │   ├── call_rtc_gateway.dart           # LiveKitCallRtcGateway with active speaker tracking & simulcast
+│       │   │   │   └── parts/
+│       │   │   │       ├── call_crypto_signaling_part.dart  # DH handshake, callee timeout, control signals (video upgrade)
+│       │   │   │       ├── call_media_actions_part.dart     # Media toggles, audio routes, video upgrade, Telecom/Focus events, endCall & ratings
+│       │   │   │       └── call_rtc_lifecycle_part.dart     # LiveKit connect, centralized hardware sync, heartbeat & terminal persistence
 │       │   │   └── presentation/
-│       │   │       ├── call_screen.dart                # Full-screen 1:1 voice & video call UI with E2E badge & rating modal
+│       │   │       ├── call_history_screen.dart        # Reactive Drift CallLogs history with All/Missed filter & 1-tap callback (`/calls`)
+│       │   │       ├── call_screen.dart                # Full-screen Atmospheric Ambient Glow + Satin Glass voice/video stage (`/call/:id`)
 │       │   │       └── widgets/
-│       │   │           ├── call_e2e_badge.dart         # 4-emoji E2E verification pill & dialog
-│       │   │           ├── call_rating_sheet.dart      # 1–5 star post-call quality rating & problem tag modal
-│       │   │           ├── call_type_sheet.dart        # Voice vs Video call selector sheet
-│       │   │           └── incoming_call_overlay.dart  # Global incoming call banner with receivedCall ack in MainShell
+│       │   │           ├── active_call_banner.dart         # Dual minimized presenter: FloatingVideoCallPip or slim live-timer Satin Glass pill
+│       │   │           ├── call_ambient_backdrop.dart      # Phase & speaking-reactive radial ambient glow + blurred peer avatar backdrop
+│       │   │           ├── call_audio_route_sheet.dart     # Mobile Bluetooth/Earpiece/Speaker/Wired audio output selector sheet
+│       │   │           ├── call_avatar_pulse.dart          # Concentric halo speaking/ringing peer avatar
+│       │   │           ├── call_e2e_badge.dart             # 4-emoji E2E verification pill & dialog
+│       │   │           ├── call_event_message_bubble.dart  # Inline DM WhatsApp/Telegram-style call event bubble (`MessageType.call`)
+│       │   │           ├── call_glass_control_dock.dart    # Stationary Satin Glass floating bottom control pill
+│       │   │           ├── call_header_bar.dart            # Satin Glass top header preserving peer name, tabular timer & E2EE pill
+│       │   │           ├── call_history_tile.dart          # Edge-to-edge call log row with hover, right-click menu & swipe delete
+│       │   │           ├── call_quick_reply_sheet.dart     # Decline-with-quick-reply message sheet
+│       │   │           ├── call_rating_sheet.dart          # Dismissible sampled 1–5 star post-call rating & problem tags sheet
+│       │   │           ├── call_type_sheet.dart            # Voice vs Video call selector sheet
+│       │   │           ├── call_video_upgrade_banner.dart  # Mid-call voice-to-video upgrade consent card
+│       │   │           ├── desktop_call_devices_popover.dart # Anchored 340px desktop mic/speaker/camera popover
+│       │   │           ├── desktop_call_devices_sheet.dart   # Legacy desktop device sheet
+│       │   │           ├── desktop_call_shortcuts.dart       # Focus-safe desktop call keyboard shortcuts (Esc minimizes)
+│       │   │           ├── draggable_call_pip_preview.dart   # 4-corner spring-snapping local video preview PiP
+│       │   │           ├── floating_video_call_pip.dart      # 4-corner draggable in-app floating video call PiP
+│       │   │           ├── incoming_call_overlay.dart        # Dual-mode Satin Glass heads-up call banner + native ringtone/Telecom sync
+│       │   │           └── incoming_call_screen.dart         # Full-screen Atmospheric Ambient Glow incoming call view with Quick-Reply
 │       │   ├── connect/
 │       │   │   └── presentation/
 │       │   │       ├── connect_screen.dart             # Social hub (chat message threads & discovery entry)

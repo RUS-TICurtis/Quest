@@ -39,6 +39,14 @@ class PushNotificationProcessor {
     required String body,
     String? payload,
   })? showGeneralNotification;
+  final Future<void> Function({
+    required String callId,
+    required String callerName,
+    required bool isVideo,
+    String? callerAvatarUrl,
+    String? callerId,
+  })? showIncomingCallNotification;
+  final Future<void> Function(String? callId)? cancelIncomingCallNotification;
   final Future<void> Function(String roomId)? cancelChatNotification;
   final Future<void> Function(String roomId, bool muted)? setThreadMutedLocally;
   final Future<void> Function(String roomId)? markRoomReadLocally;
@@ -52,6 +60,8 @@ class PushNotificationProcessor {
     required this.getCurrentUserId,
     this.showChatNotification,
     this.showGeneralNotification,
+    this.showIncomingCallNotification,
+    this.cancelIncomingCallNotification,
     this.cancelChatNotification,
     this.setThreadMutedLocally,
     this.markRoomReadLocally,
@@ -121,6 +131,19 @@ class PushNotificationProcessor {
     }
 
     if (payload.type == PushNotificationType.phoneCallRequest) {
+      final callId = payload.callId;
+      if (callId != null &&
+          callId.isNotEmpty &&
+          showIncomingCallNotification != null) {
+        await showIncomingCallNotification!(
+          callId: callId,
+          callerName: formatted.title,
+          isVideo: payload.callType?.toLowerCase() == 'video',
+          callerAvatarUrl: payload.senderAvatarUrl,
+          callerId: payload.senderId,
+        );
+        return PushProcessOutcome.displayed;
+      }
       await showGeneralNotification?.call(
         title: formatted.title,
         body: formatted.body,
@@ -176,6 +199,11 @@ class PushNotificationProcessor {
 
       case PushNotificationType.sessionRevoke:
         await onSessionRevoked?.call();
+        return PushProcessOutcome.handledSilent;
+
+      case PushNotificationType.phoneCallCancel:
+      case PushNotificationType.phoneCallAnsweredElsewhere:
+        await cancelIncomingCallNotification?.call(payload.callId);
         return PushProcessOutcome.handledSilent;
 
       case PushNotificationType.messageNew:
@@ -236,6 +264,20 @@ final pushNotificationProcessorProvider = Provider<PushNotificationProcessor>(
         body: body,
         payload: payload,
       ),
+      showIncomingCallNotification: ({
+        required String callId,
+        required String callerName,
+        required bool isVideo,
+        String? callerAvatarUrl,
+        String? callerId,
+      }) =>
+          notifications.showIncomingCallNotification(
+        callId: callId,
+        callerName: callerName,
+        isVideo: isVideo,
+      ),
+      cancelIncomingCallNotification: (_) =>
+          notifications.cancelCallNotification(),
       cancelChatNotification: notifications.cancelChatNotification,
       setThreadMutedLocally: (roomId, muted) =>
           localStorage.setThreadMuted(roomId, muted),

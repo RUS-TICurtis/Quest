@@ -28,5 +28,9 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Quest needs microphone access for voice and video calls.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Quest needs camera access for video calls.</string>
 </dict>
 </plist>

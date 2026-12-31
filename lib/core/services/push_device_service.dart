@@ -30,6 +30,22 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       getCurrentUserId: () =>
           storage.getString(LocalStorageService.keyPushLastUserId) ??
           storage.getString(LocalStorageService.keyProfileUserId),
+      showIncomingCallNotification: ({
+        required String callId,
+        required String callerName,
+        required bool isVideo,
+        String? callerAvatarUrl,
+        String? callerId,
+      }) async {
+        await notifications.showIncomingCallNotification(
+          callId: callId,
+          callerName: callerName,
+          isVideo: isVideo,
+        );
+      },
+      cancelIncomingCallNotification: (_) async {
+        await notifications.cancelCallNotification();
+      },
       cancelChatNotification: notifications.cancelChatNotification,
       setThreadMutedLocally: (roomId, muted) =>
           storage.setThreadMuted(roomId, muted),
@@ -40,6 +56,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       fallbackBody: message.notification?.body,
     );
     if (payload.isSilent ||
+        payload.type == PushNotificationType.phoneCallRequest ||
         payload.type == PushNotificationType.messageAnnouncement) {
       await processor.process(payload);
     }
