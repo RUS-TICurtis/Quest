@@ -9,7 +9,8 @@
     [switch]$Offline = $false,
     [switch]$PruneOld = $false,
     [switch]$SkipAnalyze = $false,
-    [switch]$SkipChecks = $false
+    [switch]$SkipChecks = $false,
+    [switch]$NonInteractive = $false
 )
 
 . (Join-Path $PSScriptRoot "tool\build_common.ps1")
@@ -54,7 +55,7 @@ if (-not $DebugBuild -and -not $CreateMsix -and -not $CreateExe -and -not $Creat
     }
 }
 
-if (($CreateExe -or $CreateMsi) -and $DefaultInstallDir -eq "{localappdata}\Programs\Quest") {
+if (-not $NonInteractive -and ($CreateExe -or $CreateMsi) -and $DefaultInstallDir -eq "{localappdata}\Programs\Quest") {
     $customInstallDir = (Read-Host "`nDefault install directory for installer (press Enter for {localappdata}\Programs\Quest)").Trim()
     if ($customInstallDir -ne "") {
         $DefaultInstallDir = $customInstallDir
@@ -111,6 +112,17 @@ if (Test-Path $CMakeCache) {
         Write-Host "Removing stale CMakeCache.txt (Program Files install prefix)..." -ForegroundColor Gray
         Remove-Item -LiteralPath $CMakeCache -Force
     }
+}
+
+# Auto-restore local Firebase C++ SDK backup if missing (e.g. after flutter clean)
+$sdkTargetDir = "build\windows\x64"
+$sdkZipDest = Join-Path $sdkTargetDir "firebase_cpp_sdk_windows_13.11.0.zip"
+$sdkExtracted = Join-Path $sdkTargetDir "extracted\firebase_cpp_sdk_windows"
+$sdkBackup = Join-Path ([Environment]::GetFolderPath("UserProfile")) "Documents\_Github\secrets\quest\firebase_cpp_sdk_windows_13.11.0.zip"
+if (-not (Test-Path $sdkZipDest) -and -not (Test-Path $sdkExtracted) -and (Test-Path $sdkBackup)) {
+    Write-Host "Restoring Firebase C++ SDK archive from local backup..." -ForegroundColor DarkGray
+    New-Item -ItemType Directory -Path $sdkTargetDir -Force | Out-Null
+    Copy-Item -Path $sdkBackup -Destination $sdkZipDest -Force
 }
 
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()

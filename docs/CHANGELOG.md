@@ -11,7 +11,14 @@
 
 # Changelog
 
-_Last Modified: 2026-12-31_
+_Last Modified: 2027-01-02_
+
+## 2027-01-02 — Android APK Size Optimization & Offline Build Recovery
+- **Single-ABI Native Library Filtering (`android/app/build.gradle.kts`):** Mapped Flutter's `-Ptarget-platform` property into `defaultConfig.ndk.abiFilters` whenever `--split-per-abi` is not enabled, stripping ~24.9 MB of unused `x86_64` and `armeabi-v7a` plugin `.so` binaries (`libjingle_peerconnection_so.so`, `libsqlite3.so`) from `arm64` APKs.
+- **Native Library Compression (`android/app/build.gradle.kts`):** Enabled `packaging { jniLibs { useLegacyPackaging = true } }` so `.so` binaries are compressed inside APKs/AABs (~40–50% smaller APK download size).
+- **Release Obfuscation & Split Symbols (`build_install_arm64.ps1`, `build_android.ps1`, `build_apk.ps1`, `build_apk_split_abi.ps1`):** Added `--obfuscate --split-debug-info=build/symbols/android/<flavor>` to Android release builds to shrink `libapp.so` while keeping flavor-scoped crash symbols under `build/`.
+- **Trimmed Unused Bundled Branding Assets (`pubspec.yaml`, `quest_brand_mark.dart`, `splash_screen.dart`):** Replaced the blanket `assets/branding/` directory entry with explicit runtime assets (`google_g_logo.png`, `quest_logo_transparent.webp`) and switched logo references from the 507 KB PNG to the 146 KB WebP, removing ~2.5 MB of unused branding files from the app bundle.
+- **Offline Build & Post-Pull Fixes (`telegram_chat_list_tile.dart`, `quest_database.g.dart`, `build_windows.ps1`):** Added missing `MessageType.call` branch in `_mediaLabelFor`, regenerated Drift `CallLogs` codegen in `quest_database.g.dart`, and added `-NonInteractive` to `build_windows.ps1`.
 
 ## 2026-12-31 — Chat List Gesture Audit, Blurred Satin Modals & Archive Parity
 - **Smart Swipe Controls (`telegram_chat_list_tile.dart`, `messages_screen.dart`):** Swipe right now runs a smart action (marks read if unread, else toggles pin); swipe left archives with `UndoCountdownSnackBar` (disabled for system rooms `pocket` / `ai_coach`). Removed unused `_TypingMicroDots` dead code and tuned `dismissThresholds: 0.25`.
@@ -295,3 +302,8 @@ _Last Modified: 2026-12-31_
 ## 2026-12-31 — Home-First System Back Exit Guard
 - **Modified** `lib/core/shell/main_shell.dart`: Wrapped `MainShell` in `PopScope(canPop: idx == 0 && !router.canPop())` so system Back on any non-Home tab (`Explore`, `Create`, `Connect`, `You`) pops nested shell routes or navigates to `/home`, and pressing system Back one more time from `/home` exits the app cleanly.
 - **Updated** `docs/architecture/05_navigation_routing.md`.
+
+## 2027-01-02 — Windows Firebase C++ SDK Backup Auto-Restore & Build Bloat Cleanup
+- **Modified** `build_windows.ps1`: Auto-restores `firebase_cpp_sdk_windows_13.11.0.zip` from `C:\Users\Curtis\Documents\_Github\secrets\quest\firebase_cpp_sdk_windows_13.11.0.zip` into `build\windows\x64\` whenever missing (e.g. after `flutter clean`).
+- **Updated** `docs/architecture/08_desktop_builds.md`: Documented the local Firebase C++ SDK backup path, automatic restore in `build_windows.ps1`, and manual restore command.
+- **Cleaned** unused `x86` and `x64\Debug` Firebase C++ SDK `.lib`s, duplicate SDK zip inside `build\windows\x64\`, legacy unflavored Android native intermediates/stale APKs, and `build\test_cache\`.

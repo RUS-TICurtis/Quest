@@ -243,6 +243,9 @@ if ($isAab) {
 }
 
 $flutterArgs += "--dart-define=FLAVOR=$flavorChoice"
+if ($buildType -eq "release") {
+    $flutterArgs += "--obfuscate", "--split-debug-info=build/symbols/android/$flavorChoice"
+}
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet -DidClean:$Clean)
 if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"

@@ -132,7 +132,8 @@ flutter:
   assets:
     - .env
     - assets/images/cortex_mascot.png
-    - assets/branding/
+    - assets/branding/google_g_logo.png
+    - assets/branding/quest_logo_transparent.webp
     - assets/emojis/
     - assets/emojis/lottie/
   #   - images/a_dot_ham.jpeg

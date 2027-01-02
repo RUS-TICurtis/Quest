@@ -16,6 +16,9 @@ Write-Host "Building Flutter Split APKs ($Flavor / $modeLabel)..." -ForegroundCo
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--split-per-abi", "--dart-define=FLAVOR=$Flavor")
+if ($isRelease) {
+    $flutterArgs += "--obfuscate", "--split-debug-info=build/symbols/android/$Flavor"
+}
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet)
 if (-not $needsPubGet) {
     $flutterArgs += "--no-pub"

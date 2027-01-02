@@ -1,6 +1,6 @@
 # Desktop (Windows) Build Architecture & Packaging Guide
 
-_Last Modified: 2026-12-25_
+_Last Modified: 2027-01-02_
 
 This document specifies the Windows desktop configuration, build script, and packaging pipeline for Quest. Desktop ships strictly as a single standalone **`prod`** flavor (`Quest.exe`, MSIX `identity_name: com.quest.quest`).
 
@@ -64,3 +64,14 @@ The release pipeline is automated through `build_windows.ps1`.
 2. **Verification (`flutter analyze`)**: Ensures zero errors and zero warnings before compilation.
 3. **Flutter Windows Release Build (`flutter build windows --release --dart-define=FLAVOR=prod`)**: Compiles native C++ runner, Flutter engine, and Dart AOT snapshots into `build\windows\x64\runner\Release\`.
 4. **Portable Distribution Directory & Archive**: Copies runtime binaries (`Quest.exe`), strips `.pdb` symbols, and generates portable `.zip` plus optional Inno Setup `.exe`, WiX `.msi`, or signed `.msix` installers in `build\windows_dist\`.
+
+---
+
+## 4. Firebase C++ SDK Offline Backup & Build Cleanup
+- **Local Backup Archive (`917.5 MB`)**: `C:\Users\Curtis\Documents\_Github\secrets\quest\firebase_cpp_sdk_windows_13.11.0.zip`
+- **Automatic Restore**: `build_windows.ps1` checks for `build\windows\x64\firebase_cpp_sdk_windows_13.11.0.zip` and `build\windows\x64\extracted\firebase_cpp_sdk_windows\`. If both are absent (for example after running `flutter clean`), `build_windows.ps1` automatically copies the backup archive into `build\windows\x64\` so CMake extracts it locally without re-downloading.
+- **Manual Restore Command** (if running raw `flutter build windows` after `flutter clean`):
+  ```powershell
+  New-Item -ItemType Directory -Path "build\windows\x64" -Force | Out-Null
+  Copy-Item "C:\Users\Curtis\Documents\_Github\secrets\quest\firebase_cpp_sdk_windows_13.11.0.zip" "build\windows\x64\" -Force
+  ```

@@ -367,6 +367,8 @@ class TelegramChatListTile extends StatelessWidget {
         return 'Shared profile';
       case MessageType.poll:
         return 'Poll: ${msg.text}';
+      case MessageType.call:
+        return 'Call';
       case MessageType.text:
       case MessageType.linkPreview:
       case MessageType.system:

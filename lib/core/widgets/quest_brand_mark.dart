@@ -45,7 +45,7 @@ class QuestBrandMark extends StatelessWidget {
             )
           : null,
       child: Image.asset(
-        'assets/branding/quest_logo_transparent.png',
+        'assets/branding/quest_logo_transparent.webp',
         filterQuality: FilterQuality.high,
         fit: BoxFit.contain,
         excludeFromSemantics: true,

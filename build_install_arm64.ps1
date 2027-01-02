@@ -78,6 +78,9 @@ Write-Host "`nBuilding Flutter ARM64 APK ($Flavor / $modeLabel)..." -ForegroundC
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 $flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--dart-define=FLAVOR=$Flavor")
+if ($isRelease) {
+    $flutterArgs += "--obfuscate", "--split-debug-info=build/symbols/android/$Flavor"
+}
 Write-Host "Building with flavor: $Flavor" -ForegroundColor DarkGray
 $needsPubGet = (-not $Offline) -and (Test-NeedsPubGet)
 if (-not $needsPubGet) {
