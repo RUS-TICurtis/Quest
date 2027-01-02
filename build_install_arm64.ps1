@@ -77,7 +77,7 @@ if (-not $NoInstall) {
 Write-Host "`nBuilding Flutter ARM64 APK ($Flavor / $modeLabel)..." -ForegroundColor Cyan
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--dart-define=FLAVOR=$Flavor")
+$flutterArgs = @("build", "apk", "--flavor", $Flavor, "--$modeLabel", "--target-platform", "android-arm64", "--split-per-abi", "--dart-define=FLAVOR=$Flavor")
 if ($isRelease) {
     $flutterArgs += "--obfuscate", "--split-debug-info=build/symbols/android/$Flavor"
 }
@@ -105,9 +105,9 @@ if ($LASTEXITCODE -ne 0) {
 $appName = Split-Path -Path (Get-Location).Path -Leaf
 if ([string]::IsNullOrWhiteSpace($appName)) { $appName = "Quest" }
 $targetDir = "build\app\outputs\flutter-apk"
-$expectedApk = Join-Path $targetDir "app-$Flavor-$modeLabel.apk"
+$expectedApk = Join-Path $targetDir "app-arm64-v8a-$Flavor-$modeLabel.apk"
 if (-not (Test-Path $expectedApk)) {
-    $altApk = Join-Path $targetDir "app-arm64-v8a-$Flavor-$modeLabel.apk"
+    $altApk = Join-Path $targetDir "app-$Flavor-$modeLabel.apk"
     if (Test-Path $altApk) { $expectedApk = $altApk }
 }
 

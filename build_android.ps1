@@ -208,24 +208,24 @@ if ($isAab) {
     $flutterArgs += "apk", "--flavor", $flavorChoice
     switch ($targetChoice) {
         "0" {
-            $flutterArgs += "--release", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
+            $flutterArgs += "--release", "--target-platform", "android-arm64", "--split-per-abi"
+            $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-${flavorChoice}-release.apk"
         }
         "1" {
-            $flutterArgs += "--release", "--target-platform", "android-arm"
-            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
+            $flutterArgs += "--release", "--target-platform", "android-arm", "--split-per-abi"
+            $artifactPath = "build\app\outputs\flutter-apk\app-armeabi-v7a-${flavorChoice}-release.apk"
         }
         "2" {
-            $flutterArgs += "--release", "--target-platform", "android-x64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
+            $flutterArgs += "--release", "--target-platform", "android-x64", "--split-per-abi"
+            $artifactPath = "build\app\outputs\flutter-apk\app-x86_64-${flavorChoice}-release.apk"
         }
         "4" {
             $flutterArgs += "--release", "--split-per-abi"
             $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-${flavorChoice}-release.apk"
         }
         "5" {
-            $flutterArgs += "--debug", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-debug.apk"
+            $flutterArgs += "--debug", "--target-platform", "android-arm64", "--split-per-abi"
+            $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-${flavorChoice}-debug.apk"
         }
         "6" {
             $flutterArgs += "--debug"
@@ -236,8 +236,8 @@ if ($isAab) {
             $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-release.apk"
         }
         "8" {
-            $flutterArgs += "--profile", "--target-platform", "android-arm64"
-            $artifactPath = "build\app\outputs\flutter-apk\app-${flavorChoice}-profile.apk"
+            $flutterArgs += "--profile", "--target-platform", "android-arm64", "--split-per-abi"
+            $artifactPath = "build\app\outputs\flutter-apk\app-arm64-v8a-${flavorChoice}-profile.apk"
         }
     }
 }

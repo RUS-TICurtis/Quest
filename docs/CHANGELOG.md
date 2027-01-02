@@ -13,8 +13,13 @@
 
 _Last Modified: 2027-01-02_
 
+## 2027-01-02 — Google OAuth Verification Hardening & Vercel Deploy Guard
+- **Privacy Policy Google User Data Disclosure (`site/privacy.html`):** Added an explicit *Google Sign-In & Google User Data* section documenting `openid`/`email`/`profile` scopes, authentication-only use, Supabase storage, non-sale/non-broker policy, revocation/deletion paths, and adherence to the Google API Services User Data Policy (Limited Use).
+- **Crawler & Deploy Reliability (`site/robots.txt`, `.vercelignore`):** Added `site/robots.txt` (`Allow: /`) and root `.vercelignore` (whitelisting only `site/` while excluding `.vercel` and `site/template`) to prevent locked-file `EBUSY` failures during Vercel CLI deploys.
+- **Production Redeploy & Live Check:** Redeployed to `https://questrun-one.vercel.app` and verified `HEAD:200` + `GET:200` on `/`, `/privacy`, `/terms`, and `/robots.txt` with `Googlebot` User-Agent.
+
 ## 2027-01-02 — Android APK Size Optimization & Offline Build Recovery
-- **Single-ABI Native Library Filtering (`android/app/build.gradle.kts`):** Mapped Flutter's `-Ptarget-platform` property into `defaultConfig.ndk.abiFilters` whenever `--split-per-abi` is not enabled, stripping ~24.9 MB of unused `x86_64` and `armeabi-v7a` plugin `.so` binaries (`libjingle_peerconnection_so.so`, `libsqlite3.so`) from `arm64` APKs.
+- **Single-ABI Native Library Filtering (`build_install_arm64.ps1`, `build_android.ps1`):** Added `--split-per-abi` alongside `--target-platform android-arm64` (and `android-arm`/`android-x64`) so AGP strips unused `x86_64` and `armeabi-v7a` third-party plugin `.so` binaries (`libjingle_peerconnection_so.so`, `libsqlite3.so`) while still compiling only the single requested ABI.
 - **Native Library Compression (`android/app/build.gradle.kts`):** Enabled `packaging { jniLibs { useLegacyPackaging = true } }` so `.so` binaries are compressed inside APKs/AABs (~40–50% smaller APK download size).
 - **Release Obfuscation & Split Symbols (`build_install_arm64.ps1`, `build_android.ps1`, `build_apk.ps1`, `build_apk_split_abi.ps1`):** Added `--obfuscate --split-debug-info=build/symbols/android/<flavor>` to Android release builds to shrink `libapp.so` while keeping flavor-scoped crash symbols under `build/`.
 - **Trimmed Unused Bundled Branding Assets (`pubspec.yaml`, `quest_brand_mark.dart`, `splash_screen.dart`):** Replaced the blanket `assets/branding/` directory entry with explicit runtime assets (`google_g_logo.png`, `quest_logo_transparent.webp`) and switched logo references from the 507 KB PNG to the 146 KB WebP, removing ~2.5 MB of unused branding files from the app bundle.

@@ -48,27 +48,6 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-
-        // Strip unused third-party plugin ABIs (e.g. x86_64/armeabi-v7a WebRTC & SQLite .so)
-        // when building a single-ABI APK via --target-platform without --split-per-abi.
-        val splitPerAbi = project.findProperty("split-per-abi")?.toString()?.toBoolean() == true
-        val targetPlatformsProp = project.findProperty("target-platform")?.toString()
-        if (!splitPerAbi && !targetPlatformsProp.isNullOrBlank()) {
-            val abiMap = mapOf(
-                "android-arm" to "armeabi-v7a",
-                "android-arm64" to "arm64-v8a",
-                "android-x86" to "x86",
-                "android-x64" to "x86_64",
-            )
-            val requestedAbis = targetPlatformsProp
-                .split(",")
-                .mapNotNull { abiMap[it.trim()] }
-            if (requestedAbis.isNotEmpty()) {
-                ndk {
-                    abiFilters.addAll(requestedAbis)
-                }
-            }
-        }
     }
 
     packaging {
